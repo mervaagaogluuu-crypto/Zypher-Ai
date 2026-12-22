@@ -83,3 +83,14 @@
 @keyframes gremlin-wiggle{0%,85%,100%{transform:rotate(-12deg)}90%{transform:rotate(3deg)}95%{transform:rotate(-20deg)}}
 @media(prefers-reduced-motion:reduce){.generation-gremlin-face,.generation-gremlin-hand{animation:none}}
 @media(max-width:420px){.generation-gremlin{gap:8px;padding:9px}.generation-gremlin-face{font-size:29px}.generation-gremlin-hand{font-size:24px}.generation-gremlin-copy strong{font-size:9px}}
+
+/* Generator registry: honest capability and quota disclosure */
+.generator-specs{margin-top:13px;padding:13px;background:#0d0d13;border:1px solid #34313f;border-radius:8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.generator-specs>div span,.generator-specs>div strong{display:block}
+.generator-specs>div span{font-size:8px;letter-spacing:.7px;color:#817d90;margin-bottom:5px}
+.generator-specs>div strong{font-size:10px;color:#e5e0f0;line-height:1.45}
+.generator-specs p{grid-column:1/-1;margin:0;color:#928da0;font-size:9px;line-height:1.55}
+.generator-external-link{grid-column:1/-1;display:inline-flex;align-items:center;gap:6px;color:#cbbaff;font-size:10px;text-decoration:none}
+.generator-external-link:hover{text-decoration:underline}
+.model-registry-select select{max-width:230px}
+@media(max-width:650px){.generator-specs{grid-template-columns:1fr 1fr}.generator-specs>div:last-of-type{grid-column:1/-1}}
