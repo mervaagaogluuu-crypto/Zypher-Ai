@@ -1,0 +1,83 @@
+const SPACE = "https://lightricks-ltx-video-distilled.hf.space";
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type, authorization",
+      "cache-control": "no-store"
+    }
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type, authorization"
+    }});
+
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ ok: true, service: "Zypher Studio API", provider: "Hugging Face Space", model: "Lightricks/ltx-video-distilled" });
+    }
+
+    if (url.pathname === "/api/generate" && request.method === "POST") {
+      if (!env.HF_TOKEN) return json({ error: "HF_TOKEN is not configured on the Worker." }, 503);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Expected a JSON request body." }, 400); }
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      if (!prompt) return json({ error: "A non-empty prompt is required." }, 400);
+      if (prompt.length > 2000) return json({ error: "Prompt is too long (maximum 2000 characters)." }, 400);
+
+      const headers = { "X-HF-Authorization": `Bearer ${env.HF_TOKEN}` };
+      try {
+        const configResponse = await fetch(`${SPACE}/config`, { headers });
+        if (!configResponse.ok) return json({ error: `Hugging Face Space config returned HTTP ${configResponse.status}.` }, 502);
+        const config = await configResponse.json();
+        const dependency = (config.dependencies || []).find(item => item.api_name === "text_to_video");
+        if (!dependency) return json({ error: "The Space text_to_video endpoint was not found." }, 502);
+
+        const sessionHash = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+        const joinResponse = await fetch(`${SPACE}/gradio_api/queue/join`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({
+            data: [
+              prompt,
+              body.negative_prompt || "worst quality, inconsistent motion, blurry, jittery, distorted",
+              null, null,
+              512, 704, "text-to-video",
+              Math.min(8.5, Math.max(0.3, Number(body.duration) || 2)),
+              9, 42, true, 1, false
+            ],
+            fn_index: dependency.id,
+            session_hash: sessionHash
+          })
+        });
+        if (!joinResponse.ok) return json({ error: `Hugging Face queue returned HTTP ${joinResponse.status}.` }, 502);
+
+        const streamResponse = await fetch(`${SPACE}/gradio_api/queue/data?session_hash=${sessionHash}`, { headers });
+        if (!streamResponse.ok) return json({ error: `Hugging Face result stream returned HTTP ${streamResponse.status}.` }, 502);
+        const streamText = await streamResponse.text();
+        const events = streamText.split("\n").filter(line => line.startsWith("data:")).map(line => {
+          try { return JSON.parse(line.slice(5).trim()); } catch { return null; }
+        }).filter(Boolean);
+        const completed = events.reverse().find(event => event.msg === "process_completed");
+        if (!completed) {
+          const failed = events.find(event => event.msg === "process_failed");
+          return json({ error: failed?.output?.error || "Generation did not complete. The Space may be busy or its free GPU quota may be exhausted." }, 502);
+        }
+        return json({ ok: true, result: completed.output?.data ?? null, note: "Generation finished. The returned Gradio file reference may need a follow-up download step." });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : "Unexpected provider error." }, 502);
+      }
+    }
+
+    return json({ error: "Not found", endpoints: ["/health", "/api/generate"] }, 404);
+  }
+};
