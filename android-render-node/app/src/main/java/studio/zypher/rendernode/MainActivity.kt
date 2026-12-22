@@ -88,6 +88,7 @@ class MainActivity : Activity() {
         content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
         content.addView(action("Vulkan-Test starten") { runVulkanTest() })
         content.addView(action("CPU vs. Vulkan vergleichen") { runCpuVulkanComparison() })
+        content.addView(action("Großer GPU-Benchmark (1K / 100K / 1M)") { runLargeCpuVulkanBenchmark() })
         content.addView(heading("Native GPU-Compute-Prüfung"))
         content.addView(body("Führt einen echten Vulkan-Compute-Shader auf der Geräte-Compute-Queue aus und prüft die zurückgelesenen Werte. Dies bestätigt native GPU-Berechnung, aber noch nicht die Ausführung eines ExecuTorch-Modells über den Vulkan-Delegate."))
         content.addView(action("GPU-Compute-Test starten") { runNativeComputeTest() })
@@ -161,7 +162,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "0.7.0")
+                .put("appVersion", "0.9.0")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -226,17 +227,18 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test", "/benchmark")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
         val payload = when (session.uri) {
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "0.6.0")
+                .put("version", "0.9.0")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             "/vulkan-compute-test" -> nativeComputeTest()
+            "/benchmark" -> runLargeCpuVulkanBenchmarkTest(context)
             else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
@@ -369,6 +371,103 @@ private fun runCpuVulkanComparisonTest(context: Context): JSONObject {
         .put("fasterBackendByMedian", if (!comparable) "not_available" else if (gpuMedian < cpuMedian) "Vulkan" else if (cpuMedian < gpuMedian) "CPU" else "tie")
         .put("cpuToVulkanMedianRatio", if (comparable) cpuMedian / gpuMedian else JSONObject.NULL)
         .put("note", "This is a tiny four-element arithmetic microbenchmark. Results are affected by dispatch and measurement overhead and do not predict large-model or video-rendering performance.")
+}
+
+private fun runLargeCpuVulkanBenchmark() {
+        resultText.text = "Großer CPU-/Vulkan-Benchmark läuft. Das kann je nach Gerät etwas dauern …"
+        worker.execute {
+            val result = runLargeCpuVulkanBenchmarkTest(this)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
+private fun runLargeCpuVulkanBenchmarkTest(context: Context): JSONObject {
+    val sizes = intArrayOf(1_000, 100_000, 1_000_000)
+    val cases = JSONArray()
+    var allPassed = true
+    for (size in sizes) {
+        val cpu = runTensorAddBenchmark(context, "cpu_add_$size.pte", size, "CPU")
+        val gpu = runTensorAddBenchmark(context, "vulkan_add_$size.pte", size, "Vulkan")
+        val cpuMedian = cpu.optDouble("medianInferenceTimeMs", Double.NaN)
+        val gpuMedian = gpu.optDouble("medianInferenceTimeMs", Double.NaN)
+        val valid = cpu.optBoolean("resultCorrect") && gpu.optBoolean("resultCorrect") &&
+            cpuMedian.isFinite() && gpuMedian.isFinite() && cpuMedian > 0.0 && gpuMedian > 0.0
+        allPassed = allPassed && valid
+        cases.put(JSONObject()
+            .put("elements", size)
+            .put("cpu", cpu)
+            .put("vulkan", gpu)
+            .put("comparisonValid", valid)
+            .put("fasterBackendByMedian", if (!valid) "not_available" else if (gpuMedian < cpuMedian) "Vulkan" else if (cpuMedian < gpuMedian) "CPU" else "tie")
+            .put("cpuToVulkanMedianRatio", if (valid) cpuMedian / gpuMedian else JSONObject.NULL))
+    }
+    return JSONObject()
+        .put("test", "zypher-large-cpu-vs-vulkan-add")
+        .put("inputType", "float32 tensor addition")
+        .put("tensorSizes", JSONArray(sizes.toList()))
+        .put("warmupRunsPerBackend", 3)
+        .put("measuredRunsPerBackend", 10)
+        .put("allComparisonsValid", allPassed)
+        .put("results", cases)
+        .put("note", "Synthetic elementwise-add benchmark only. Timings include ExecuTorch invocation and Vulkan dispatch overhead; they do not predict end-to-end AI or video-rendering speed. GPU delegate execution should be independently confirmed with ETDump profiling.")
+}
+
+private fun runTensorAddBenchmark(
+    context: Context,
+    assetName: String,
+    size: Int,
+    backend: String
+): JSONObject {
+    return try {
+        val modelFile = File(context.cacheDir, assetName)
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open(assetName).use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+        val leftValues = FloatArray(size) { (it % 17).toFloat() }
+        val rightValues = FloatArray(size) { ((it % 13) + 1).toFloat() }
+        val left = Tensor.fromBlob(leftValues, longArrayOf(size.toLong()))
+        val right = Tensor.fromBlob(rightValues, longArrayOf(size.toLong()))
+        repeat(3) { module.forward(EValue.from(left), EValue.from(right)) }
+        val timings = ArrayList<Double>()
+        var actual = FloatArray(0)
+        repeat(10) {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val outputs = module.forward(EValue.from(left), EValue.from(right))
+            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        }
+        val correct = actual.size == size && actual.indices.all {
+            kotlin.math.abs(actual[it] - (leftValues[it] + rightValues[it])) <= 0.0001f
+        }
+        val sorted = timings.sorted()
+        JSONObject()
+            .put("backend", backend)
+            .put("model", assetName)
+            .put("modelLoaded", true)
+            .put("inferencePassed", actual.size == size)
+            .put("resultCorrect", correct)
+            .put("outputElements", actual.size)
+            .put("modelLoadTimeMs", loadMs)
+            .put("warmupRuns", 3)
+            .put("measuredRuns", timings.size)
+            .put("averageInferenceTimeMs", timings.average())
+            .put("medianInferenceTimeMs", if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0.0)
+            .put("executionPath", if (backend == "Vulkan") "ExecuTorch Vulkan-partitioned model" else "ExecuTorch portable CPU model")
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("backend", backend)
+            .put("model", assetName)
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown benchmark error")
+    }
 }
 
 private fun deviceStatus(context: Context): JSONObject {
