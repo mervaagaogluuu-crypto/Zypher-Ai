@@ -106,6 +106,8 @@ export default {
       if (!env.HF_TOKEN) return json({ error: "HF_TOKEN is not configured on the Worker." }, 503);
       let body;
       try { body = await request.json(); } catch { return json({ error: "Expected a JSON request body." }, 400); }
+      const requestedModel = typeof body.model === "string" ? body.model : "ltx-video-distilled";
+      if (requestedModel !== "ltx-video-distilled") return json({ error: "Dieses Modell ist im Zypher-Backend nicht freigeschaltet. Bitte nutze den externen Anbieter oder warte auf einen eigenen GPU-Worker." }, 400);
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (!prompt) return json({ error: "A non-empty prompt is required." }, 400);
       if (prompt.length > 700) return json({ error: "Der Prompt ist zu lang für das aktuelle LTX-Testprofil. Bitte auf maximal 700 Zeichen kürzen." }, 400);
