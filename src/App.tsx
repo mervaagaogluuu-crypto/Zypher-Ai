@@ -179,6 +179,7 @@ export default function App() {
 }
 function AppContent({language,setLanguage}:{language:string;setLanguage:(value:string)=>void}) {
   const [prompt, setPrompt] = useState('')
+  const [ratio] = useState('16:9')
   const [duration, setDuration] = useState('5 Sek.')
   const [model, setModel] = useState('ltx-video-distilled')
   const [isGenerating, setIsGenerating] = useState(false)
