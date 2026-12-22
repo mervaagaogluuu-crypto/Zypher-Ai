@@ -30,3 +30,7 @@ The render engine must use bounded app-cache/temp storage only. A model may need
 5. Add job queue, download acknowledgement, expiry and crash cleanup.
 
 Do not claim GPU/NPU video rendering until a real model has completed an on-device inference test.
+
+## Continuous integration
+
+GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact. The APK is a diagnostics-only prototype; it does not yet execute video models.
