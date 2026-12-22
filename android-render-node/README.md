@@ -62,3 +62,12 @@ Do not claim GPU/NPU video rendering until a real model has completed a verified
 ## Continuous integration
 
 GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact.
+
+
+## Vulkan runtime profiling experiment
+
+A separate GitHub Actions workflow, `.github/workflows/android-vulkan-profiler.yml`, builds the matching ExecuTorch 1.5.1 Android arm64 `executor_runner` with Vulkan enabled and `EXECUTORCH_ENABLE_EVENT_TRACER=ON`. Its artifact is a diagnostic command-line runner, not an APK and not a video renderer.
+
+The intended next validation is to run the same Vulkan-partitioned smoke-test model through this runner with an ETDump output path, then inspect the ETDump for a real `DELEGATE_CALL` event and delegate timing. A delegate event is evidence that ExecuTorch entered the delegate; it must still be interpreted together with Vulkan backend logs/device evidence before claiming GPU execution. The standard Java `Module.forward()` latency alone is not sufficient.
+
+The profiling runner is a temporary engineering diagnostic. It is not yet integrated into the Android app. The workflow may require build-system adjustments as ExecuTorch source dependencies and Android toolchains evolve.
