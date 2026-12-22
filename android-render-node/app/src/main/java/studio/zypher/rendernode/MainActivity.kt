@@ -75,29 +75,12 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-        content.addView(heading("ZYPHER RENDER NODE", 23f))
-        content.addView(body("Lokale Hardware-Diagnose und ExecuTorch-Test"))
-        content.addView(heading("Hardware-Status"))
-        hardwareText = body("Prüfe GPU und Vulkan …")
-        content.addView(hardwareText)
-        content.addView(action("Hardware erneut prüfen") { refreshHardware() })
-        content.addView(heading("Gesamtdiagnose"))
-        content.addView(body("Führt Hardware-Scan, nativen Vulkan-GPU-Compute-Test und ExecuTorch-Modelltest nacheinander aus. GPU-Hardware und native GPU-Berechnung werden getrennt von einer bestätigten ExecuTorch-Delegate-Ausführung ausgewiesen."))
-        content.addView(action("Gesamtdiagnose starten") { runFullDiagnostics() })
-        content.addView(heading("ExecuTorch Vulkan-Test"))
-        content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
-        content.addView(action("Vulkan-Test starten") { runVulkanTest() })
-        content.addView(action("CPU vs. Vulkan vergleichen") { runCpuVulkanComparison() })
-        content.addView(action("Großer GPU-Benchmark (1K / 100K / 1M)") { runLargeCpuVulkanBenchmark() })
-        content.addView(heading("Native GPU-Compute-Prüfung"))
-        content.addView(body("Führt einen echten Vulkan-Compute-Shader auf der Geräte-Compute-Queue aus und prüft die zurückgelesenen Werte. Dies bestätigt native GPU-Berechnung, aber noch nicht die Ausführung eines ExecuTorch-Modells über den Vulkan-Delegate."))
-        content.addView(action("GPU-Compute-Test starten") { runNativeComputeTest() })
-        content.addView(heading("GPU-Compute-Ergebnis"))
-        content.addView(heading("Testergebnis"))
-        resultText = body("Noch kein Test ausgeführt.")
+        content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
+        content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
+        content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
+        content.addView(heading("Benchmark-Ergebnis"))
+        resultText = body("Bereit. Test mit einem Klick starten.")
         content.addView(resultText)
-        content.addView(heading("Lokaler Dienst"))
-        content.addView(body("127.0.0.1:8765 · Nur lokal auf diesem Smartphone erreichbar.\n/hardware · /status · /vulkan-test"))
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -174,6 +157,38 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runUnifiedBenchmark() {
+        resultText.text = "Sicherheitscheck läuft …"
+        worker.execute {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val batteryIntent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            val batteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.currentThermalStatus else -1
+            val safety = JSONObject().put("thermalStatus", thermal)
+                .put("batteryTemperatureC", if (batteryTemp >= 0) batteryTemp / 10.0 else JSONObject.NULL)
+                .put("availableRamBytes", memory.availMem).put("lowMemory", memory.lowMemory)
+            val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
+                thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 430
+            val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
+                .put("appVersion", "1.0.0").put("safetyPreflight", safety)
+            if (blocked) {
+                report.put("status", "stopped_by_safety_guard")
+                    .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
+            } else {
+                val native = nativeComputeTest()
+                val tensor = runLargeCpuVulkanBenchmarkTest(this@MainActivity)
+                report.put("status", "completed").put("nativeVulkanCompute", native)
+                    .put("cpuVsVulkanTensorAddition", tensor)
+                    .put("execuTorchDelegateExecutionConfirmed", false)
+                    .put("interpretation", "Vulkan ist die API, über die die GPU rechnet. Verglichen wird CPU gegen GPU-Ausführung über Vulkan. Native Vulkan-Compute und ExecuTorch-Delegate-Ausführung sind getrennte Nachweise; Delegate bleibt ohne ETDump unbestätigt. Tensoraddition ist ein synthetischer Microbenchmark und kein allgemeines KI-/Video-Ranking.")
+            }
+            report.put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1000000.0)
+            runOnUiThread { resultText.text = report.toString(2) }
+        }
+    }
     private fun runNativeComputeTest() {
         resultText.text = "Native Vulkan-GPU-Berechnung läuft …"
         worker.execute {
