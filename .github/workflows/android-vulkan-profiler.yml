@@ -42,7 +42,10 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
           python -m pip install --upgrade pip
+          # ExecuTorch's CMake configuration probes the installed PyTorch package.
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install "executorch==1.5.1"
+          python -c "import torch, executorch; print('PyTorch', torch.__version__); print('ExecuTorch import OK')"
 
       - name: Build Android arm64 Vulkan executor_runner with event tracing
         env:
