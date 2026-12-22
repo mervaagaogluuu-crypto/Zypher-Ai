@@ -128,12 +128,41 @@ function ToolWorkspace() {
   const [projectSearch, setProjectSearch] = useState('')
   const [assetFilter, setAssetFilter] = useState('Alle')
   const [settingsTab, setSettingsTab] = useState('Profil')
+  const [scenes, setScenes] = useState([
+    { id: 1, title: 'Einführung & Establishing Shot', prompt: 'Zeige den Schauplatz und führe die Stimmung ein.', duration: 5 },
+    { id: 2, title: 'Hauptaktion & Bewegung', prompt: 'Die Hauptfigur tritt in Aktion; die Kamera folgt dynamisch.', duration: 5 },
+    { id: 3, title: 'Abschluss & Übergang', prompt: 'Ein prägnanter Abschluss mit filmischem Übergang.', duration: 5 },
+  ])
+  const [characters, setCharacters] = useState<{id:number;name:string;description:string}[]>([])
+  const [characterName, setCharacterName] = useState('')
+  const [characterDescription, setCharacterDescription] = useState('')
+  const [workspaceNotice, setWorkspaceNotice] = useState('')
   const preview = (name: string) => setToolNotice(name + ' ist als Oberfläche vorbereitet. Die technische Anbindung folgt in einem späteren Entwicklungsschritt.')
   return <>
     <section className="workspace-section" id="storyboard">
       <div className="section-title"><div><div className="eyebrow"><Clapperboard size={13}/> SZENENPLANUNG</div><h2>Storyboard & Szenen</h2><p className="tool-intro">Plane längere Videos Szene für Szene und behalte den Ablauf im Blick.</p></div><button className="publish-button" onClick={()=>preview('Neue Szene')}><Plus size={15}/> Szene hinzufügen</button></div>
-      <div className="scene-grid">{[1,2,3].map((n)=><div className="scene-card" key={n}><div className="scene-number">SZENE 0{n}</div><div className="scene-placeholder"><Film size={22}/><span>Bild / Clip Platzhalter</span></div><strong>{['Einführung & Establishing Shot','Hauptaktion & Bewegung','Abschluss & Übergang'][n-1]}</strong><small>{['0–5 Sek.','5–10 Sek.','10–15 Sek.'][n-1]}</small><button onClick={()=>preview('Szenenbearbeitung')}>Szene bearbeiten <ArrowUpRight size={13}/></button></div>)}</div>
-      <div className="feature-row"><div><UserRoundPlus/><div><strong>Charakter-Konsistenz</strong><span>Figuren mit Referenzbildern und festen Merkmalen über Szenen hinweg erhalten.</span></div><button onClick={()=>preview('Charakterverwaltung')}>Verwalten</button></div><div><ImageIcon/><div><strong>Referenzbilder</strong><span>Bilder, Stilvorlagen und visuelle Vorgaben für deine Szenen sammeln.</span></div><button onClick={()=>preview('Referenzbilder')}>Hinzufügen</button></div></div>
+      <div className="scene-editor-toolbar">
+        <span><strong>{scenes.length} Szenen</strong> · Gesamtlänge: {scenes.reduce((sum, scene) => sum + scene.duration, 0)} Sek.</span>
+        <button className="publish-button" onClick={()=>setScenes(current=>[...current,{id:Date.now(),title:'Neue Szene',prompt:'Beschreibe, was in dieser Szene passiert.',duration:5}])}><Plus size={14}/> Szene hinzufügen</button>
+      </div>
+      <div className="scene-grid">{scenes.map((scene,index)=><div className="scene-card" key={scene.id}>
+        <div className="scene-card-top"><div className="scene-number">SZENE {String(index+1).padStart(2,'0')}</div><button className="scene-remove" aria-label="Szene entfernen" disabled={scenes.length===1} onClick={()=>setScenes(current=>current.filter(item=>item.id!==scene.id))}>Entfernen</button></div>
+        <div className="scene-placeholder"><Film size={22}/><span>Storyboard-Bild folgt</span></div>
+        <label className="field-label">SZENENTITEL</label><input className="scene-input" value={scene.title} onChange={e=>setScenes(current=>current.map(item=>item.id===scene.id?{...item,title:e.target.value}:item))}/>
+        <label className="field-label">SZENEN-PROMPT</label><textarea className="scene-prompt" value={scene.prompt} onChange={e=>setScenes(current=>current.map(item=>item.id===scene.id?{...item,prompt:e.target.value}:item))}/>
+        <label className="field-label">DAUER</label><select className="scene-duration" value={scene.duration} onChange={e=>setScenes(current=>current.map(item=>item.id===scene.id?{...item,duration:Number(e.target.value)}:item))}>{[3,5,8,10,15,20].map(seconds=><option key={seconds} value={seconds}>{seconds} Sekunden</option>)}</select>
+      </div>)}</div>
+      <section className="character-manager panel">
+        <div className="character-manager-heading"><div><div className="eyebrow"><UserRoundPlus size={13}/> WIEDERVERWENDBARE FIGUREN</div><h3>Charakter-Verwaltung</h3><p>Lege Figuren mit festen Merkmalen an und verwende ihre Beschreibung in deiner Szenenplanung.</p></div><span className="preview-tag">LOKALER PROTOTYP</span></div>
+        <div className="character-form">
+          <div><label className="field-label" htmlFor="character-name">CHARAKTERNAME</label><input id="character-name" value={characterName} onChange={e=>setCharacterName(e.target.value)} placeholder="z. B. Alex"/></div>
+          <div><label className="field-label" htmlFor="character-description">AUSSEHEN & MERKMALE</label><textarea id="character-description" value={characterDescription} onChange={e=>setCharacterDescription(e.target.value)} placeholder="Frisur, Kleidung, Gesichtszüge und besondere Merkmale ..."/></div>
+          <button className="publish-button" disabled={!characterName.trim()} onClick={()=>{setCharacters(current=>[...current,{id:Date.now(),name:characterName.trim(),description:characterDescription.trim()}]);setCharacterName('');setCharacterDescription('');setWorkspaceNotice('Charakter wurde für diese Sitzung hinzugefügt. Dauerhafte Speicherung folgt mit dem Backend.')}}><Plus size={14}/> Charakter anlegen</button>
+        </div>
+        {characters.length===0?<div className="character-empty"><UserRoundPlus size={20}/><strong>Noch keine Charaktere angelegt</strong><span>Deine Figuren erscheinen hier und können später mit Referenzbildern ergänzt werden.</span></div>:<div className="character-list">{characters.map(character=><article className="character-card" key={character.id}><div className="character-avatar"><UserRound size={18}/></div><div><strong>{character.name}</strong><p>{character.description||'Noch keine Merkmale hinterlegt.'}</p></div><button onClick={()=>setCharacters(current=>current.filter(item=>item.id!==character.id))}>Entfernen</button></article>)}</div>}
+        {workspaceNotice && <div className="modal-notice">{workspaceNotice}</div>}
+        <p className="character-footnote"><LockKeyhole size={12}/> Prototyp: Charaktere bleiben vorerst nur während dieser Sitzung erhalten. Referenzbild-Upload und dauerhafte Speicherung kommen mit dem Backend.</p>
+      </section>
     </section>
 
     <section className="workspace-section" id="projects">
