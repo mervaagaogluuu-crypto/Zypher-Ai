@@ -120,8 +120,8 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 .put("expected", org.json.JSONArray(expected.toList()))
                 .put("resultCorrect", correct)
                 .put("inferenceTimeMs", elapsedMs)
-                .put("gpuExecutionConfirmed", correct)
-                .put("note", if (correct) "Vulkan-partitioned ExecuTorch smoke test loaded and returned the expected result." else "Inference ran, but the output did not match the expected values.")
+                .put("gpuExecutionConfirmed", false)
+                .put("note", if (correct) "Vulkan-partitioned model loaded and returned the expected result. Output correctness alone does not prove that the Vulkan delegate executed on the GPU; device-side delegate verification is still required." else "Inference ran, but the output did not match the expected values.")
         } catch (error: Throwable) {
             JSONObject()
                 .put("test", "executorch-vulkan-add")
