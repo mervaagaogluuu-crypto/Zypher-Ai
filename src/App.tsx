@@ -278,9 +278,7 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   )
 }
 
-function InfoIcon() {
-  return <ImageIcon size={17}/>
-}
+
 
 function CreativeControls({language}:{language:string}) {
   const [activeTab, setActiveTab] = useState('motion')
