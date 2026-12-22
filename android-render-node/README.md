@@ -4,14 +4,28 @@ This is the native Android companion app planned to let Zypher Studio use the ph
 
 ## Runtime foundation
 
-The app now includes the official ExecuTorch Android runtime 1.0.0 (arm64-v8a) as its first on-device inference foundation. This dependency alone does not mean a model is loaded or accelerated by the phone GPU/NPU: a compatible exported model and backend-specific runtime are still required. The current generic Android package provides the XNNPACK CPU path; Vulkan GPU and Qualcomm QNN/HTP acceleration are separate integration steps.
+Version 0.3.0 upgrades the ExecuTorch Android runtime and adds the official Vulkan Android AAR, both pinned to 1.5.1:
 
-## Current milestone: device diagnostics only
+- `org.pytorch:executorch-android:1.5.1` — core runtime and XNNPACK CPU fallback.
+- `org.pytorch:executorch-android-vulkan:1.5.1` — Vulkan GPU delegate runtime.
 
-Version 0.2.0 starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
+The versions are deliberately matched. The device's Vulkan 1.4 capability exceeds ExecuTorch Vulkan's documented Vulkan 1.1 target requirement, but this alone does not prove that a model can execute on the Adreno GPU.
+
+**Important:** Adding the AAR packages is only the native runtime integration step. It does not convert an ordinary model into a Vulkan-delegated model, load a model, prove that the delegate initialized, or activate video rendering. A compatible model must be exported/partitioned for Vulkan, loaded, and successfully benchmarked on the actual device. The current app still reports `renderingAvailable=false`.
+
+## Current milestone: Vulkan runtime packaged, not yet validated
+
+Version 0.3.0 packages the Vulkan delegate alongside the CPU runtime. The next validation step is to load a small Vulkan-partitioned ExecuTorch test model and compare its output against the CPU path.
+
+The Qualcomm QNN/NPU runtime remains a separate future integration. Qualcomm platform detection does not prove QNN availability.
+
+## Local service
+
+The app starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
 
 - `GET /health`: local service health.
-- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, Android thermal status and the nested hardware scan.\n- `GET /hardware`: SoC identification, OpenGL ES renderer/vendor/version, Vulkan feature declarations and a clear QNN readiness flag.
+- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, Android thermal status and the nested hardware scan.
+- `GET /hardware`: SoC identification, OpenGL ES renderer/vendor/version, Vulkan feature declarations and a clear QNN readiness flag.
 - Browser access is restricted to the Zypher Studio GitHub Pages origin.
 - The service is not exposed to the LAN or public internet.
 - No model weights or generated videos are downloaded or stored.
@@ -27,14 +41,15 @@ The render engine must use bounded app-cache/temp storage only. A model may need
 
 ## Next milestones
 
-1. Verify device diagnostics and browser-to-localhost connectivity.
-2. Benchmark GPU/NPU delegate support on the actual device.
-3. Select a model whose license permits this use and whose quantized weights fit practical memory limits.
-4. Implement a bounded temporary model cache and inference runner.
-5. Add job queue, download acknowledgement, expiry and crash cleanup.
+1. Build and install this Vulkan-enabled runtime package.
+2. Add a minimal known-good Vulkan-delegated ExecuTorch test model.
+3. Run correctness and performance tests on the Adreno GPU, with CPU fallback comparison.
+4. Investigate QNN only after the GPU path is measurable.
+5. Select a video model whose license permits this use and whose quantized weights fit practical memory limits.
+6. Implement a bounded temporary model cache, inference runner, job queue, download acknowledgement, expiry and crash cleanup.
 
 Do not claim GPU/NPU video rendering until a real model has completed an on-device inference test.
 
 ## Continuous integration
 
-GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact. The APK is a diagnostics-only prototype; it does not yet execute video models.
+GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact. Version 0.3.0 includes the Vulkan runtime dependency but remains a runtime-integration prototype, not a video renderer.
