@@ -4,19 +4,21 @@ This is the native Android companion app planned to let Zypher Studio use the ph
 
 ## Runtime foundation
 
-Version 0.4.1 uses the ExecuTorch 1.5.1 Vulkan Android AAR:
+Version 0.5.0 uses the ExecuTorch 1.5.1 Vulkan Android AAR:
 
 - `org.pytorch:executorch-android-vulkan:1.5.1` — Vulkan GPU delegate runtime and core Android bindings.
 
 The device's reported Vulkan capability is a prerequisite, not proof that a model actually runs on the Adreno GPU. The model must be exported/partitioned for Vulkan and the delegate must be available at runtime.
 
-## Version 0.4.1 milestone
+## Version 0.5.0 milestone
 
 - Native Android dashboard displays SoC, GPU renderer, OpenGL ES, Vulkan feature status, and QNN readiness.
 - A button runs the hardware scan directly in the app.
 - A second button runs the ExecuTorch tensor-add smoke test.
 - The smoke test reads the returned tensor and validates the expected values `[11, 22, 33, 44]`.
 - It performs one warm-up and ten measured runs, reporting model-load time, average latency, and median latency.
+- A native JNI probe enumerates Vulkan physical devices and checks for a compute-capable queue; it reports device name, vendor/device IDs and API version.
+- Native Vulkan device discovery is not proof that ExecuTorch delegated a model operator to the GPU.
 - `gpuExecutionConfirmed` deliberately remains false: the current Java result API does not independently prove that the delegated operator executed on the Adreno GPU. Do not treat correct output or timing as GPU proof.
 
 The app still reports `renderingAvailable=false`. This is a diagnostics and inference-validation prototype, not a video renderer.
