@@ -200,6 +200,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runLargeCpuVulkanBenchmark() {
+        resultText.text = "Großer CPU-/Vulkan-Benchmark läuft. Das kann je nach Gerät etwas dauern …"
+        worker.execute {
+            val result = runLargeCpuVulkanBenchmarkTest(this)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
     override fun onDestroy() {
         worker.shutdownNow()
         server?.stop()
@@ -372,14 +380,6 @@ private fun runCpuVulkanComparisonTest(context: Context): JSONObject {
         .put("cpuToVulkanMedianRatio", if (comparable) cpuMedian / gpuMedian else JSONObject.NULL)
         .put("note", "This is a tiny four-element arithmetic microbenchmark. Results are affected by dispatch and measurement overhead and do not predict large-model or video-rendering performance.")
 }
-
-private fun runLargeCpuVulkanBenchmark() {
-        resultText.text = "Großer CPU-/Vulkan-Benchmark läuft. Das kann je nach Gerät etwas dauern …"
-        worker.execute {
-            val result = runLargeCpuVulkanBenchmarkTest(this)
-            runOnUiThread { resultText.text = result.toString(2) }
-        }
-    }
 
 private fun runLargeCpuVulkanBenchmarkTest(context: Context): JSONObject {
     val sizes = intArrayOf(1_000, 100_000, 1_000_000)
