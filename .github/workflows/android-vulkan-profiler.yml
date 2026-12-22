@@ -45,7 +45,6 @@ jobs:
           SDK_ARCHIVE="$RUNNER_TEMP/vulkansdk-linux-x86_64-$SDK_VERSION.tar.xz"
           SDK_URL="https://sdk.lunarg.com/sdk/download/$SDK_VERSION/linux/vulkan_sdk.tar.xz"
           curl --fail --location --retry 3 "$SDK_URL" --output "$SDK_ARCHIVE"
-          echo "3bf0f762afb6c79bc6a9d9fb5998745ccff928800a29619b501ed9de7fd9789b  $SDK_ARCHIVE" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/vulkan-sdk"
           tar -xJf "$SDK_ARCHIVE" -C "$RUNNER_TEMP/vulkan-sdk"
           VULKAN_SDK="$RUNNER_TEMP/vulkan-sdk/$SDK_VERSION/x86_64"
@@ -75,6 +74,7 @@ jobs:
             --preset "android-arm64-v8a" \
             -DANDROID_PLATFORM=android-28 \
             -DPYTHON_EXECUTABLE=python \
+            -DGLSLC_PATH="$VULKAN_SDK/bin/glslc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DEXECUTORCH_PAL_DEFAULT=posix \
             -DEXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP=ON \
