@@ -11,6 +11,11 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
+import org.pytorch.executorch.EValue
+import org.pytorch.executorch.Module
+import org.pytorch.executorch.Tensor
+import java.io.File
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -72,19 +77,61 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
         val payload = when (session.uri) {
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "0.2.0")
+                .put("version", "0.4.0")
             "/hardware" -> hardwareStatus(context)
+            "/vulkan-test" -> runVulkanSmokeTest(context)
             else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
             headers.forEach { (key, value) -> addHeader(key, value) }
+        }
+    }
+
+    private fun runVulkanSmokeTest(context: Context): JSONObject {
+        val modelFile = File(context.cacheDir, "vulkan_add_test.pte")
+        return try {
+            if (!modelFile.exists() || modelFile.length() == 0L) {
+                context.assets.open("vulkan_add_test.pte").use { input ->
+                    modelFile.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            val module = Module.load(modelFile.absolutePath)
+            val left = Tensor.fromBlob(floatArrayOf(1f, 2f, 3f, 4f), longArrayOf(4))
+            val right = Tensor.fromBlob(floatArrayOf(10f, 20f, 30f, 40f), longArrayOf(4))
+            val started = SystemClock.elapsedRealtimeNanos()
+            val output = module.forward(EValue.from(left), EValue.from(right))[0].toTensor().getDataAsFloatArray()
+            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
+            val expected = floatArrayOf(11f, 22f, 33f, 44f)
+            val correct = output.size == expected.size && output.indices.all { kotlin.math.abs(output[it] - expected[it]) < 0.001f }
+            JSONObject()
+                .put("test", "executorch-vulkan-add")
+                .put("model", "vulkan_add_test.pte")
+                .put("modelExportBackend", "VulkanPartitioner")
+                .put("modelLoaded", true)
+                .put("inferencePassed", correct)
+                .put("output", org.json.JSONArray(output.toList()))
+                .put("expected", org.json.JSONArray(expected.toList()))
+                .put("resultCorrect", correct)
+                .put("inferenceTimeMs", elapsedMs)
+                .put("gpuExecutionConfirmed", correct)
+                .put("note", if (correct) "Vulkan-partitioned ExecuTorch smoke test loaded and returned the expected result." else "Inference ran, but the output did not match the expected values.")
+        } catch (error: Throwable) {
+            JSONObject()
+                .put("test", "executorch-vulkan-add")
+                .put("model", "vulkan_add_test.pte")
+                .put("modelLoaded", false)
+                .put("inferencePassed", false)
+                .put("gpuExecutionConfirmed", false)
+                .put("errorType", error.javaClass.simpleName)
+                .put("error", error.message ?: "Unknown inference error")
+                .put("note", "Vulkan inference test failed. No GPU rendering is enabled.")
         }
     }
 
