@@ -9,6 +9,9 @@ import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -37,14 +40,17 @@ object VulkanNative {
 class MainActivity : Activity() {
     private var server: RenderNodeServer? = null
     private lateinit var resultText: TextView
-    private lateinit var hardwareText: TextView
+    private lateinit var liveTrackingText: TextView
+    private val monitorHandler = Handler(Looper.getMainLooper())
+    private var lastCpuTimeMs = 0L
+    private var lastWallTimeMs = 0L
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
         startLocalServer()
-        refreshHardware()
+        startPerformanceMonitor()
     }
 
     private fun buildDashboard() {
@@ -78,6 +84,10 @@ class MainActivity : Activity() {
         content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
         content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
         content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
+        content.addView(heading("Live-Gerätemonitor"))
+        liveTrackingText = body("Messung startet …")
+        content.addView(liveTrackingText)
+        content.addView(body("CPU-Prozesslast = Anteil der verfügbaren CPU-Kernkapazität, den diese App gerade nutzt. Android stellt für normale Apps keine verlässliche GPU-Auslastung in Prozent bereit. Temperatur ist die Akkutemperatur; zusätzlich zeigen wir den Android-Thermalstatus."))
         content.addView(heading("Benchmark-Ergebnis"))
         resultText = body("Bereit. Test mit einem Klick starten.")
         content.addView(resultText)
@@ -94,17 +104,7 @@ class MainActivity : Activity() {
                 it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
             }
         } catch (error: Exception) {
-            hardwareText.text = "Lokaler Dienst konnte nicht starten: ${error.message}"
-        }
-    }
-
-    private fun refreshHardware() {
-        hardwareText.text = "Hardware wird geprüft …"
-        worker.execute {
-            val result = hardwareStatus(this)
-            runOnUiThread {
-                hardwareText.text = formatHardware(result)
-            }
+            resultText.text = "Lokaler Dienst konnte nicht starten: ${error.message}"
         }
     }
 
@@ -127,6 +127,41 @@ class MainActivity : Activity() {
         ).joinToString("\n")
     }
 
+    private fun startPerformanceMonitor() {
+        lastCpuTimeMs = Process.getElapsedCpuTime()
+        lastWallTimeMs = SystemClock.elapsedRealtime()
+        val update = object : Runnable {
+            override fun run() {
+                val nowWall = SystemClock.elapsedRealtime()
+                val nowCpu = Process.getElapsedCpuTime()
+                val wallDelta = (nowWall - lastWallTimeMs).coerceAtLeast(1L)
+                val cpuDelta = (nowCpu - lastCpuTimeMs).coerceAtLeast(0L)
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                val cpuPercent = (cpuDelta.toDouble() / (wallDelta.toDouble() * cores) * 100.0).coerceIn(0.0, 100.0)
+                lastWallTimeMs = nowWall
+                lastCpuTimeMs = nowCpu
+                val batteryIntent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+                val tempText = if (tempTenths >= 0) String.format(Locale.US, "%.1f °C", tempTenths / 10.0) else "nicht verfügbar"
+                val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    when (power.currentThermalStatus) {
+                        PowerManager.THERMAL_STATUS_NONE -> "Normal"
+                        PowerManager.THERMAL_STATUS_LIGHT -> "Leicht erhöht"
+                        PowerManager.THERMAL_STATUS_MODERATE -> "Moderat"
+                        PowerManager.THERMAL_STATUS_SEVERE -> "Kritisch"
+                        PowerManager.THERMAL_STATUS_CRITICAL -> "Sehr kritisch"
+                        PowerManager.THERMAL_STATUS_EMERGENCY -> "Notfall"
+                        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Abschaltung droht"
+                        else -> "Unbekannt"
+                    }
+                } else "Nicht verfügbar (Android-Version)"
+                liveTrackingText.text = "Akkutemperatur: $tempText\\nCPU-Auslastung dieser App: ${String.format(Locale.US, "%.1f", cpuPercent)} % von $cores Kernen\\nAndroid-Thermalstatus: $thermal"
+                monitorHandler.postDelayed(this, 1000L)
+            }
+        }
+        monitorHandler.post(update)
+    }
     private fun runFullDiagnostics() {
         resultText.text = "Gesamtdiagnose läuft: Hardware, Vulkan-Compute und ExecuTorch …"
         worker.execute {
@@ -224,6 +259,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        monitorHandler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         server?.stop()
         server = null
