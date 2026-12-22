@@ -402,14 +402,14 @@ class MainActivity : Activity() {
             }
         }
         if (shownCycles > 0) {
-            out.append("CPU/Vulkan-Vergleich: ").append(if (allComparisonsValid) "alle Zyklen gültig" else "mindestens ein Zyklus fehlerhaft oder unvollständig").append("\\n")
+            out.append("CPU/Vulkan-Vergleich: ").append(if (allComparisonsValid) "alle Zyklen gültig" else "mindestens ein Zyklus fehlerhaft oder unvollständig").append("\n")
             fun median(values: List<Double>): Double {
                 val sorted = values.sorted()
                 if (sorted.isEmpty()) return Double.NaN
                 val middle = sorted.size / 2
                 return if (sorted.size % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2.0
             }
-            out.append("Median der Zyklus-Mediane (").append(shownCycles).append(" Zyklen):\\n")
+            out.append("Median der Zyklus-Mediane (").append(shownCycles).append(" Zyklen):\n")
             for (size in listOf(1_000, 100_000, 1_000_000)) {
                 val cpu = median(cpuTimes[size] ?: emptyList())
                 val gpu = median(vulkanTimes[size] ?: emptyList())
@@ -417,7 +417,7 @@ class MainActivity : Activity() {
                     .append(if (cpu.isFinite()) String.format(Locale.US, "%.3f ms", cpu) else "n/a")
                     .append(" | Vulkan ")
                     .append(if (gpu.isFinite()) String.format(Locale.US, "%.3f ms", gpu) else "n/a")
-                    .append("\\n")
+                    .append("\n")
             }
         }
         val stop = report.optString("safetyStopReason", "")
