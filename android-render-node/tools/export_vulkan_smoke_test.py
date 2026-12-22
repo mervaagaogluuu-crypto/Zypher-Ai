@@ -1,6 +1,6 @@
 import torch
 from executorch.backends.vulkan.partitioner.vulkan_partitioner import VulkanPartitioner
-from executorch.exir import to_edge_transform_and_lower
+from executorch.exir import to_edge, to_edge_transform_and_lower
 
 class AddTwoTensors(torch.nn.Module):
     def forward(self, left, right):
@@ -23,3 +23,11 @@ with open(out_path, "wb") as output:
 
 print(f"Exported Vulkan-partitioned smoke-test model: {out_path}")
 print(f"Expected output: {expected.tolist()}")
+
+# Export the same graph without Vulkan lowering as a portable CPU baseline.
+cpu_program = to_edge(exported).to_executorch()
+cpu_out_path = "android-render-node/app/src/main/assets/cpu_add_test.pte"
+with open(cpu_out_path, "wb") as output:
+    cpu_program.write_to_file(output)
+
+print(f"Exported portable CPU smoke-test model: {cpu_out_path}")
