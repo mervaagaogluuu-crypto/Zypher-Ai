@@ -14,7 +14,7 @@ const examples = [
 export default function App() {
   const [prompt, setPrompt] = useState('')
   const [ratio, setRatio] = useState('16:9')
-  const [duration, setDuration] = useState('5 Sek.')
+  const [duration, setDuration] = useState('10 Sek.')
   const [model, setModel] = useState('Zypher Motion')
   const [notice, setNotice] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -51,7 +51,7 @@ export default function App() {
               <div className="prompt-wrap"><textarea id="prompt" value={prompt} onChange={e => {setPrompt(e.target.value); setNotice(false)}} placeholder="Eine filmreife Kamerafahrt durch eine futuristische Stadt bei Nacht. Neonlichter spiegeln sich auf dem regennassen Asphalt..." maxLength={1200}/><div className="prompt-footer"><span><Sparkles size={14}/> Tipp: Beschreibe Motiv, Bewegung, Licht und Stimmung.</span><small>{prompt.length}/1200</small></div></div>
               <div className="settings-row">
                 <div className="setting-group"><label className="field-label">FORMAT</label><div className="choice-row">{['16:9','9:16','1:1'].map(v=><button key={v} onClick={()=>setRatio(v)} className={`choice ${ratio===v?'selected':''}`}><span className={`ratio-icon ratio-${v.replace(':','')}`}/>{v}</button>)}</div></div>
-                <div className="setting-group"><label className="field-label">DAUER</label><div className="choice-row">{['5 Sek.','8 Sek.','10 Sek.'].map(v=><button key={v} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div></div>
+                <div className="setting-group"><label className="field-label">DAUER</label><div className="choice-row">{['5 Sek.','10 Sek.','15 Sek.','20 Sek.','30 Sek.','45 Sek.','60 Sek.'].map(v=><button key={v} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div></div>
               </div>
               <div className="model-select"><div><span className="field-label">KI-MODELL</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>{model}</strong><span className="model-tag">BETA</span></div></div><select value={model} onChange={e=>setModel(e.target.value)} aria-label="KI-Modell"><option>Zypher Motion</option><option>Zypher Cinema</option><option>Zypher Fast</option></select></div>
               <button className="generate-button" onClick={()=>setNotice(true)}><Sparkles size={18}/> Video generieren <span>→</span></button>
