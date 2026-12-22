@@ -65,7 +65,7 @@ def main():
         "purpose": "On-device ExecuTorch runtime and numerical correctness validation; not a generative model.",
     }
     metadata_path = output_dir / "zypher_core_mlp_v005.json"
-    metadata_path.write_text(json.dumps(metadata, indent=2) + "\\n", encoding="utf-8")
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
     print(f"Exported {model_path} ({model_path.stat().st_size} bytes)")
     print(f"Exported {len(test_vectors)} Core 0.05 validation vectors")
