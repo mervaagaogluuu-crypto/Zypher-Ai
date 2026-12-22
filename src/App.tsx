@@ -221,10 +221,10 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
         const { value, done } = await reader.read()
         if (done) break
         buffer += decoder.decode(value, { stream: true })
-        const messages = buffer.split('\\n\\n')
+        const messages = buffer.split('\n\n')
         buffer = messages.pop() || ''
         for (const message of messages) {
-          const line = message.split('\\n').find(part => part.startsWith('data:'))
+          const line = message.split('\n').find(part => part.startsWith('data:'))
           if (!line) continue
           let event
           try { event = JSON.parse(line.slice(5).trim()) } catch { continue }
