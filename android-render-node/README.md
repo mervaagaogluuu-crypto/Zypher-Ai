@@ -19,7 +19,7 @@ Version 0.1.0 starts a small HTTP service bound exclusively to `127.0.0.1:8765` 
 
 ## Build
 
-Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35 and JDK 17.
+Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35, JDK 17, and AndroidX (`android.useAndroidX=true` is set in `gradle.properties`).
 
 ## Storage policy
 
