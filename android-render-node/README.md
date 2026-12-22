@@ -8,10 +8,10 @@ The app now includes the official ExecuTorch Android runtime 1.0.0 (arm64-v8a) a
 
 ## Current milestone: device diagnostics only
 
-Version 0.1.0 starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
+Version 0.2.0 starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
 
 - `GET /health`: local service health.
-- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature and Android thermal status.
+- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, Android thermal status and the nested hardware scan.\n- `GET /hardware`: SoC identification, OpenGL ES renderer/vendor/version, Vulkan feature declarations and a clear QNN readiness flag.
 - Browser access is restricted to the Zypher Studio GitHub Pages origin.
 - The service is not exposed to the LAN or public internet.
 - No model weights or generated videos are downloaded or stored.
