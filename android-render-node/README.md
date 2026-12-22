@@ -59,6 +59,16 @@ The smoke-test model is copied to app cache only. The future render engine must 
 
 Do not claim GPU/NPU video rendering until a real model has completed a verified on-device inference test.
 
+## Zypher AI Core 0.1
+
+The first Core milestone adds a deterministic, untrained multilayer perceptron (Linear 8→16, ReLU, Linear 16→4) exported to ExecuTorch. The Android app loads the `zypher_core_mlp.pte` asset, runs inference on the portable CPU backend, validates the output against generated reference values, and reports model-load and inference timings.
+
+- Dashboard action: **ZYPHER AI CORE: MLP-MODELL TESTEN**
+- Local endpoint: `GET /core-inference`
+- Model input shape: `[1, 8]`; output shape: `[1, 4]`
+- This is a runtime and numerical-validation milestone, not a trained or generative model.
+- Vulkan acceleration for neural-network operators remains a separate future profiling task.
+
 ## Continuous integration
 
 GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact.
