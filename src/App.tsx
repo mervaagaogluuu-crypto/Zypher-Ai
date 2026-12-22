@@ -106,7 +106,7 @@ function ToolWorkspace() {
   const [projectSearch, setProjectSearch] = useState('')
   const [assetFilter, setAssetFilter] = useState('Alle')
   const [settingsTab, setSettingsTab] = useState('Profil')
-  const preview = (name) => setToolNotice(name + ' ist als Oberfläche vorbereitet. Die technische Anbindung folgt in einem späteren Entwicklungsschritt.')
+  const preview = (name: string) => setToolNotice(name + ' ist als Oberfläche vorbereitet. Die technische Anbindung folgt in einem späteren Entwicklungsschritt.')
   return <>
     <section className="tool-suite" id="tools">
       <div className="section-title"><div><div className="eyebrow"><SlidersHorizontal size={13}/> DEINE WERKZEUGE</div><h2>Das komplette Kreativ-Studio</h2><p className="tool-intro">Alle wichtigen Regler und Werkzeuge an einem Ort. Noch Vorschau, später mit der Zypher-Engine verbunden.</p></div><span className="preview-tag">UI-VORSCHAU</span></div>
