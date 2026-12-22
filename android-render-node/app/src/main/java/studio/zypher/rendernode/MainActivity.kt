@@ -28,6 +28,11 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
+object VulkanNative {
+    init { System.loadLibrary("zypher_vulkan_probe") }
+    external fun inspect(): String
+}
+
 class MainActivity : Activity() {
     private var server: RenderNodeServer? = null
     private lateinit var resultText: TextView
@@ -119,6 +124,8 @@ class MainActivity : Activity() {
             "Vulkan erkannt: ${if (data.optBoolean("vulkanSupported")) "JA" else "NEIN"}",
             "Vulkan-Hardware-Level: ${data.optInt("vulkanHardwareLevel")}",
             "Vulkan-Hardware-Version: ${data.optLong("vulkanHardwareVersion")}",
+            "Native Vulkan-Gerät: ${data.optJSONObject("nativeVulkanProbe")?.optString("deviceName", "nicht verfügbar")}",
+            "Vulkan Compute-Queue: ${if (data.optJSONObject("nativeVulkanProbe")?.optBoolean("computeQueueAvailable") == true) "JA" else "NEIN / nicht nachgewiesen"}",
             "Qualcomm-Plattform: ${data.optBoolean("qualcommPlatformLikely")}",
             "QNN Runtime: ${if (data.optBoolean("qnnRuntimeLinked")) "eingebunden" else "nicht eingebunden"}",
             "QNN-Beschleunigung: ${if (data.optBoolean("qnnAccelerationReady")) "bereit" else "nicht bereit"}",
@@ -229,8 +236,8 @@ private fun runVulkanSmokeTest(context: Context): JSONObject {
             .put("averageInferenceTimeMs", avgMs)
             .put("medianInferenceTimeMs", medianMs)
             .put("gpuExecutionConfirmed", false)
-            .put("gpuVerification", "The model is Vulkan-partitioned, but the current Java API result does not independently expose proof that the Adreno executed the delegated operator. Correct output is not sufficient proof.")
-            .put("note", if (correct) "Numerical smoke test passed. Vulkan GPU execution still needs backend-level confirmation." else "Numerical output did not match the expected tensor.")
+            .put("gpuVerification", "This numerical smoke test validates outputs only. Native Vulkan device probing is reported separately and is not proof of ExecuTorch delegate execution.")
+            .put("note", if (correct) "Numerical smoke test passed. Vulkan device availability and ExecuTorch delegate execution are separate checks." else "Numerical output did not match the expected tensor.")
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "executorch-vulkan-add")
@@ -295,8 +302,19 @@ private fun hardwareStatus(context: Context): JSONObject {
         .put("qualcommPlatformLikely", isQualcomm)
         .put("qnnRuntimeLinked", false)
         .put("qnnAccelerationReady", false)
+        .put("nativeVulkanProbe", nativeVulkanProbe())
         .put("renderingAvailable", false)
-        .put("interpretation", "GPU and Vulkan are queried from Android graphics capabilities. This does not prove that a model actually executes on the GPU.")
+        .put("interpretation", "Native Vulkan probe checks whether a Vulkan physical device and compute queue are accessible. This still does not prove ExecuTorch delegated model execution to that GPU.")
+}
+
+private fun nativeVulkanProbe(): JSONObject {
+    return try {
+        JSONObject(VulkanNative.inspect())
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("available", false)
+            .put("error", error.javaClass.simpleName + ": " + (error.message ?: "native Vulkan probe unavailable"))
+    }
 }
 
 private fun featureVersion(pm: PackageManager, feature: String): Int {
