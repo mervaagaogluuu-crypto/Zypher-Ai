@@ -183,6 +183,8 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   const [duration, setDuration] = useState('5 Sek.')
   const [model, setModel] = useState('Zypher Motion')
   const [isGenerating, setIsGenerating] = useState(false)
+  const [generationProgress, setGenerationProgress] = useState(0)
+  const [generationStage, setGenerationStage] = useState('')
   const [generationError, setGenerationError] = useState('')
   const [videoUrl, setVideoUrl] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -197,6 +199,8 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   async function generateVideo() {
     if (!prompt.trim()) { setGenerationError('Bitte gib zuerst einen Prompt ein.'); return }
     setIsGenerating(true)
+    setGenerationProgress(2)
+    setGenerationStage('Anfrage wird vorbereitet')
     setGenerationError('')
     setVideoUrl('')
     try {
@@ -204,9 +208,41 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt: prompt.trim(), duration: Number.parseFloat(duration) || 5 })
       })
-      const data = await response.json()
-      if (!response.ok || !data.ok || !data.video_url) throw new Error(data.error || 'Die Videogenerierung ist fehlgeschlagen.')
-      setVideoUrl('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev' + data.video_url)
+      if (!response.ok) {
+        const problem = await response.json().catch(() => ({}))
+        throw new Error(problem.error || 'Die Videogenerierung konnte nicht gestartet werden.')
+      }
+      if (!response.body) throw new Error('Dein Browser unterstützt den Live-Fortschritt nicht.')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let finished = false
+      while (!finished) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const messages = buffer.split('\\n\\n')
+        buffer = messages.pop() || ''
+        for (const message of messages) {
+          const line = message.split('\\n').find(part => part.startsWith('data:'))
+          if (!line) continue
+          let event
+          try { event = JSON.parse(line.slice(5).trim()) } catch { continue }
+          if (event.type === 'progress') {
+            setGenerationProgress(Math.max(0, Math.min(99, Number(event.percent) || 0)))
+            setGenerationStage(event.message || 'Video wird erstellt')
+          } else if (event.type === 'complete') {
+            setGenerationProgress(100)
+            setGenerationStage('Video fertig')
+            setVideoUrl('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev' + event.video_url)
+            finished = true
+            break
+          } else if (event.type === 'error') {
+            throw new Error(event.message || 'Die Videogenerierung ist fehlgeschlagen.')
+          }
+        }
+      }
+      if (!finished) throw new Error('Die Verbindung wurde beendet, bevor das Video fertig war.')
     } catch (error) {
       setGenerationError(error instanceof Error ? error.message : 'Unbekannter Fehler bei der Videogenerierung.')
     } finally {
@@ -253,7 +289,7 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
               <div className="model-select"><div><span className="field-label">KI-MODELL</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>{model}</strong><span className="model-tag">BETA</span></div></div><select value={model} onChange={e=>setModel(e.target.value)} aria-label="KI-Modell"><option>Zypher Motion</option><option>Zypher Cinema</option><option>Zypher Fast</option></select></div>
               <CreativeControls language={language} />
               <button className="generate-button" onClick={generateVideo} disabled={isGenerating || !prompt.trim()}><Sparkles size={18}/> {isGenerating ? "Video wird erstellt …" : "Video generieren"} <span>{isGenerating ? "…" : "→"}</span></button>
-              {isGenerating && <div className="generation-status" role="status">Dein Prompt wird an das Videomodell gesendet. Die Erstellung kann einige Minuten dauern. Bitte diese Seite geöffnet lassen.</div>}
+              {isGenerating && <div className="generation-status" role="status"><div className="generation-progress-heading"><span>{generationStage || 'Video wird erstellt'}</span><strong>{generationProgress}%</strong></div><div className="generation-progress-track"><div className="generation-progress-fill" style={{width: generationProgress + '%'}}/></div><span className="generation-progress-note">Live-Status vom Videomodell · Bitte diese Seite geöffnet lassen.</span></div>}
               {generationError && <div className="generation-error" role="alert">{generationError}</div>}
               <p className="fine-print">Mit dem Generieren stimmst du unseren Nutzungsbedingungen zu.</p>
             </div>
