@@ -4,60 +4,53 @@ This is the native Android companion app planned to let Zypher Studio use the ph
 
 ## Runtime foundation
 
-Version 0.4.0 upgrades the ExecuTorch Android runtime and adds the official Vulkan Android AAR, both pinned to 1.5.1:
+Version 0.4.1 uses the ExecuTorch 1.5.1 Vulkan Android AAR:
 
-- `org.pytorch:executorch-android:1.5.1` — core runtime and XNNPACK CPU fallback.
-- `org.pytorch:executorch-android-vulkan:1.5.1` — Vulkan GPU delegate runtime.
+- `org.pytorch:executorch-android-vulkan:1.5.1` — Vulkan GPU delegate runtime and core Android bindings.
 
-The versions are deliberately matched. The device's Vulkan 1.4 capability exceeds ExecuTorch Vulkan's documented Vulkan 1.1 target requirement, but this alone does not prove that a model can execute on the Adreno GPU.
+The device's reported Vulkan capability is a prerequisite, not proof that a model actually runs on the Adreno GPU. The model must be exported/partitioned for Vulkan and the delegate must be available at runtime.
 
-**Important:** Adding the AAR packages is only the native runtime integration step. It does not convert an ordinary model into a Vulkan-delegated model, load a model, prove that the delegate initialized, or activate video rendering. A compatible model must be exported/partitioned for Vulkan, loaded, and successfully benchmarked on the actual device. The current app still reports `renderingAvailable=false`.
+## Version 0.4.1 milestone
 
-## Current milestone: Vulkan smoke test integrated, device validation pending
+- Native Android dashboard displays SoC, GPU renderer, OpenGL ES, Vulkan feature status, and QNN readiness.
+- A button runs the hardware scan directly in the app.
+- A second button runs the ExecuTorch tensor-add smoke test.
+- The smoke test reads the returned tensor and validates the expected values `[11, 22, 33, 44]`.
+- It performs one warm-up and ten measured runs, reporting model-load time, average latency, and median latency.
+- `gpuExecutionConfirmed` deliberately remains false: the current Java result API does not independently prove that the delegated operator executed on the Adreno GPU. Do not treat correct output or timing as GPU proof.
 
-Version 0.4.0 adds a tiny tensor-add model exported with `VulkanPartitioner`, plus `GET /vulkan-test`. The endpoint loads the bundled `.pte` model from app assets into temporary app cache, executes one inference, compares the output with `[11, 22, 33, 44]`, and reports elapsed time. The model and runtime are built from the same ExecuTorch 1.5.1 release. Device-side success is still pending until this APK is installed and the endpoint is run on physical hardware.
-
-The Qualcomm QNN/NPU runtime remains a separate future integration. Qualcomm platform detection does not prove QNN availability.
+The app still reports `renderingAvailable=false`. This is a diagnostics and inference-validation prototype, not a video renderer.
 
 ## Local service
 
 The app starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
 
-- `GET /health`: local service health.
-- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, Android thermal status and the nested hardware scan.
-- `GET /hardware`: SoC identification, OpenGL ES renderer/vendor/version, Vulkan feature declarations and a clear QNN readiness flag.
-- `GET /vulkan-test`: executes the bundled Vulkan-partitioned ExecuTorch tensor-add smoke test and returns correctness plus inference timing.
+- `GET /health`: local service health and app version.
+- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, thermal state, and hardware scan.
+- `GET /hardware`: SoC, OpenGL ES renderer/vendor/version, Vulkan feature declarations, and QNN readiness.
+- `GET /vulkan-test`: runs the same correctness-checked tensor-add smoke test and returns timing data.
 - Browser access is restricted to the Zypher Studio GitHub Pages origin.
 - The service is not exposed to the LAN or public internet.
-- No model weights or generated videos are downloaded or stored.
-- No video generation is implemented yet.
 
 ## Build
 
-Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35, JDK 17, and AndroidX (`android.useAndroidX=true` is set in `gradle.properties`).
+Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35, JDK 17, and Gradle 8.11.1.
 
-## Storage policy
+## Storage and thermal policy
 
-The render engine must use bounded app-cache/temp storage only. A model may need to be downloaded temporarily if it cannot be streamed; it must never be treated as permanent user data. Generated MP4 files must be deleted after a confirmed download, with an expiry cleanup for abandoned jobs. RAM/GPU memory use during inference is unavoidable.
+The smoke-test model is copied to app cache only. The future render engine must use bounded temporary storage, delete generated videos after confirmed download, and clean abandoned jobs. RAM/GPU memory use during inference is unavoidable. Long-running jobs will require a foreground service and thermal/battery safeguards.
 
 ## Next milestones
 
-1. Build and install the Vulkan smoke-test APK.
-2. Run `/vulkan-test` on the Adreno device and inspect delegate initialization, correctness and timing.
-3. Add a CPU baseline and repeated-run/thermal measurements.
-4. Investigate QNN only after the GPU path is measurable.
-5. Select a video model whose license permits this use and whose quantized weights fit practical memory limits.
-6. Implement a bounded temporary model cache, inference runner, job queue, download acknowledgement, expiry and crash cleanup.
+1. Confirm numerical correctness and collect repeated-run measurements on the physical phone.
+2. Add backend-level evidence that the Vulkan delegate actually executed on the Adreno GPU.
+3. Add a CPU baseline and compare warmed latency and thermal behavior.
+4. Investigate Qualcomm QNN only after the GPU path is measurable.
+5. Evaluate a compatible, licensed model that fits practical phone memory limits.
+6. Implement bounded local model caching, a render queue, progress reporting, download acknowledgement, and cleanup.
 
-Do not claim GPU/NPU video rendering until a real model has completed an on-device inference test.
+Do not claim GPU/NPU video rendering until a real model has completed a verified on-device inference test.
 
 ## Continuous integration
 
-GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact. Version 0.4.0 includes a Vulkan-partitioned smoke-test model and endpoint. It remains a GPU validation prototype, not a video renderer.
-
-
-## Device test procedure (0.4.0)
-
-Build validation is triggered from the `main` branch after this milestone update.
-
-With the app open on the phone, visit `http://127.0.0.1:8765/vulkan-test` in the device browser. A successful response must show `modelLoaded: true`, `inferencePassed: true`, `resultCorrect: true`, and output `[11, 22, 33, 44]`. The reported time is the model forward-pass time, not app startup or model-load time. A successful smoke test validates this small delegated operator only; it does not mean video generation is available.
+GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact.
