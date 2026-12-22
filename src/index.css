@@ -70,3 +70,16 @@
 .generation-progress-track{height:7px;overflow:hidden;border-radius:99px;background:#ffffff18}
 .generation-progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#8b5cf6,#c4a5ff);transition:width .45s ease}
 .generation-progress-note{display:block;margin-top:8px;color:#b9abd8;font-size:9px;line-height:1.45}
+
+
+/* Cheeky Zypher render mascot */
+.generation-gremlin{display:flex;align-items:center;gap:12px;margin-top:13px;padding:11px 12px;border:1px solid #9674ed44;border-radius:10px;background:linear-gradient(110deg,#9674ed18,#171321 72%);overflow:hidden}
+.generation-gremlin-face{font-size:35px;line-height:1;filter:drop-shadow(0 3px 8px #0008);animation:gremlin-bob 1.8s ease-in-out infinite}
+.generation-gremlin-hand{font-size:29px;line-height:1;transform:rotate(-12deg);animation:gremlin-wiggle 2.4s ease-in-out infinite}
+.generation-gremlin-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.generation-gremlin-copy strong{font-size:10px;color:#f0eaff;line-height:1.4}
+.generation-gremlin-copy span{font-size:9px;color:#a99cbd;line-height:1.4}
+@keyframes gremlin-bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-4px) rotate(4deg)}}
+@keyframes gremlin-wiggle{0%,85%,100%{transform:rotate(-12deg)}90%{transform:rotate(3deg)}95%{transform:rotate(-20deg)}}
+@media(prefers-reduced-motion:reduce){.generation-gremlin-face,.generation-gremlin-hand{animation:none}}
+@media(max-width:420px){.generation-gremlin{gap:8px;padding:9px}.generation-gremlin-face{font-size:29px}.generation-gremlin-hand{font-size:24px}.generation-gremlin-copy strong{font-size:9px}}
