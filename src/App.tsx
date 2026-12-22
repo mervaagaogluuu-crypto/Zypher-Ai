@@ -32,7 +32,7 @@ export default function App() {
           <a className="nav-item" href="#assets"><FolderOpen size={18}/> Medienbibliothek</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="credits-card"><div className="credits-top"><span><Zap size={15}/> Credits</span><strong>0 <small>/ 100</small></strong></div><div className="credits-track"><span/></div><p>Deine Credits für KI-Generierungen</p><button className="upgrade-button">Pläne ansehen <ArrowUpRight size={14}/></button></div>
+          <div className="free-card"><div className="free-card-icon"><Sparkles size={16}/></div><div><strong>100 % kostenlos</strong><p>Zypher AI soll für alle frei zugänglich sein. Ohne Abo und ohne Paywall.</p></div><span className="free-pill">FREE</span></div>
           <a className="nav-item" href="#settings"><Settings2 size={18}/> Einstellungen</a>
           <a className="nav-item" href="#help"><HelpCircle size={18}/> Hilfe & Support</a>
           <div className="profile"><div className="profile-avatar">Z</div><div><strong>Zypher</strong><small>Free Workspace</small></div><button aria-label="Profiloptionen"><ChevronDown size={16}/></button></div>
@@ -42,7 +42,7 @@ export default function App() {
       <main className="main-area" id="studio">
         <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menü öffnen"><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Video Studio</strong></div><div className="top-actions"><span className="status-pill"><i/> Studio Preview</span><button className="icon-button" aria-label="Einstellungen"><Settings2 size={18}/></button><div className="top-avatar">Z</div></div></header>
         <div className="content">
-          <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> DEIN KREATIVER KI-SPACE</div><h1>Deine Ideen. <span>In Bewegung.</span></h1><p>Verwandle deine Vorstellungskraft in beeindruckende Videos.</p></div><div className="welcome-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><Sparkles size={28}/></div></section>
+          <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> DEIN KREATIVER KI-SPACE</div><h1>Deine Ideen. <span>In Bewegung.</span></h1><p>Verwandle deine Vorstellungskraft in beeindruckende Videos.</p><div className="free-promise"><Sparkles size={13}/> Für alle kostenlos. Keine Abos. Keine Paywall.</div></div><div className="welcome-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><Sparkles size={28}/></div></section>
 
           <section className="studio-grid">
             <div className="create-panel panel">
@@ -63,7 +63,7 @@ export default function App() {
           </section>
 
           <section className="examples-section" id="library"><div className="section-title"><div><div className="eyebrow">INSPIRATION</div><h2>Starte mit einer Idee</h2></div><button className="text-button" onClick={()=>setPrompt('Ein filmischer Clip mit dynamischer Kamerafahrt, atmosphärischem Licht und detailreicher Umgebung.')}>Beispiel-Prompt nutzen <ArrowUpRight size={15}/></button></div><div className="example-grid">{examples.map((item,i)=><button className="example-card" key={item.title} onClick={()=>setPrompt(['Eine futuristische Großstadt bei Nacht, Neonlichter spiegeln sich auf nassem Asphalt, langsame filmische Kamerafahrt.','Ein dichter, mystischer Wald im Morgennebel, Sonnenstrahlen brechen durch die Baumkronen, ruhige Kamerabewegung.','Eine futuristische Welt mit schwebender Architektur und leuchtenden Energielinien, dynamische Kamerafahrt.'][i])}><div className={`example-art art-${item.art}`}><div className="art-shape"/><div className="art-caption"><Film size={14}/> PROMPT IDEE 0{i+1}</div><div className="art-play"><Play size={15} fill="currentColor"/></div></div><div className="example-info"><div><strong>{item.title}</strong><span>{item.type}</span></div><Plus size={18}/></div></button>)}</div></section>
-          <footer className="footer"><span>© 2026 Zypher AI</span><span>Mit Kreativität gebaut <Sparkles size={12}/></span><span>Version 0.1.0 · Preview</span></footer>
+          <footer className="footer"><span>© 2026 Zypher AI</span><span>100 % kostenlos für alle <Sparkles size={12}/></span><span>Version 0.1.0 · Preview</span></footer>
         </div>
       </main>
       {menuOpen && <button className="mobile-scrim" onClick={()=>setMenuOpen(false)} aria-label="Menü schließen"/>}
