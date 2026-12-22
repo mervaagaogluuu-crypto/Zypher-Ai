@@ -1,5 +1,7 @@
 # Zypher Render Node for Android
 
+Current development version: **0.6.0**.
+
 This is the native Android companion app planned to let Zypher Studio use the phone as a local compute node.
 
 ## Runtime foundation
@@ -10,7 +12,11 @@ Version 0.5.0 uses the ExecuTorch 1.5.1 Vulkan Android AAR:
 
 The device's reported Vulkan capability is a prerequisite, not proof that a model actually runs on the Adreno GPU. The model must be exported/partitioned for Vulkan and the delegate must be available at runtime.
 
-## Version 0.5.0 milestone
+## Version 0.6.0 milestone
+
+- Adds a native Vulkan compute-shader test. It submits a real compute dispatch to the device queue, reads back the storage buffer, and checks the expected values `[3, 5, 7, 9]`.
+- The native compute test proves that Vulkan compute work executes on the selected GPU. It does not by itself prove that ExecuTorch delegated its model operators to Vulkan.
+- The existing ExecuTorch tensor-add test remains a separate numerical correctness test.
 
 - Native Android dashboard displays SoC, GPU renderer, OpenGL ES, Vulkan feature status, and QNN readiness.
 - A button runs the hardware scan directly in the app.
