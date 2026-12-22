@@ -9,6 +9,9 @@ import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -37,14 +40,17 @@ object VulkanNative {
 class MainActivity : Activity() {
     private var server: RenderNodeServer? = null
     private lateinit var resultText: TextView
-    private lateinit var hardwareText: TextView
+    private lateinit var liveTrackingText: TextView
+    private val monitorHandler = Handler(Looper.getMainLooper())
+    private var lastCpuTimeMs = 0L
+    private var lastWallTimeMs = 0L
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
         startLocalServer()
-        refreshHardware()
+        startPerformanceMonitor()
     }
 
     private fun buildDashboard() {
@@ -75,27 +81,17 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-        content.addView(heading("ZYPHER RENDER NODE", 23f))
-        content.addView(body("Lokale Hardware-Diagnose und ExecuTorch-Test"))
-        content.addView(heading("Hardware-Status"))
-        hardwareText = body("Prüfe GPU und Vulkan …")
-        content.addView(hardwareText)
-        content.addView(action("Hardware erneut prüfen") { refreshHardware() })
-        content.addView(heading("Gesamtdiagnose"))
-        content.addView(body("Führt Hardware-Scan, nativen Vulkan-GPU-Compute-Test und ExecuTorch-Modelltest nacheinander aus. GPU-Hardware und native GPU-Berechnung werden getrennt von einer bestätigten ExecuTorch-Delegate-Ausführung ausgewiesen."))
-        content.addView(action("Gesamtdiagnose starten") { runFullDiagnostics() })
-        content.addView(heading("ExecuTorch Vulkan-Test"))
-        content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
-        content.addView(action("Vulkan-Test starten") { runVulkanTest() })
-        content.addView(heading("Native GPU-Compute-Prüfung"))
-        content.addView(body("Führt einen echten Vulkan-Compute-Shader auf der Geräte-Compute-Queue aus und prüft die zurückgelesenen Werte. Dies bestätigt native GPU-Berechnung, aber noch nicht die Ausführung eines ExecuTorch-Modells über den Vulkan-Delegate."))
-        content.addView(action("GPU-Compute-Test starten") { runNativeComputeTest() })
-        content.addView(heading("GPU-Compute-Ergebnis"))
-        content.addView(heading("Testergebnis"))
-        resultText = body("Noch kein Test ausgeführt.")
+        content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
+        content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
+        content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
+        content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
+        content.addView(heading("Live-Gerätemonitor"))
+        liveTrackingText = body("Messung startet …")
+        content.addView(liveTrackingText)
+        content.addView(body("CPU-Prozesslast = Anteil der verfügbaren CPU-Kernkapazität, den diese App gerade nutzt. Android stellt für normale Apps keine verlässliche GPU-Auslastung in Prozent bereit. Temperatur ist die Akkutemperatur; zusätzlich zeigen wir den Android-Thermalstatus."))
+        content.addView(heading("Benchmark-Ergebnis"))
+        resultText = body("Bereit. Test mit einem Klick starten.")
         content.addView(resultText)
-        content.addView(heading("Lokaler Dienst"))
-        content.addView(body("127.0.0.1:8765 · Nur lokal auf diesem Smartphone erreichbar.\n/hardware · /status · /vulkan-test"))
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -109,17 +105,7 @@ class MainActivity : Activity() {
                 it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
             }
         } catch (error: Exception) {
-            hardwareText.text = "Lokaler Dienst konnte nicht starten: ${error.message}"
-        }
-    }
-
-    private fun refreshHardware() {
-        hardwareText.text = "Hardware wird geprüft …"
-        worker.execute {
-            val result = hardwareStatus(this)
-            runOnUiThread {
-                hardwareText.text = formatHardware(result)
-            }
+            resultText.text = "Lokaler Dienst konnte nicht starten: ${error.message}"
         }
     }
 
@@ -142,6 +128,41 @@ class MainActivity : Activity() {
         ).joinToString("\n")
     }
 
+    private fun startPerformanceMonitor() {
+        lastCpuTimeMs = Process.getElapsedCpuTime()
+        lastWallTimeMs = SystemClock.elapsedRealtime()
+        val update = object : Runnable {
+            override fun run() {
+                val nowWall = SystemClock.elapsedRealtime()
+                val nowCpu = Process.getElapsedCpuTime()
+                val wallDelta = (nowWall - lastWallTimeMs).coerceAtLeast(1L)
+                val cpuDelta = (nowCpu - lastCpuTimeMs).coerceAtLeast(0L)
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                val cpuPercent = (cpuDelta.toDouble() / (wallDelta.toDouble() * cores) * 100.0).coerceIn(0.0, 100.0)
+                lastWallTimeMs = nowWall
+                lastCpuTimeMs = nowCpu
+                val batteryIntent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+                val tempText = if (tempTenths >= 0) String.format(Locale.US, "%.1f °C", tempTenths / 10.0) else "nicht verfügbar"
+                val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    when (power.currentThermalStatus) {
+                        PowerManager.THERMAL_STATUS_NONE -> "Normal"
+                        PowerManager.THERMAL_STATUS_LIGHT -> "Leicht erhöht"
+                        PowerManager.THERMAL_STATUS_MODERATE -> "Moderat"
+                        PowerManager.THERMAL_STATUS_SEVERE -> "Kritisch"
+                        PowerManager.THERMAL_STATUS_CRITICAL -> "Sehr kritisch"
+                        PowerManager.THERMAL_STATUS_EMERGENCY -> "Notfall"
+                        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Abschaltung droht"
+                        else -> "Unbekannt"
+                    }
+                } else "Nicht verfügbar (Android-Version)"
+                liveTrackingText.text = "Akkutemperatur: $tempText\nCPU-Auslastung dieser App: ${String.format(Locale.US, "%.1f", cpuPercent)} % von $cores Kernen\nAndroid-Thermalstatus: $thermal"
+                monitorHandler.postDelayed(this, 1000L)
+            }
+        }
+        monitorHandler.post(update)
+    }
     private fun runFullDiagnostics() {
         resultText.text = "Gesamtdiagnose läuft: Hardware, Vulkan-Compute und ExecuTorch …"
         worker.execute {
@@ -160,7 +181,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "0.7.0")
+                .put("appVersion", "1.0.3")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -172,6 +193,47 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runCoreModelInference() {
+        resultText.text = "Zypher AI Core lädt das neuronale Modell …"
+        worker.execute {
+            val result = runZypherCoreModelInference(this@MainActivity)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
+    private fun runUnifiedBenchmark() {
+        resultText.text = "Sicherheitscheck läuft …"
+        worker.execute {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val batteryIntent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            val batteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.currentThermalStatus else -1
+            val safety = JSONObject().put("thermalStatus", thermal)
+                .put("batteryTemperatureC", if (batteryTemp >= 0) batteryTemp / 10.0 else JSONObject.NULL)
+                .put("availableRamBytes", memory.availMem).put("lowMemory", memory.lowMemory)
+            val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
+                thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
+            val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
+                .put("appVersion", "1.0.3").put("safetyPreflight", safety)
+            if (blocked) {
+                report.put("status", "stopped_by_safety_guard")
+                    .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
+            } else {
+                val native = nativeComputeTest()
+                val tensor = runLargeCpuVulkanBenchmarkTest(this@MainActivity)
+                val stopped = tensor.optBoolean("stoppedBySafetyGuard")
+                report.put("status", if (stopped) "stopped_by_safety_guard" else "completed").put("nativeVulkanCompute", native)
+                    .put("cpuVsVulkanTensorAddition", tensor)
+                    .put("execuTorchDelegateExecutionConfirmed", false)
+                    .put("interpretation", "Vulkan ist die API, über die die GPU rechnet. Verglichen wird CPU gegen GPU-Ausführung über Vulkan. Native Vulkan-Compute und ExecuTorch-Delegate-Ausführung sind getrennte Nachweise; Delegate bleibt ohne ETDump unbestätigt. Tensoraddition ist ein synthetischer Microbenchmark und kein allgemeines KI-/Video-Ranking.")
+            }
+            report.put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1000000.0)
+            runOnUiThread { resultText.text = report.toString(2) }
+        }
+    }
     private fun runNativeComputeTest() {
         resultText.text = "Native Vulkan-GPU-Berechnung läuft …"
         worker.execute {
@@ -190,7 +252,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runCpuVulkanComparison() {
+        resultText.text = "CPU- und Vulkan-Vergleich läuft …"
+        worker.execute {
+            val result = runCpuVulkanComparisonTest(this)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
+    private fun runLargeCpuVulkanBenchmark() {
+        resultText.text = "Großer CPU-/Vulkan-Benchmark läuft. Das kann je nach Gerät etwas dauern …"
+        worker.execute {
+            val result = runLargeCpuVulkanBenchmarkTest(this)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
     override fun onDestroy() {
+        monitorHandler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         server?.stop()
         server = null
@@ -217,22 +296,154 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test", "/benchmark", "/core-inference")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
         val payload = when (session.uri) {
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "0.6.0")
+                .put("version", "1.0.3")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             "/vulkan-compute-test" -> nativeComputeTest()
+            "/benchmark" -> runLargeCpuVulkanBenchmarkTest(context)
+            "/core-inference" -> runZypherCoreModelInference(context)
             else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
             headers.forEach { (key, value) -> addHeader(key, value) }
         }
+    }
+}
+
+
+private fun runZypherCoreModelInference(context: Context): JSONObject {
+    val modelName = "zypher_core_mlp_v005.pte"
+    val metadataName = "zypher_core_mlp_v005.json"
+    return try {
+        fun checkSafety() {
+            val reason = batterySafetyStopReason(context)
+            if (reason != null) throw BenchmarkSafetyStop(reason)
+        }
+        checkSafety()
+        val modelFile = File(context.cacheDir, modelName)
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open(modelName).use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val metadata = context.assets.open(metadataName).bufferedReader().use { it.readText() }
+            .let { JSONObject(it) }
+        val vectors = metadata.getJSONArray("testVectors")
+        require(vectors.length() >= 3) { "Core 0.05 benötigt mindestens drei Testvektoren." }
+
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+
+        val warmupRunsPerVector = 2
+        val measuredRunsPerVector = 25
+        val allTimings = ArrayList<Double>()
+        val vectorResults = JSONArray()
+        var passedVectors = 0
+        var maxAbsoluteError = 0.0
+
+        for (vectorIndex in 0 until vectors.length()) {
+            checkSafety()
+            val vector = vectors.getJSONObject(vectorIndex)
+            val inputJson = vector.getJSONArray("input")
+            val expectedJson = vector.getJSONArray("expectedOutput")
+            val inputValues = FloatArray(inputJson.length()) { inputJson.getDouble(it).toFloat() }
+            val expected = FloatArray(expectedJson.length()) { expectedJson.getDouble(it).toFloat() }
+            require(inputValues.size == 8 && expected.isNotEmpty()) { "Ungültige Dimension in Testvektor $vectorIndex." }
+            val tensor = Tensor.fromBlob(inputValues, longArrayOf(1, inputValues.size.toLong()))
+
+            repeat(warmupRunsPerVector) {
+                checkSafety()
+                module.forward(EValue.from(tensor))
+            }
+
+            val timings = ArrayList<Double>()
+            var actual = FloatArray(0)
+            repeat(measuredRunsPerVector) {
+                checkSafety()
+                val started = SystemClock.elapsedRealtimeNanos()
+                val outputs = module.forward(EValue.from(tensor))
+                timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+                if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+            }
+            val error = if (actual.size == expected.size && actual.isNotEmpty()) {
+                actual.indices.maxOf { kotlin.math.abs(actual[it] - expected[it]).toDouble() }
+            } else Double.POSITIVE_INFINITY
+            if (error.isFinite()) maxAbsoluteError = maxOf(maxAbsoluteError, error)
+            val correct = actual.size == expected.size && error <= 0.0001
+            if (correct) passedVectors++
+            allTimings.addAll(timings)
+            val sorted = timings.sorted()
+            vectorResults.put(JSONObject()
+                .put("vectorIndex", vectorIndex)
+                .put("resultCorrect", correct)
+                .put("maxAbsoluteError", if (error.isFinite()) error else JSONObject.NULL)
+                .put("input", JSONArray(inputValues.map { it.toDouble() }))
+                .put("output", JSONArray(actual.map { it.toDouble() }))
+                .put("expectedOutput", JSONArray(expected.map { it.toDouble() }))
+                .put("measuredRuns", timings.size)
+                .put("medianInferenceTimeMs", sorted[sorted.size / 2])
+                .put("p90InferenceTimeMs", sorted[((sorted.size * 0.9).toInt()).coerceIn(0, sorted.lastIndex)]))
+        }
+
+        checkSafety()
+        val sortedAll = allTimings.sorted()
+        val allCorrect = passedVectors == vectors.length()
+        JSONObject()
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
+            .put("model", modelName)
+            .put("architecture", metadata.optString("architecture"))
+            .put("trained", metadata.optBoolean("trained"))
+            .put("purpose", metadata.optString("purpose"))
+            .put("modelLoaded", true)
+            .put("inferencePassed", allTimings.size == vectors.length() * measuredRunsPerVector)
+            .put("resultCorrect", allCorrect)
+            .put("testVectorsPassed", passedVectors)
+            .put("testVectorsTotal", vectors.length())
+            .put("maxAbsoluteError", maxAbsoluteError)
+            .put("modelLoadTimeMs", loadMs)
+            .put("warmupRunsPerVector", warmupRunsPerVector)
+            .put("measuredRunsPerVector", measuredRunsPerVector)
+            .put("totalMeasuredRuns", allTimings.size)
+            .put("averageInferenceTimeMs", allTimings.average())
+            .put("medianInferenceTimeMs", sortedAll[sortedAll.size / 2])
+            .put("p90InferenceTimeMs", sortedAll[((sortedAll.size * 0.9).toInt()).coerceIn(0, sortedAll.lastIndex)])
+            .put("minInferenceTimeMs", sortedAll.first())
+            .put("maxInferenceTimeMs", sortedAll.last())
+            .put("executionPath", "ExecuTorch portable CPU")
+            .put("vectors", vectorResults)
+            .put("safetyPolicy", "Abort when battery temperature reaches 42.0 C or Android thermal status reaches SEVERE; device remains on.")
+            .put("note", "Core 0.05 validates repeatable local MLP inference across multiple inputs. Weights remain deterministic and untrained; this is not yet a useful or generative AI model.")
+    } catch (stop: BenchmarkSafetyStop) {
+        JSONObject()
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
+            .put("status", "stopped_by_safety_guard")
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("safetyStopReason", stop.message)
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
+            .put("model", modelName)
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown Zypher Core inference error")
     }
 }
 
@@ -297,6 +508,191 @@ private fun runVulkanSmokeTest(context: Context): JSONObject {
             .put("note", "Vulkan inference test failed. No GPU rendering is enabled.")
     }
 }
+
+private fun runCpuVulkanComparisonTest(context: Context): JSONObject {
+    val gpu = runVulkanSmokeTest(context)
+    val modelFile = File(context.cacheDir, "cpu_add_test.pte")
+    val expected = floatArrayOf(11f, 22f, 33f, 44f)
+    val cpu = try {
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open("cpu_add_test.pte").use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+        val left = Tensor.fromBlob(floatArrayOf(1f, 2f, 3f, 4f), longArrayOf(4))
+        val right = Tensor.fromBlob(floatArrayOf(10f, 20f, 30f, 40f), longArrayOf(4))
+        module.forward(EValue.from(left), EValue.from(right))
+        val timings = ArrayList<Double>()
+        var actual = FloatArray(0)
+        repeat(10) {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val outputs = module.forward(EValue.from(left), EValue.from(right))
+            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        }
+        val correct = actual.size == expected.size &&
+            actual.indices.all { kotlin.math.abs(actual[it] - expected[it]) <= 0.0001f }
+        val sorted = timings.sorted()
+        JSONObject()
+            .put("model", "cpu_add_test.pte")
+            .put("modelLoaded", true)
+            .put("inferencePassed", actual.isNotEmpty())
+            .put("resultCorrect", correct)
+            .put("output", JSONArray(actual.map { it.toDouble() }))
+            .put("modelLoadTimeMs", loadMs)
+            .put("warmupRuns", 1)
+            .put("measuredRuns", timings.size)
+            .put("averageInferenceTimeMs", timings.average())
+            .put("medianInferenceTimeMs", if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0.0)
+            .put("executionPath", "ExecuTorch portable CPU model without VulkanPartitioner")
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("model", "cpu_add_test.pte")
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown CPU inference error")
+    }
+    val gpuMedian = gpu.optDouble("medianInferenceTimeMs", Double.NaN)
+    val cpuMedian = cpu.optDouble("medianInferenceTimeMs", Double.NaN)
+    val comparable = gpu.optBoolean("resultCorrect") && cpu.optBoolean("resultCorrect") &&
+        gpuMedian.isFinite() && cpuMedian.isFinite() && gpuMedian > 0.0 && cpuMedian > 0.0
+    return JSONObject()
+        .put("test", "zypher-cpu-vs-vulkan-add")
+        .put("inputShape", "[4] float32")
+        .put("measuredRunsPerBackend", 10)
+        .put("gpuVulkan", gpu)
+        .put("cpu", cpu)
+        .put("comparisonValid", comparable)
+        .put("fasterBackendByMedian", if (!comparable) "not_available" else if (gpuMedian < cpuMedian) "Vulkan" else if (cpuMedian < gpuMedian) "CPU" else "tie")
+        .put("cpuToVulkanMedianRatio", if (comparable) cpuMedian / gpuMedian else JSONObject.NULL)
+        .put("note", "This is a tiny four-element arithmetic microbenchmark. Results are affected by dispatch and measurement overhead and do not predict large-model or video-rendering performance.")
+}
+
+private fun batterySafetyStopReason(context: Context): String? {
+    val intent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+    val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+    val tempC = if (tempTenths >= 0) tempTenths / 10.0 else null
+    val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
+    } else -1
+    return when {
+        tempC != null && tempC >= 42.0 -> "Akkutemperatur ${String.format(Locale.US, "%.1f", tempC)} °C hat die Sicherheitsgrenze von 42,0 °C erreicht."
+        thermal >= PowerManager.THERMAL_STATUS_SEVERE -> "Android meldet einen kritischen Thermalstatus ($thermal)."
+        else -> null
+    }
+}
+
+private fun runLargeCpuVulkanBenchmarkTest(context: Context): JSONObject {
+    val sizes = intArrayOf(1_000, 100_000, 1_000_000)
+    val cases = JSONArray()
+    var allPassed = true
+    var stopReason: String? = batterySafetyStopReason(context)
+    for (size in sizes) {
+        if (stopReason != null) break
+        val cpu = runTensorAddBenchmark(context, "cpu_add_$size.pte", size, "CPU")
+        stopReason = cpu.optString("safetyStopReason").takeIf { it.isNotBlank() }
+        if (stopReason != null) {
+            cases.put(JSONObject().put("elements", size).put("cpu", cpu).put("stoppedBeforeVulkan", true))
+            break
+        }
+        val gpu = runTensorAddBenchmark(context, "vulkan_add_$size.pte", size, "Vulkan")
+        stopReason = gpu.optString("safetyStopReason").takeIf { it.isNotBlank() }
+        val cpuMedian = cpu.optDouble("medianInferenceTimeMs", Double.NaN)
+        val gpuMedian = gpu.optDouble("medianInferenceTimeMs", Double.NaN)
+        val valid = cpu.optBoolean("resultCorrect") && gpu.optBoolean("resultCorrect") &&
+            cpuMedian.isFinite() && gpuMedian.isFinite() && cpuMedian > 0.0 && gpuMedian > 0.0
+        allPassed = allPassed && valid
+        cases.put(JSONObject()
+            .put("elements", size).put("cpu", cpu).put("vulkan", gpu)
+            .put("comparisonValid", valid)
+            .put("fasterBackendByMedian", if (!valid) "not_available" else if (gpuMedian < cpuMedian) "Vulkan" else if (cpuMedian < gpuMedian) "CPU" else "tie")
+            .put("cpuToVulkanMedianRatio", if (valid) cpuMedian / gpuMedian else JSONObject.NULL))
+        if (stopReason != null) break
+    }
+    return JSONObject()
+        .put("test", "zypher-large-cpu-vs-vulkan-add")
+        .put("tensorSizes", JSONArray(sizes.toList()))
+        .put("warmupRunsPerBackend", 3)
+        .put("measuredRunsPerBackend", 10)
+        .put("allComparisonsValid", allPassed && stopReason == null)
+        .put("stoppedBySafetyGuard", stopReason != null)
+        .put("safetyStopReason", stopReason ?: JSONObject.NULL)
+        .put("safetyPolicy", "Abort when battery temperature reaches 42.0 C or Android thermal status reaches SEVERE; benchmark stops, Android device remains on.")
+        .put("results", cases)
+        .put("note", "Synthetic elementwise-add benchmark only. Timings include ExecuTorch invocation and Vulkan dispatch overhead; they do not predict end-to-end AI or video-rendering speed.")
+}
+
+private fun runTensorAddBenchmark(
+    context: Context,
+    assetName: String,
+    size: Int,
+    backend: String
+): JSONObject {
+    return try {
+        fun checkSafety() {
+            val reason = batterySafetyStopReason(context)
+            if (reason != null) throw BenchmarkSafetyStop(reason)
+        }
+        checkSafety()
+        val modelFile = File(context.cacheDir, assetName)
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open(assetName).use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        checkSafety()
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+        val leftValues = FloatArray(size) { (it % 17).toFloat() }
+        val rightValues = FloatArray(size) { ((it % 13) + 1).toFloat() }
+        val left = Tensor.fromBlob(leftValues, longArrayOf(size.toLong()))
+        val right = Tensor.fromBlob(rightValues, longArrayOf(size.toLong()))
+        val timings = ArrayList<Double>()
+        var actual = FloatArray(0)
+        repeat(3) {
+            checkSafety()
+            module.forward(EValue.from(left), EValue.from(right))
+        }
+        repeat(10) {
+            checkSafety()
+            val started = SystemClock.elapsedRealtimeNanos()
+            val outputs = module.forward(EValue.from(left), EValue.from(right))
+            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        }
+        checkSafety()
+        val correct = actual.size == size && actual.indices.all {
+            kotlin.math.abs(actual[it] - (leftValues[it] + rightValues[it])) <= 0.0001f
+        }
+        val sorted = timings.sorted()
+        JSONObject()
+            .put("backend", backend).put("model", assetName)
+            .put("modelLoaded", true).put("inferencePassed", actual.size == size)
+            .put("resultCorrect", correct).put("outputElements", actual.size)
+            .put("modelLoadTimeMs", loadMs).put("warmupRuns", 3)
+            .put("measuredRuns", timings.size)
+            .put("averageInferenceTimeMs", if (timings.isNotEmpty()) timings.average() else 0.0)
+            .put("medianInferenceTimeMs", if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0.0)
+            .put("executionPath", if (backend == "Vulkan") "ExecuTorch Vulkan-partitioned model" else "ExecuTorch portable CPU model")
+    } catch (stop: BenchmarkSafetyStop) {
+        JSONObject().put("backend", backend).put("model", assetName)
+            .put("modelLoaded", false).put("inferencePassed", false)
+            .put("resultCorrect", false).put("safetyStopReason", stop.message)
+    } catch (error: Throwable) {
+        JSONObject().put("backend", backend).put("model", assetName)
+            .put("modelLoaded", false).put("inferencePassed", false)
+            .put("resultCorrect", false).put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown benchmark error")
+    }
+}
+
+private class BenchmarkSafetyStop(message: String) : RuntimeException(message)
 
 private fun deviceStatus(context: Context): JSONObject {
     val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
