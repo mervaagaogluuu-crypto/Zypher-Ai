@@ -30,6 +30,5 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     // Keep the core runtime and GPU delegate on exactly the same ExecuTorch release.
-    implementation("org.pytorch:executorch-android:1.5.1")
     implementation("org.pytorch:executorch-android-vulkan:1.5.1")
 }
