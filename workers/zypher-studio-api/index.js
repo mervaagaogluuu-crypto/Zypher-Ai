@@ -98,10 +98,25 @@ export default {
           return json({ error: failed?.output?.error || "Generation did not complete. The Space may be busy or its free GPU quota may be exhausted." }, 502);
         }
 
-        const file = completed.output?.data?.[0];
-        const path = typeof file === "string" ? file : file?.path;
-        if (!path || !path.startsWith("/tmp/")) {
-          return json({ error: "The model finished, but its MP4 file reference was not returned in the expected format." }, 502);
+        // Gradio's Video component serializes as { video: FileData, subtitles: ... }.
+        // Some Gradio versions may return FileData directly or a URL instead.
+        const outputFile = completed.output?.data?.[0];
+        const videoFile = outputFile?.video || outputFile?.file || outputFile;
+        let path = typeof videoFile === "string" ? videoFile : videoFile?.path;
+        if (!path && typeof videoFile?.url === "string") {
+          try {
+            const fileUrl = new URL(videoFile.url, SPACE);
+            const marker = "/gradio_api/file=";
+            const index = fileUrl.pathname.indexOf(marker);
+            if (index >= 0) path = decodeURIComponent(fileUrl.pathname.slice(index + marker.length));
+          } catch {}
+        }
+        if (!path || !path.startsWith("/tmp/") || path.includes("..")) {
+          // Do not expose provider response contents or credentials in the client error.
+          return json({
+            error: "The model finished, but the returned video file could not be located.",
+            output_type: Array.isArray(completed.output?.data) ? typeof completed.output.data[0] : typeof completed.output?.data
+          }, 502);
         }
         return json({ ok: true, video_url: `/api/video?path=${encodeURIComponent(path)}`, duration, filename: "zypher-studio-video.mp4" });
       } catch (error) {
