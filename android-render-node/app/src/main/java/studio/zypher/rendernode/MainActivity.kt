@@ -185,7 +185,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "1.0.5")
+                .put("appVersion", "1.0.6")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -229,7 +229,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.5").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.6").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -414,7 +414,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "1.0.5")
+                .put("version", "1.0.6")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             "/vulkan-compute-test" -> nativeComputeTest()
@@ -510,7 +510,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -538,7 +538,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.05")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -548,7 +548,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -644,7 +644,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -678,7 +678,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.06")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -688,7 +688,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.5")
+            .put("appVersion", "1.0.6")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("modelLoaded", false)
