@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var server: RenderNodeServer? = null
     private lateinit var resultText: TextView
     private var lastCompactReport: String = "Noch kein Benchmark-Bericht vorhanden."
+    private var lastDetailedReport: String = ""
     private lateinit var liveTrackingText: TextView
     private val monitorHandler = Handler(Looper.getMainLooper())
     private var lastCpuTimeMs = 0L
@@ -192,7 +193,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "1.0.6")
+                .put("appVersion", "1.0.7")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -236,7 +237,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.6").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.7").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -348,6 +349,7 @@ class MainActivity : Activity() {
                 .put("safetyStopReason", stopReason ?: JSONObject.NULL)
                 .put("thermalPolicy", "Pause at battery temperature >=40.0 C or Android MODERATE; resume only at <=38.0 C and below MODERATE. Abort at >=42.0 C, Android SEVERE+, low memory, or failure to cool within five minutes. The app never attempts to power off the phone.")
                 .put("samples", samples)
+            lastDetailedReport = report.toString(2)
             val compact = formatCompactSoakReport(report)
             lastCompactReport = compact
             runOnUiThread { resultText.text = compact }
@@ -372,14 +374,14 @@ class MainActivity : Activity() {
             else -> "Nicht verfügbar"
         }
         val out = StringBuilder()
-        out.append("ZYPHER AI – DAUERBELASTUNG\\n")
-        out.append("Status: ").append(statusLabel).append("\\n")
+        out.append("ZYPHER AI – DAUERBELASTUNG\n")
+        out.append("Status: ").append(statusLabel).append("\n")
         out.append("Geplant: ").append(report.optInt("requestedDurationMinutes")).append(" Min. | Gemessen: ")
-            .append(String.format(Locale.US, "%.1f s", duration)).append("\\n")
+            .append(String.format(Locale.US, "%.1f s", duration)).append("\n")
         out.append("Benchmark-Zyklen: ").append(report.optInt("benchmarkCycles"))
-            .append(" | Schutzpause: ").append(report.optLong("pausedSeconds")).append(" s\\n")
-        out.append("Max. Akkutemperatur: ").append(peakTempText).append("\\n")
-        out.append("Höchster Android-Thermalstatus: ").append(thermalText).append("\\n")
+            .append(" | Schutzpause: ").append(report.optLong("pausedSeconds")).append(" s\n")
+        out.append("Max. Akkutemperatur: ").append(peakTempText).append("\n")
+        out.append("Höchster Android-Thermalstatus: ").append(thermalText).append("\n")
         val samples = report.optJSONArray("samples") ?: JSONArray()
         var shownCycles = 0
         for (i in 0 until samples.length()) {
@@ -397,13 +399,13 @@ class MainActivity : Activity() {
                         .append(if (cpu.isFinite()) String.format(Locale.US, "%.3f ms", cpu) else "n/a")
                         .append(" | Vulkan ")
                         .append(if (gpu.isFinite()) String.format(Locale.US, "%.3f ms", gpu) else "n/a")
-                        .append("\\n")
+                        .append("\n")
                 }
             }
         }
         val stop = report.optString("safetyStopReason", "")
-        if (stop.isNotBlank() && stop != "null") out.append("Grund: ").append(stop).append("\\n")
-        out.append("\\nRohmessdaten bleiben in der Sitzung erhalten; hier wird nur die Kurzfassung angezeigt.")
+        if (stop.isNotBlank() && stop != "null") out.append("Grund: ").append(stop).append("\n")
+        out.append("\nRohmessdaten werden intern für die Sitzung aufbewahrt; hier wird nur die Kurzfassung angezeigt.")
         return out.toString()
     }
 
@@ -587,7 +589,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -615,7 +617,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.05")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -625,7 +627,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -721,7 +723,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -755,7 +757,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.06")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -765,7 +767,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.6")
+            .put("appVersion", "1.0.7")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("modelLoaded", false)
