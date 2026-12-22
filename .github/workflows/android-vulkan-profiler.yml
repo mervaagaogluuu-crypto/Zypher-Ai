@@ -38,6 +38,22 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Install LunarG Vulkan SDK (glslc)
+        run: |
+          set -euo pipefail
+          SDK_VERSION=1.4.341.1
+          SDK_ARCHIVE="$RUNNER_TEMP/vulkansdk-linux-x86_64-$SDK_VERSION.tar.xz"
+          SDK_URL="https://sdk.lunarg.com/sdk/download/$SDK_VERSION/linux/vulkan_sdk.tar.xz"
+          curl --fail --location --retry 3 "$SDK_URL" --output "$SDK_ARCHIVE"
+          echo "3bf0f762afb6c79bc6a9d9fb5998745ccff928800a29619b501ed9de7fd9789b  $SDK_ARCHIVE" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/vulkan-sdk"
+          tar -xJf "$SDK_ARCHIVE" -C "$RUNNER_TEMP/vulkan-sdk"
+          VULKAN_SDK="$RUNNER_TEMP/vulkan-sdk/$SDK_VERSION/x86_64"
+          test -x "$VULKAN_SDK/bin/glslc"
+          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
+          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
+          "$VULKAN_SDK/bin/glslc" --version
+
       - name: Fetch matching ExecuTorch source
         run: |
           git clone --depth 1 --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
