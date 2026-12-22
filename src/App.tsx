@@ -39,7 +39,6 @@ export default function App() {
           <a className="nav-item active" href="#studio"><WandSparkles size={18}/> Video Studio <span className="nav-dot"/></a>
           <a className="nav-item" href="#projects"><Layers3 size={18}/> Meine Projekte</a>
           <a className="nav-item" href="#assets"><FolderOpen size={18}/> Medienbibliothek</a>
-          <a className="nav-item" href="#tools"><SlidersHorizontal size={18}/> Kreativ-Tools</a>
           <a className="nav-item" href="#storyboard"><Clapperboard size={18}/> Storyboard</a>
           <a className="nav-item" href="#community"><Globe2 size={18}/> Community</a>
         </nav>
@@ -66,6 +65,7 @@ export default function App() {
                 <div className="setting-group duration-group"><label className="field-label">VIDEO-LÄNGE <span className="duration-cap">BIS ZU 60 SEK.</span></label><div className="choice-row duration-choices">{['5 Sek.','10 Sek.','15 Sek.','20 Sek.','30 Sek.','45 Sek.','60 Sek.'].map(v=><button key={v} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div><p className="duration-help">Für längere Videos planen wir später mehrere Szenen und setzen sie zu einem Clip zusammen.</p></div>
               </div>
               <div className="model-select"><div><span className="field-label">KI-MODELL</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>{model}</strong><span className="model-tag">BETA</span></div></div><select value={model} onChange={e=>setModel(e.target.value)} aria-label="KI-Modell"><option>Zypher Motion</option><option>Zypher Cinema</option><option>Zypher Fast</option></select></div>
+              <CreativeControls />
               <button className="generate-button" onClick={()=>setNotice(true)}><Sparkles size={18}/> Video generieren <span>→</span></button>
               {notice && <div className="notice"><div className="notice-icon"><InfoIcon/></div><div><strong>Studio-Grundgerüst steht!</strong><p>Die Oberfläche unterstützt jetzt eine Ziellänge bis 60 Sekunden. Für echte Generierung verbinden wir später einen Videoanbieter; längere Clips können je nach Modell aus mehreren Szenen zusammengesetzt werden.</p></div><button onClick={()=>setNotice(false)} aria-label="Hinweis schließen"><X size={15}/></button></div>}
               <p className="fine-print">Mit dem Generieren stimmst du unseren Nutzungsbedingungen zu.</p>
@@ -95,7 +95,7 @@ function InfoIcon() {
   return <ImageIcon size={17}/>
 }
 
-function ToolWorkspace() {
+function CreativeControls() {
   const [activeTab, setActiveTab] = useState('motion')
   const [toolNotice, setToolNotice] = useState('')
   const [negativePrompt, setNegativePrompt] = useState('')
@@ -103,6 +103,28 @@ function ToolWorkspace() {
   const [motion, setMotion] = useState('Natürlich')
   const [quality, setQuality] = useState('Hoch')
   const [fps, setFps] = useState('24 FPS')
+  const preview = (name: string) => setToolNotice(name + ' ist als Oberfläche vorbereitet. Die technische Anbindung folgt in einem späteren Entwicklungsschritt.')
+  return <>
+    <section className="tool-suite" id="tools">
+      <div className="section-title"><div><div className="eyebrow"><SlidersHorizontal size={13}/> DEINE WERKZEUGE</div><h2>Kreativ-Tools</h2><p className="tool-intro">Passe Bewegung, Kamera, Stil, Audio und technische Details direkt für dein Video an.</p></div><span className="preview-tag">UI-VORSCHAU</span></div>
+      <div className="tool-tabs">
+        {[['motion','Bewegung'],['camera','Kamera'],['look','Look & Stil'],['audio','Audio'],['advanced','Erweitert']].map(([id,label])=><button key={id} className={activeTab===id?'active':''} onClick={()=>setActiveTab(id)}>{label}</button>)}
+      </div>
+      <div className="tool-panel panel">
+        {activeTab==='motion' && <div className="tool-grid"><div><label className="field-label">BEWEGUNGSSTIL</label><select value={motion} onChange={e=>setMotion(e.target.value)}><option>Natürlich</option><option>Sanft & ruhig</option><option>Dynamisch</option><option>Action / schnell</option><option>Zeitlupe</option></select></div><div><label className="field-label">KAMERABEWEGUNG</label><select value={cameraMove} onChange={e=>setCameraMove(e.target.value)}><option>Cinematic Dolly</option><option>Tracking Shot</option><option>Orbit / 360°</option><option>Crane / Schwenk</option><option>Handkamera</option><option>Statische Kamera</option></select></div><div><label className="field-label">BEWEGUNGSINTENSITÄT</label><input type="range" min="0" max="100" defaultValue="55"/></div><div><label className="field-label">KAMERA-GESCHWINDIGKEIT</label><input type="range" min="0" max="100" defaultValue="45"/></div></div>}
+        {activeTab==='camera' && <div className="tool-grid"><div><label className="field-label">BLICKWINKEL</label><select><option>Augenhöhe</option><option>Low Angle</option><option>High Angle</option><option>Vogelperspektive</option><option>Froschperspektive</option></select></div><div><label className="field-label">OBJEKTIV / BRENNWEITE</label><select><option>35 mm · Cinematic</option><option>18 mm · Weitwinkel</option><option>50 mm · Natürlich</option><option>85 mm · Portrait</option><option>Teleobjektiv</option><option>Makro</option></select></div><div><label className="field-label">SCHÄRFENTIEFE</label><select><option>Filmisch / Bokeh</option><option>Durchgehend scharf</option><option>Sehr geringe Tiefe</option></select></div><div><label className="field-label">KAMERASTABILITÄT</label><select><option>Stabilisiert</option><option>Leichte Handkamera</option><option>Dokumentarisch</option></select></div></div>}
+        {activeTab==='look' && <div className="tool-grid"><div><label className="field-label">VISUELLER STIL</label><select><option>Fotorealistisch</option><option>Film / Kino</option><option>Anime</option><option>3D-Animation</option><option>Illustration</option><option>Dokumentarisch</option></select></div><div><label className="field-label">LICHTSTIMMUNG</label><select><option>Natürlich</option><option>Golden Hour</option><option>Neon / Nacht</option><option>Dramatisch</option><option>Soft Studio</option></select></div><div><label className="field-label">FARBLOOK</label><select><option>Neutral</option><option>Teal & Orange</option><option>Kühl</option><option>Warm</option><option>Monochrom</option></select></div><div><label className="field-label">DETAILGRAD</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option>Standard</option><option>Hoch</option><option>Ultra</option></select></div></div>}
+        {activeTab==='audio' && <div className="tool-grid"><div className="tool-feature"><Music2/><strong>Musik & Soundtrack</strong><span>Musikstil, Stimmung und Tempo festlegen</span><button onClick={()=>preview('Musikbibliothek')}>Musik auswählen</button></div><div className="tool-feature"><Mic/><strong>Voice-over & Sprache</strong><span>Sprecher, Sprache und Text vorbereiten</span><button onClick={()=>preview('Voice-over')}>Stimme konfigurieren</button></div><div className="tool-feature"><AudioLines/><strong>Soundeffekte</strong><span>Umgebungsgeräusche und Effekte planen</span><button onClick={()=>preview('Soundeffekte')}>Effekte hinzufügen</button></div></div>}
+        {activeTab==='advanced' && <div className="tool-grid"><div><label className="field-label">BILDRATE</label><select value={fps} onChange={e=>setFps(e.target.value)}><option>24 FPS</option><option>25 FPS</option><option>30 FPS</option><option>50 FPS</option><option>60 FPS</option></select></div><div><label className="field-label">GENERIERUNGSQUALITÄT</label><select><option>Ausgewogen</option><option>Qualität priorisieren</option><option>Geschwindigkeit priorisieren</option></select></div><div><label className="field-label">NEGATIVE PROMPT</label><textarea className="tool-textarea" value={negativePrompt} onChange={e=>setNegativePrompt(e.target.value)} placeholder="Was soll im Video vermieden werden?"/></div><div><label className="field-label">SEED / REPRODUZIERBARKEIT</label><input placeholder="Automatisch oder feste Seed-ID"/></div></div>}
+        <div className="tool-footer"><span>Aktuelle Auswahl: {motion} · {cameraMove} · {fps}</span><button onClick={()=>preview('Werkzeug-Einstellungen')}>Einstellungen übernehmen <ArrowUpRight size={14}/></button></div>
+        {toolNotice && <div className="modal-notice">{toolNotice}</div>}
+      </div>
+    </section>
+  </>
+}
+
+function ToolWorkspace() {
+  const [toolNotice, setToolNotice] = useState('')
   const [projectSearch, setProjectSearch] = useState('')
   const [assetFilter, setAssetFilter] = useState('Alle')
   const [settingsTab, setSettingsTab] = useState('Profil')
