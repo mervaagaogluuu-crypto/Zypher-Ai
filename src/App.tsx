@@ -180,9 +180,11 @@ export default function App() {
 function AppContent({language,setLanguage}:{language:string;setLanguage:(value:string)=>void}) {
   const [prompt, setPrompt] = useState('')
   const [ratio, setRatio] = useState('16:9')
-  const [duration, setDuration] = useState('10 Sek.')
+  const [duration, setDuration] = useState('5 Sek.')
   const [model, setModel] = useState('Zypher Motion')
-  const [notice, setNotice] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [generationError, setGenerationError] = useState('')
+  const [videoUrl, setVideoUrl] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
@@ -191,6 +193,26 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   const [publicTitle, setPublicTitle] = useState('')
   const [publicDescription, setPublicDescription] = useState('')
   const [policyAccepted, setPolicyAccepted] = useState(false)
+
+  async function generateVideo() {
+    if (!prompt.trim()) { setGenerationError('Bitte gib zuerst einen Prompt ein.'); return }
+    setIsGenerating(true)
+    setGenerationError('')
+    setVideoUrl('')
+    try {
+      const response = await fetch('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev/api/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: prompt.trim(), duration: Number.parseFloat(duration) || 5 })
+      })
+      const data = await response.json()
+      if (!response.ok || !data.ok || !data.video_url) throw new Error(data.error || 'Die Videogenerierung ist fehlgeschlagen.')
+      setVideoUrl('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev' + data.video_url)
+    } catch (error) {
+      setGenerationError(error instanceof Error ? error.message : 'Unbekannter Fehler bei der Videogenerierung.')
+    } finally {
+      setIsGenerating(false)
+    }
+  }
 
   return (
     <LocalizedText language={language}><div className="app-shell">
@@ -223,19 +245,20 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
             <div className="create-panel panel">
               <div className="panel-heading"><div className="heading-icon"><WandSparkles size={18}/></div><div><h2>Video erstellen</h2><p>Beschreibe, was du sehen möchtest.</p></div><span className="step-label">01 / CREATE</span></div>
               <label className="field-label" htmlFor="prompt">DEIN PROMPT</label>
-              <div className="prompt-wrap"><textarea id="prompt" value={prompt} onChange={e => {setPrompt(e.target.value); setNotice(false)}} placeholder="Eine filmreife Kamerafahrt durch eine futuristische Stadt bei Nacht. Neonlichter spiegeln sich auf dem regennassen Asphalt..." maxLength={1200}/><div className="prompt-footer"><span><Sparkles size={14}/> Tipp: Beschreibe Motiv, Bewegung, Licht und Stimmung.</span><small>{prompt.length}/1200</small></div></div>
+              <div className="prompt-wrap"><textarea id="prompt" value={prompt} onChange={e => {setPrompt(e.target.value); setGenerationError('')}} placeholder="Eine filmreife Kamerafahrt durch eine futuristische Stadt bei Nacht. Neonlichter spiegeln sich auf dem regennassen Asphalt..." maxLength={1200}/><div className="prompt-footer"><span><Sparkles size={14}/> Tipp: Beschreibe Motiv, Bewegung, Licht und Stimmung.</span><small>{prompt.length}/1200</small></div></div>
               <div className="settings-row">
                 <div className="setting-group"><label className="field-label">FORMAT</label><div className="choice-row">{['16:9','9:16','1:1'].map(v=><button key={v} onClick={()=>setRatio(v)} className={`choice ${ratio===v?'selected':''}`}><span className={`ratio-icon ratio-${v.replace(':','')}`}/>{v}</button>)}</div></div>
-                <div className="setting-group duration-group"><label className="field-label">VIDEO-LÄNGE <span className="duration-cap">BIS ZU 60 SEK.</span></label><div className="choice-row duration-choices">{['5 Sek.','10 Sek.','15 Sek.','20 Sek.','30 Sek.','45 Sek.','60 Sek.'].map(v=><button key={v} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div><p className="duration-help">Für längere Videos planen wir später mehrere Szenen und setzen sie zu einem Clip zusammen.</p></div>
+                <div className="setting-group duration-group"><label className="field-label">VIDEO-LÄNGE <span className="duration-cap">BIS ZU 60 SEK.</span></label><div className="choice-row duration-choices">{['5 Sek.','8 Sek.'].map(v=><button key={v} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div><p className="duration-help">Für längere Videos planen wir später mehrere Szenen und setzen sie zu einem Clip zusammen.</p></div>
               </div>
               <div className="model-select"><div><span className="field-label">KI-MODELL</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>{model}</strong><span className="model-tag">BETA</span></div></div><select value={model} onChange={e=>setModel(e.target.value)} aria-label="KI-Modell"><option>Zypher Motion</option><option>Zypher Cinema</option><option>Zypher Fast</option></select></div>
               <CreativeControls language={language} />
-              <button className="generate-button" onClick={()=>setNotice(true)}><Sparkles size={18}/> Video generieren <span>→</span></button>
-              {notice && <div className="notice"><div className="notice-icon"><InfoIcon/></div><div><strong>Studio-Grundgerüst steht!</strong><p>Die Oberfläche unterstützt jetzt eine Ziellänge bis 60 Sekunden. Für echte Generierung verbinden wir später einen Videoanbieter; längere Clips können je nach Modell aus mehreren Szenen zusammengesetzt werden.</p></div><button onClick={()=>setNotice(false)} aria-label="Hinweis schließen"><X size={15}/></button></div>}
+              <button className="generate-button" onClick={generateVideo} disabled={isGenerating || !prompt.trim()}><Sparkles size={18}/> {isGenerating ? "Video wird erstellt …" : "Video generieren"} <span>{isGenerating ? "…" : "→"}</span></button>
+              {isGenerating && <div className="generation-status" role="status">Dein Prompt wird an das Videomodell gesendet. Die Erstellung kann einige Minuten dauern. Bitte diese Seite geöffnet lassen.</div>}
+              {generationError && <div className="generation-error" role="alert">{generationError}</div>}
               <p className="fine-print">Mit dem Generieren stimmst du unseren Nutzungsbedingungen zu.</p>
             </div>
 
-            <div className="preview-panel panel"><div className="preview-heading"><div><h2>Vorschau</h2><p>Dein kreatives Ergebnis erscheint hier.</p></div><span className="preview-live"><i/> LIVE PREVIEW</span></div><div className="preview-screen"><div className="preview-grid"/><div className="preview-glow glow-a"/><div className="preview-glow glow-b"/><div className="preview-center"><div className="preview-play"><Play size={22} fill="currentColor"/></div><strong>Dein nächstes Meisterwerk</strong><span>Dein Video wird hier angezeigt</span></div><div className="preview-corner">ZY / 001</div></div><div className="preview-meta"><div><span>FORMAT</span><strong>{ratio}</strong></div><div><span>DAUER</span><strong>{duration}</strong></div><div><span>MAX. ZIELLÄNGE</span><strong>60 Sek.</strong></div></div></div>
+            <div className="preview-panel panel"><div className="preview-heading"><div><h2>Vorschau</h2><p>Dein kreatives Ergebnis erscheint hier.</p></div><span className="preview-live"><i/> LIVE PREVIEW</span></div><div className="preview-screen">{videoUrl ? <video className="generated-video" src={videoUrl} controls playsInline /> : <><div className="preview-grid"/><div className="preview-glow glow-a"/><div className="preview-glow glow-b"/><div className="preview-center"><div className="preview-play"><Play size={22} fill="currentColor"/></div><strong>{isGenerating ? "Dein Video entsteht …" : "Dein nächstes Meisterwerk"}</strong><span>{isGenerating ? "Das Modell arbeitet an deiner Szene." : "Dein Video wird hier angezeigt"}</span></div><div className="preview-corner">ZY / 001</div></>}</div><div className="preview-meta"><div><span>FORMAT</span><strong>{ratio}</strong></div><div><span>DAUER</span><strong>{duration}</strong></div><div><span>MAX. ZIELLÄNGE</span><strong>60 Sek.</strong></div></div></div>
           </section>
 
           <section className="examples-section" id="library"><div className="section-title"><div><div className="eyebrow">INSPIRATION</div><h2>Starte mit einer Idee</h2></div><button className="text-button" onClick={()=>setPrompt('Ein filmischer Clip mit dynamischer Kamerafahrt, atmosphärischem Licht und detailreicher Umgebung.')}>Beispiel-Prompt nutzen <ArrowUpRight size={15}/></button></div><div className="example-grid">{examples.map((item,i)=><button className="example-card" key={item.title} onClick={()=>setPrompt(['Eine futuristische Großstadt bei Nacht, Neonlichter spiegeln sich auf nassem Asphalt, langsame filmische Kamerafahrt.','Ein dichter, mystischer Wald im Morgennebel, Sonnenstrahlen brechen durch die Baumkronen, ruhige Kamerabewegung.','Eine futuristische Welt mit schwebender Architektur und leuchtenden Energielinien, dynamische Kamerafahrt.'][i])}><div className={`example-art art-${item.art}`}><div className="art-shape"/><div className="art-caption"><Film size={14}/> PROMPT IDEE 0{i+1}</div><div className="art-play"><Play size={15} fill="currentColor"/></div></div><div className="example-info"><div><strong>{item.title}</strong><span>{item.type}</span></div><Plus size={18}/></div></button>)}</div></section>
