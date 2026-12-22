@@ -174,6 +174,16 @@ export default {
                     send({ type: "progress", percent: latestPercent, message: "Video wird gerendert" });
                   }
                 } else if (event.msg === "process_completed") {
+                  const providerError = event.output?.error;
+                  if (event.success === false || providerError) {
+                    const detail = typeof providerError === "string"
+                      ? providerError
+                      : providerError && typeof providerError === "object"
+                        ? JSON.stringify(providerError)
+                        : (event.title || "Unbekannter Fehler des Videomodells");
+                    fail("Hugging Face hat den Auftrag beendet, aber kein Video erzeugt: " + detail);
+                    return true;
+                  }
                   const outputData = event.output?.data ?? event.output ?? event.data ?? event.result ?? event;
                   const path = extractVideoPath(outputData);
                   if (!path) {
