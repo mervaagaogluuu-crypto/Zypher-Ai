@@ -50,11 +50,11 @@ The smoke-test model is copied to app cache only. The future render engine must 
 
 ## Next milestones
 
-1. Confirm numerical correctness and collect repeated-run measurements on the physical phone.
-2. Add backend-level evidence that the Vulkan delegate actually executed on the Adreno GPU.
-3. Add a CPU baseline and compare warmed latency and thermal behavior.
+1. Validate Core 0.06 numerical correctness, memory footprint and repeated-run latency on the physical phone.
+2. Add backend-level ETDump evidence that the Vulkan delegate actually executed on the Adreno GPU.
+3. Compare equivalent CPU and Vulkan-partitioned neural-network workloads, including thermal behavior.
 4. Investigate Qualcomm QNN only after the GPU path is measurable.
-5. Evaluate a compatible, licensed model that fits practical phone memory limits.
+5. Evaluate a compatible, licensed image model that fits practical phone memory limits.
 6. Implement bounded local model caching, a render queue, progress reporting, download acknowledgement, and cleanup.
 
 Do not claim GPU/NPU video rendering until a real model has completed a verified on-device inference test.
@@ -88,7 +88,7 @@ The profiling runner is a temporary engineering diagnostic. It is not yet integr
 Core 0.06 adds a scaled deterministic MLP for on-device CPU capacity measurements:
 
 - Architecture: Linear(8,512) -> ReLU -> Linear(512,512) -> ReLU -> Linear(512,256) -> ReLU -> Linear(256,64) -> ReLU -> Linear(64,16).
-- Approximately 412,000 deterministic, untrained parameters.
+- 416,080 deterministic, untrained parameters.
 - Five fixed input/reference-output vectors.
 - Three warmups and forty measured inferences per vector (200 measured inferences total).
 - Reports model load time, model file size, process PSS before/after load, latency distribution and numerical error.
