@@ -174,12 +174,17 @@ export default {
                     send({ type: "progress", percent: latestPercent, message: "Video wird gerendert" });
                   }
                 } else if (event.msg === "process_completed") {
-                  const outputData = event.output?.data;
+                  const outputData = event.output?.data ?? event.output ?? event.data ?? event.result ?? event;
                   const path = extractVideoPath(outputData);
                   if (!path) {
-                    const shape = Array.isArray(outputData)
-                      ? outputData.map(item => item == null ? "null" : Array.isArray(item) ? "array" : typeof item === "object" ? Object.keys(item).join(",") : typeof item)
-                      : typeof outputData;
+                    const shape = {
+                      eventKeys: Object.keys(event),
+                      outputType: typeof event.output,
+                      outputKeys: event.output && typeof event.output === "object" ? Object.keys(event.output) : null,
+                      outputDataType: typeof event.output?.data,
+                      topLevelDataType: typeof event.data,
+                      resultType: typeof event.result
+                    };
                     fail("Das Modell hat den Render abgeschlossen, aber die MP4-Datei wurde in einem nicht unterstützten Ergebnisformat zurückgegeben. Ergebnisstruktur: " + JSON.stringify(shape));
                     return true;
                   }
