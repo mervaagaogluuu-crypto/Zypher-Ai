@@ -81,6 +81,9 @@ class MainActivity : Activity() {
         hardwareText = body("Prüfe GPU und Vulkan …")
         content.addView(hardwareText)
         content.addView(action("Hardware erneut prüfen") { refreshHardware() })
+        content.addView(heading("Gesamtdiagnose"))
+        content.addView(body("Führt Hardware-Scan, nativen Vulkan-GPU-Compute-Test und ExecuTorch-Modelltest nacheinander aus. GPU-Hardware und native GPU-Berechnung werden getrennt von einer bestätigten ExecuTorch-Delegate-Ausführung ausgewiesen."))
+        content.addView(action("Gesamtdiagnose starten") { runFullDiagnostics() })
         content.addView(heading("ExecuTorch Vulkan-Test"))
         content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
         content.addView(action("Vulkan-Test starten") { runVulkanTest() })
@@ -137,6 +140,36 @@ class MainActivity : Activity() {
             "",
             "Hinweis: Vulkan-Unterstützung des Geräts bedeutet noch nicht, dass ein KI-Modell nachweislich auf der GPU rechnet."
         ).joinToString("\n")
+    }
+
+    private fun runFullDiagnostics() {
+        resultText.text = "Gesamtdiagnose läuft: Hardware, Vulkan-Compute und ExecuTorch …"
+        worker.execute {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val hardware = hardwareStatus(this)
+            val nativeCompute = nativeComputeTest()
+            val executorch = runVulkanSmokeTest(this)
+            val delegateConfirmed = false
+            val checks = JSONObject()
+                .put("vulkanDeviceAvailable", hardware.optJSONObject("nativeVulkanProbe")?.optBoolean("available") == true)
+                .put("vulkanComputeQueueAvailable", hardware.optJSONObject("nativeVulkanProbe")?.optBoolean("computeQueueAvailable") == true)
+                .put("nativeGpuComputePassed", nativeCompute.optBoolean("passed"))
+                .put("executorchModelLoaded", executorch.optBoolean("modelLoaded"))
+                .put("executorchInferencePassed", executorch.optBoolean("inferencePassed"))
+                .put("executorchNumericalResultCorrect", executorch.optBoolean("resultCorrect"))
+                .put("executorchGpuDelegateConfirmed", delegateConfirmed)
+            val report = JSONObject()
+                .put("diagnostic", "zypher-full-device-diagnostics")
+                .put("appVersion", "0.7.0")
+                .put("device", Build.MODEL)
+                .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+                .put("checks", checks)
+                .put("hardware", hardware)
+                .put("nativeVulkanCompute", nativeCompute)
+                .put("executorchInference", executorch)
+                .put("interpretation", "Native Vulkan compute and ExecuTorch numerical inference are separate checks. This app-level diagnostic does not trace ExecuTorch delegate events; GPU delegate execution remains unconfirmed until backend-level profiling proves it.")
+            runOnUiThread { resultText.text = report.toString(2) }
+        }
     }
 
     private fun runNativeComputeTest() {
