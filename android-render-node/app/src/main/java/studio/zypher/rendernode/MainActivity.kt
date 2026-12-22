@@ -93,6 +93,7 @@ class MainActivity : Activity() {
         content.addView(action("5-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(5) })
         content.addView(action("15-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(15) })
         content.addView(action("30-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(30) })
+        content.addView(body("Bei Dauerbelastung läuft ein Vordergrunddienst mit CPU-Wachhaltung. Nach Teststart kannst du das Display ausschalten oder die Tastensperre aktivieren. Eine dauerhafte Benachrichtigung zeigt den laufenden Test an."))
         content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
         content.addView(action("ZYPHER AI CORE 0.06: GROSSES MODELL") { runCoreModelInference006() })
         content.addView(heading("Live-Gerätemonitor"))
@@ -193,7 +194,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "1.0.7")
+                .put("appVersion", "1.0.8")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -237,7 +238,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.7").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.8").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -256,8 +257,15 @@ class MainActivity : Activity() {
     }
 
     private fun runThermalSoakTest(durationMinutes: Int) {
-        resultText.text = "Thermischer Dauerbelastungstest (${durationMinutes} Minuten) startet nach Sicherheitsprüfung …"
+        resultText.text = "Thermischer Dauerbelastungstest (${durationMinutes} Minuten) startet. Display darf danach ausgeschaltet werden …"
+        try {
+            startForegroundService(Intent(this, BenchmarkKeepAliveService::class.java))
+        } catch (error: Exception) {
+            resultText.text = "Hintergrunddienst konnte nicht gestartet werden: ${error.message}. Test wurde nicht gestartet."
+            return
+        }
         worker.execute {
+            try {
             val started = SystemClock.elapsedRealtime()
             val deadline = started + durationMinutes * 60_000L
             val samples = JSONArray()
@@ -353,6 +361,9 @@ class MainActivity : Activity() {
             val compact = formatCompactSoakReport(report)
             lastCompactReport = compact
             runOnUiThread { resultText.text = compact }
+            } finally {
+                stopService(Intent(this@MainActivity, BenchmarkKeepAliveService::class.java))
+            }
         }
     }
 
@@ -606,7 +617,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -634,7 +645,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.05")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -644,7 +655,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -740,7 +751,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -774,7 +785,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.06")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -784,7 +795,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.7")
+            .put("appVersion", "1.0.8")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("modelLoaded", false)
