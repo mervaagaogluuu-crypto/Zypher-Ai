@@ -94,7 +94,7 @@ export default {
         sseHeaders.set("x-accel-buffering", "no");
         const responseBody = new ReadableStream({
           start(controller) {
-            const send = (payload) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\\n\\n`));
+            const send = (payload) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`));
             const fail = (message) => { send({ type: "error", message }); controller.close(); };
             (async () => {
               let buffer = "";
@@ -152,7 +152,7 @@ export default {
                 const { value, done } = await reader.read();
                 if (done) break;
                 buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split("\\n");
+                const lines = buffer.split("\n");
                 buffer = lines.pop() || "";
                 for (const line of lines) if (handleLine(line)) return;
               }
