@@ -13,6 +13,50 @@ function json(data, status = 200) {
   });
 }
 
+function extractVideoPath(value, depth = 0) {
+  if (depth > 8 || value == null) return null;
+  if (typeof value === "string") {
+    const candidate = value.trim();
+    if (candidate.startsWith("/tmp/") && !candidate.includes("..")) return candidate;
+    if (/^https?:\/\//i.test(candidate)) {
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.hostname !== new URL(SPACE).hostname) return null;
+        for (const marker of ["/gradio_api/file=", "/file="]) {
+          const index = parsed.pathname.indexOf(marker);
+          if (index >= 0) {
+            const decoded = decodeURIComponent(parsed.pathname.slice(index + marker.length));
+            if (decoded.startsWith("/tmp/") && !decoded.includes("..")) return decoded;
+          }
+        }
+      } catch {}
+    }
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = extractVideoPath(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof value === "object") {
+    for (const key of ["video", "file", "path", "url", "name"]) {
+      if (key in value) {
+        const found = extractVideoPath(value[key], depth + 1);
+        if (found) return found;
+      }
+    }
+    for (const [key, nested] of Object.entries(value)) {
+      if (!["video", "file", "path", "url", "name"].includes(key)) {
+        const found = extractVideoPath(nested, depth + 1);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
 function corsHeaders() {
   return {
     "access-control-allow-origin": "https://mervaagaogluuu-crypto.github.io",
@@ -123,19 +167,13 @@ export default {
                     send({ type: "progress", percent: latestPercent, message: "Video wird gerendert" });
                   }
                 } else if (event.msg === "process_completed") {
-                  const outputFile = event.output?.data?.[0];
-                  const videoFile = outputFile?.video || outputFile?.file || outputFile;
-                  let path = typeof videoFile === "string" ? videoFile : videoFile?.path;
-                  if (!path && typeof videoFile?.url === "string") {
-                    try {
-                      const fileUrl = new URL(videoFile.url, SPACE);
-                      const marker = "/gradio_api/file=";
-                      const index = fileUrl.pathname.indexOf(marker);
-                      if (index >= 0) path = decodeURIComponent(fileUrl.pathname.slice(index + marker.length));
-                    } catch {}
-                  }
-                  if (!path || !path.startsWith("/tmp/") || path.includes("..")) {
-                    fail("Das Modell ist fertig, aber die MP4-Datei konnte nicht gefunden werden.");
+                  const outputData = event.output?.data;
+                  const path = extractVideoPath(outputData);
+                  if (!path) {
+                    const shape = Array.isArray(outputData)
+                      ? outputData.map(item => item == null ? "null" : Array.isArray(item) ? "array" : typeof item === "object" ? Object.keys(item).join(",") : typeof item)
+                      : typeof outputData;
+                    fail("Das Modell hat den Render abgeschlossen, aber die MP4-Datei wurde in einem nicht unterstützten Ergebnisformat zurückgegeben. Ergebnisstruktur: " + JSON.stringify(shape));
                     return true;
                   }
                   send({ type: "complete", percent: 100, message: "Video fertig", video_url: `/api/video?path=${encodeURIComponent(path)}`, duration, filename: "zypher-studio-video.mp4" });
