@@ -58,4 +58,6 @@ GitHub Actions builds a debug APK on changes to this directory and publishes it 
 
 ## Device test procedure (0.4.0)
 
+Build validation is triggered from the `main` branch after this milestone update.
+
 With the app open on the phone, visit `http://127.0.0.1:8765/vulkan-test` in the device browser. A successful response must show `modelLoaded: true`, `inferencePassed: true`, `resultCorrect: true`, and output `[11, 22, 33, 44]`. The reported time is the model forward-pass time, not app startup or model-load time. A successful smoke test validates this small delegated operator only; it does not mean video generation is available.
