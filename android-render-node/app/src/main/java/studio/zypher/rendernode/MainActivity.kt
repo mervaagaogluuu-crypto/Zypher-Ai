@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
         content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
         content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
-        content.addView(action("ZYPHER AI CORE: MLP-MODELL TESTEN") { runCoreModelInference() })
+        content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
         content.addView(heading("Live-Gerätemonitor"))
         liveTrackingText = body("Messung startet …")
         content.addView(liveTrackingText)
@@ -217,7 +217,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.2").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.3").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -303,7 +303,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "1.0.2")
+                .put("version", "1.0.3")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             "/vulkan-compute-test" -> nativeComputeTest()
@@ -319,9 +319,14 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
 
 
 private fun runZypherCoreModelInference(context: Context): JSONObject {
-    val modelName = "zypher_core_mlp.pte"
-    val metadataName = "zypher_core_mlp_expected.json"
+    val modelName = "zypher_core_mlp_v005.pte"
+    val metadataName = "zypher_core_mlp_v005.json"
     return try {
+        fun checkSafety() {
+            val reason = batterySafetyStopReason(context)
+            if (reason != null) throw BenchmarkSafetyStop(reason)
+        }
+        checkSafety()
         val modelFile = File(context.cacheDir, modelName)
         if (!modelFile.exists() || modelFile.length() == 0L) {
             context.assets.open(modelName).use { input ->
@@ -330,55 +335,109 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         }
         val metadata = context.assets.open(metadataName).bufferedReader().use { it.readText() }
             .let { JSONObject(it) }
-        val inputValues = metadata.getJSONArray("input")
-        val expectedValues = metadata.getJSONArray("expectedOutput")
-        val inputArray = FloatArray(inputValues.length()) { inputValues.getDouble(it).toFloat() }
-        val expected = FloatArray(expectedValues.length()) { expectedValues.getDouble(it).toFloat() }
+        val vectors = metadata.getJSONArray("testVectors")
+        require(vectors.length() >= 3) { "Core 0.05 benötigt mindestens drei Testvektoren." }
 
         val loadStarted = SystemClock.elapsedRealtimeNanos()
         val module = Module.load(modelFile.absolutePath)
         val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
-        val input = Tensor.fromBlob(inputArray, longArrayOf(1, inputArray.size.toLong()))
 
-        module.forward(EValue.from(input))
-        val timings = ArrayList<Double>()
-        var actual = FloatArray(0)
-        repeat(20) {
-            val started = SystemClock.elapsedRealtimeNanos()
-            val outputs = module.forward(EValue.from(input))
-            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
-            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        val warmupRunsPerVector = 2
+        val measuredRunsPerVector = 25
+        val allTimings = ArrayList<Double>()
+        val vectorResults = JSONArray()
+        var passedVectors = 0
+        var maxAbsoluteError = 0.0
+
+        for (vectorIndex in 0 until vectors.length()) {
+            checkSafety()
+            val vector = vectors.getJSONObject(vectorIndex)
+            val inputJson = vector.getJSONArray("input")
+            val expectedJson = vector.getJSONArray("expectedOutput")
+            val inputValues = FloatArray(inputJson.length()) { inputJson.getDouble(it).toFloat() }
+            val expected = FloatArray(expectedJson.length()) { expectedJson.getDouble(it).toFloat() }
+            require(inputValues.size == 8 && expected.isNotEmpty()) { "Ungültige Dimension in Testvektor $vectorIndex." }
+            val tensor = Tensor.fromBlob(inputValues, longArrayOf(1, inputValues.size.toLong()))
+
+            repeat(warmupRunsPerVector) {
+                checkSafety()
+                module.forward(EValue.from(tensor))
+            }
+
+            val timings = ArrayList<Double>()
+            var actual = FloatArray(0)
+            repeat(measuredRunsPerVector) {
+                checkSafety()
+                val started = SystemClock.elapsedRealtimeNanos()
+                val outputs = module.forward(EValue.from(tensor))
+                timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+                if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+            }
+            val error = if (actual.size == expected.size && actual.isNotEmpty()) {
+                actual.indices.maxOf { kotlin.math.abs(actual[it] - expected[it]).toDouble() }
+            } else Double.POSITIVE_INFINITY
+            if (error.isFinite()) maxAbsoluteError = maxOf(maxAbsoluteError, error)
+            val correct = actual.size == expected.size && error <= 0.0001
+            if (correct) passedVectors++
+            allTimings.addAll(timings)
+            val sorted = timings.sorted()
+            vectorResults.put(JSONObject()
+                .put("vectorIndex", vectorIndex)
+                .put("resultCorrect", correct)
+                .put("maxAbsoluteError", if (error.isFinite()) error else JSONObject.NULL)
+                .put("input", JSONArray(inputValues.map { it.toDouble() }))
+                .put("output", JSONArray(actual.map { it.toDouble() }))
+                .put("expectedOutput", JSONArray(expected.map { it.toDouble() }))
+                .put("measuredRuns", timings.size)
+                .put("medianInferenceTimeMs", sorted[sorted.size / 2])
+                .put("p90InferenceTimeMs", sorted[((sorted.size * 0.9).toInt()).coerceIn(0, sorted.lastIndex)]))
         }
-        val maxError = if (actual.size == expected.size && actual.isNotEmpty()) {
-            actual.indices.maxOf { kotlin.math.abs(actual[it] - expected[it]).toDouble() }
-        } else Double.POSITIVE_INFINITY
-        val correct = actual.size == expected.size && maxError <= 0.0001
-        val sorted = timings.sorted()
+
+        checkSafety()
+        val sortedAll = allTimings.sorted()
+        val allCorrect = passedVectors == vectors.length()
         JSONObject()
-            .put("test", "zypher-ai-core-0.1-mlp-inference")
-            .put("appVersion", "1.0.2")
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
             .put("trained", metadata.optBoolean("trained"))
             .put("purpose", metadata.optString("purpose"))
             .put("modelLoaded", true)
-            .put("inferencePassed", actual.size == expected.size)
-            .put("resultCorrect", correct)
-            .put("maxAbsoluteError", if (maxError.isFinite()) maxError else JSONObject.NULL)
-            .put("input", JSONArray(inputArray.map { it.toDouble() }))
-            .put("output", JSONArray(actual.map { it.toDouble() }))
-            .put("expectedOutput", JSONArray(expected.map { it.toDouble() }))
+            .put("inferencePassed", allTimings.size == vectors.length() * measuredRunsPerVector)
+            .put("resultCorrect", allCorrect)
+            .put("testVectorsPassed", passedVectors)
+            .put("testVectorsTotal", vectors.length())
+            .put("maxAbsoluteError", maxAbsoluteError)
             .put("modelLoadTimeMs", loadMs)
-            .put("warmupRuns", 1)
-            .put("measuredRuns", timings.size)
-            .put("averageInferenceTimeMs", timings.average())
-            .put("medianInferenceTimeMs", sorted[sorted.size / 2])
+            .put("warmupRunsPerVector", warmupRunsPerVector)
+            .put("measuredRunsPerVector", measuredRunsPerVector)
+            .put("totalMeasuredRuns", allTimings.size)
+            .put("averageInferenceTimeMs", allTimings.average())
+            .put("medianInferenceTimeMs", sortedAll[sortedAll.size / 2])
+            .put("p90InferenceTimeMs", sortedAll[((sortedAll.size * 0.9).toInt()).coerceIn(0, sortedAll.lastIndex)])
+            .put("minInferenceTimeMs", sortedAll.first())
+            .put("maxInferenceTimeMs", sortedAll.last())
             .put("executionPath", "ExecuTorch portable CPU")
-            .put("note", "This is the first real neural-network runtime validation for Zypher AI Core. The MLP weights are deterministic but untrained; this is not yet a useful or generative AI model.")
+            .put("vectors", vectorResults)
+            .put("safetyPolicy", "Abort when battery temperature reaches 42.0 C or Android thermal status reaches SEVERE; device remains on.")
+            .put("note", "Core 0.05 validates repeatable local MLP inference across multiple inputs. Weights remain deterministic and untrained; this is not yet a useful or generative AI model.")
+    } catch (stop: BenchmarkSafetyStop) {
+        JSONObject()
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
+            .put("status", "stopped_by_safety_guard")
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("safetyStopReason", stop.message)
     } catch (error: Throwable) {
         JSONObject()
-            .put("test", "zypher-ai-core-0.1-mlp-inference")
-            .put("appVersion", "1.0.2")
+            .put("test", "zypher-ai-core-0.05-multi-vector-inference")
+            .put("appVersion", "1.0.3")
+            .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
             .put("inferencePassed", false)
