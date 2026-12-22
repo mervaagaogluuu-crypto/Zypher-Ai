@@ -57,7 +57,7 @@ export default {
       try { body = await request.json(); } catch { return json({ error: "Expected a JSON request body." }, 400); }
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (!prompt) return json({ error: "A non-empty prompt is required." }, 400);
-      if (prompt.length > 1200) return json({ error: "Prompt is too long (maximum 1200 characters)." }, 400);
+      if (prompt.length > 10000) return json({ error: "Prompt is too long (maximum 10000 characters)." }, 400);
 
       const duration = Math.min(8.5, Math.max(0.3, Number(body.duration) || 5));
       const headers = { "X-HF-Authorization": `Bearer ${env.HF_TOKEN}` };
