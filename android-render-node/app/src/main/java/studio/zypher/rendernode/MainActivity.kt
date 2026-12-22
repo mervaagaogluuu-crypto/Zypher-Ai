@@ -86,8 +86,10 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
         val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val batteryTemp = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-            ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val batteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val batteryState = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryState == BatteryManager.BATTERY_STATUS_CHARGING || batteryState == BatteryManager.BATTERY_STATUS_FULL
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.currentThermalStatus else -1
         return JSONObject()
             .put("device", Build.MODEL)
@@ -99,7 +101,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             .put("batteryPercent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             .put("batteryTemperatureC", if (batteryTemp >= 0) String.format(Locale.US, "%.1f", batteryTemp / 10.0).toDouble() else JSONObject.NULL)
             .put("thermalStatus", thermalStatus)
-            .put("charging", battery.isCharging)
+            .put("charging", charging)
             .put("renderingAvailable", false)
             .put("note", "Diagnostic bridge only. No model is loaded and no video is rendered yet.")
     }
