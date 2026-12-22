@@ -129,7 +129,12 @@ pt: {
 }
 for (const [lang, entries] of Object.entries(completeTranslations)) words[lang] = {...words[lang], ...entries}
 
-function tr(value:string, language:string) { return words[language]?.[value] || value }
+function tr(value:string, language:string) {
+ const leading = value.match(/^\\s*/)?.[0] ?? ''
+ const trailing = value.match(/\\s*$/)?.[0] ?? ''
+ const key = value.trim()
+ return leading + (words[language]?.[key] || key) + trailing
+}
 function LocalizedText({children,language}:{children:any;language:string}):any {
  if(typeof children==='string') return tr(children,language)
  if(Array.isArray(children)) return children.map((item,index)=><LocalizedText key={index} language={language}>{item}</LocalizedText>)
