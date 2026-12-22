@@ -2,6 +2,10 @@
 
 This is the native Android companion app planned to let Zypher Studio use the phone as a local compute node.
 
+## Runtime foundation
+
+The app now includes the official ExecuTorch Android runtime 1.0.0 (arm64-v8a) as its first on-device inference foundation. This dependency alone does not mean a model is loaded or accelerated by the phone GPU/NPU: a compatible exported model and backend-specific runtime are still required. The current generic Android package provides the XNNPACK CPU path; Vulkan GPU and Qualcomm QNN/HTP acceleration are separate integration steps.
+
 ## Current milestone: device diagnostics only
 
 Version 0.1.0 starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
