@@ -25,6 +25,7 @@ print(f"Exported Vulkan-partitioned smoke-test model: {out_path}")
 print(f"Expected output: {expected.tolist()}")
 
 # Export the same graph without Vulkan lowering as a portable CPU baseline.
+# The Android app loads this separate artifact for its CPU comparison.
 cpu_program = to_edge(exported).to_executorch()
 cpu_out_path = "android-render-node/app/src/main/assets/cpu_add_test.pte"
 with open(cpu_out_path, "wb") as output:
