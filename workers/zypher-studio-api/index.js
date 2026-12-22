@@ -76,8 +76,7 @@ export default {
             data: [
               prompt,
               body.negative_prompt || "worst quality, inconsistent motion, blurry, jittery, distorted",
-              null, null,
-              512, 704, "text-to-video",
+              null, null, 512, 704, "text-to-video",
               duration, 9, 42, true, 1, false
             ],
             fn_index: dependency.id,
@@ -87,38 +86,85 @@ export default {
         if (!joinResponse.ok) return json({ error: `Hugging Face queue returned HTTP ${joinResponse.status}.` }, 502);
 
         const streamResponse = await fetch(`${SPACE}/gradio_api/queue/data?session_hash=${sessionHash}`, { headers });
-        if (!streamResponse.ok) return json({ error: `Hugging Face result stream returned HTTP ${streamResponse.status}.` }, 502);
-        const streamText = await streamResponse.text();
-        const events = streamText.split("\n").filter(line => line.startsWith("data:")).map(line => {
-          try { return JSON.parse(line.slice(5).trim()); } catch { return null; }
-        }).filter(Boolean);
-        const completed = events.reverse().find(event => event.msg === "process_completed");
-        if (!completed) {
-          const failed = events.find(event => event.msg === "process_failed");
-          return json({ error: failed?.output?.error || "Generation did not complete. The Space may be busy or its free GPU quota may be exhausted." }, 502);
-        }
+        if (!streamResponse.ok || !streamResponse.body) return json({ error: `Hugging Face result stream returned HTTP ${streamResponse.status}.` }, 502);
 
-        // Gradio's Video component serializes as { video: FileData, subtitles: ... }.
-        // Some Gradio versions may return FileData directly or a URL instead.
-        const outputFile = completed.output?.data?.[0];
-        const videoFile = outputFile?.video || outputFile?.file || outputFile;
-        let path = typeof videoFile === "string" ? videoFile : videoFile?.path;
-        if (!path && typeof videoFile?.url === "string") {
-          try {
-            const fileUrl = new URL(videoFile.url, SPACE);
-            const marker = "/gradio_api/file=";
-            const index = fileUrl.pathname.indexOf(marker);
-            if (index >= 0) path = decodeURIComponent(fileUrl.pathname.slice(index + marker.length));
-          } catch {}
-        }
-        if (!path || !path.startsWith("/tmp/") || path.includes("..")) {
-          // Do not expose provider response contents or credentials in the client error.
-          return json({
-            error: "The model finished, but the returned video file could not be located.",
-            output_type: Array.isArray(completed.output?.data) ? typeof completed.output.data[0] : typeof completed.output?.data
-          }, 502);
-        }
-        return json({ ok: true, video_url: `/api/video?path=${encodeURIComponent(path)}`, duration, filename: "zypher-studio-video.mp4" });
+        const sseHeaders = new Headers(corsHeaders());
+        sseHeaders.set("content-type", "text/event-stream; charset=utf-8");
+        sseHeaders.set("cache-control", "no-cache, no-transform");
+        sseHeaders.set("x-accel-buffering", "no");
+        const responseBody = new ReadableStream({
+          start(controller) {
+            const send = (payload) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\\n\\n`));
+            const fail = (message) => { send({ type: "error", message }); controller.close(); };
+            (async () => {
+              let buffer = "";
+              let latestPercent = 3;
+              send({ type: "progress", percent: 2, message: "Anfrage angenommen" });
+              const reader = streamResponse.body.getReader();
+              const decoder = new TextDecoder();
+              const handleLine = (line) => {
+                if (!line.startsWith("data:")) return false;
+                let event;
+                try { event = JSON.parse(line.slice(5).trim()); } catch { return false; }
+                if (event.msg === "estimation" || event.msg === "process_queued") {
+                  send({ type: "progress", percent: 3, message: "Wartet auf freie GPU" });
+                } else if (event.msg === "process_starts") {
+                  latestPercent = Math.max(latestPercent, 8);
+                  send({ type: "progress", percent: latestPercent, message: "Modell gestartet" });
+                } else if (event.msg === "progress") {
+                  const entries = Array.isArray(event.progress_data) ? event.progress_data : [];
+                  const values = entries.map(item => Number(item.progress)).filter(value => Number.isFinite(value) && value >= 0);
+                  if (values.length) {
+                    const actual = Math.max(...values);
+                    latestPercent = Math.max(latestPercent, Math.min(96, Math.round(8 + actual * 88)));
+                    const description = entries.find(item => item.desc)?.desc;
+                    send({ type: "progress", percent: latestPercent, message: typeof description === "string" ? description : "Video wird gerendert" });
+                  } else {
+                    send({ type: "progress", percent: latestPercent, message: "Video wird gerendert" });
+                  }
+                } else if (event.msg === "process_completed") {
+                  const outputFile = event.output?.data?.[0];
+                  const videoFile = outputFile?.video || outputFile?.file || outputFile;
+                  let path = typeof videoFile === "string" ? videoFile : videoFile?.path;
+                  if (!path && typeof videoFile?.url === "string") {
+                    try {
+                      const fileUrl = new URL(videoFile.url, SPACE);
+                      const marker = "/gradio_api/file=";
+                      const index = fileUrl.pathname.indexOf(marker);
+                      if (index >= 0) path = decodeURIComponent(fileUrl.pathname.slice(index + marker.length));
+                    } catch {}
+                  }
+                  if (!path || !path.startsWith("/tmp/") || path.includes("..")) {
+                    fail("Das Modell ist fertig, aber die MP4-Datei konnte nicht gefunden werden.");
+                    return true;
+                  }
+                  send({ type: "complete", percent: 100, message: "Video fertig", video_url: `/api/video?path=${encodeURIComponent(path)}`, duration, filename: "zypher-studio-video.mp4" });
+                  controller.close();
+                  return true;
+                } else if (event.msg === "process_failed") {
+                  fail(event.output?.error || "Die Videogenerierung ist fehlgeschlagen. Möglicherweise ist das kostenlose GPU-Kontingent erschöpft.");
+                  return true;
+                }
+                return false;
+              };
+
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split("\\n");
+                buffer = lines.pop() || "";
+                for (const line of lines) if (handleLine(line)) return;
+              }
+              buffer += decoder.decode();
+              if (buffer && handleLine(buffer)) return;
+              fail("Die Verbindung zum Videomodell wurde beendet, bevor ein Ergebnis vorlag.");
+            })().catch(error => {
+              try { fail(error instanceof Error ? error.message : "Unerwarteter Fehler beim Videomodell."); } catch {}
+            });
+          }
+        });
+        return new Response(responseBody, { status: 200, headers: sseHeaders });
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : "Unexpected provider error." }, 502);
       }
