@@ -57,3 +57,10 @@
 @media(max-width:560px){.scene-editor-toolbar,.character-manager-heading{align-items:flex-start;flex-direction:column}.character-form,.character-list{grid-template-columns:1fr}.character-form .publish-button{grid-column:auto;width:100%}.scene-card{padding:11px}}
 
 .language-picker{display:flex;align-items:center;gap:6px;color:#b9a5ff;border:1px solid var(--line);background:#15141d;border-radius:8px;padding:6px 8px}.language-picker select{max-width:118px;color:#ddd7ef;background:transparent;border:0;outline:0;font-size:10px;cursor:pointer}.language-picker option{background:#15141d;color:#f5f4fb}@media(max-width:650px){.language-picker{padding:5px 6px}.language-picker select{max-width:94px;font-size:9px}}
+
+/* Live video generation */
+.generated-video{display:block;width:100%;height:100%;min-height:280px;object-fit:contain;background:#050508;border-radius:8px}
+.generation-status,.generation-error{margin-top:12px;padding:11px 13px;border-radius:8px;font-size:10px;line-height:1.55}
+.generation-status{color:#cbbaff;background:#9674ed12;border:1px solid #9674ed55}
+.generation-error{color:#ffb6b6;background:#e0525212;border:1px solid #e0525255}
+.generate-button:disabled{opacity:.55;cursor:wait;transform:none}
