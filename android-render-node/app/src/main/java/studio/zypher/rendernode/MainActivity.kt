@@ -358,7 +358,7 @@ class MainActivity : Activity() {
 
     private fun formatCompactSoakReport(report: JSONObject): String {
         val status = report.optString("status", "unknown")
-        val statusLabel = if (status == "completed") "BESTANDEN / ABGESCHLOSSEN" else "SICHERHEITSSTOPP"
+        val statusLabel = if (status == "completed") "ABGESCHLOSSEN" else "SICHERHEITSSTOPP"
         val duration = report.optDouble("actualDurationSeconds", 0.0)
         val peakTemp = report.opt("peakBatteryTemperatureC")
         val peakTempText = if (peakTemp == null || peakTemp == JSONObject.NULL) "nicht verfügbar" else String.format(Locale.US, "%.1f °C", report.optDouble("peakBatteryTemperatureC"))
@@ -384,10 +384,12 @@ class MainActivity : Activity() {
         out.append("Höchster Android-Thermalstatus: ").append(thermalText).append("\n")
         val samples = report.optJSONArray("samples") ?: JSONArray()
         var shownCycles = 0
+        var allComparisonsValid = true
         for (i in 0 until samples.length()) {
             val cycle = samples.optJSONObject(i)?.optJSONObject("benchmark") ?: continue
             val results = cycle.optJSONArray("results") ?: continue
             shownCycles++
+            allComparisonsValid = allComparisonsValid && cycle.optBoolean("allComparisonsValid")
             for (j in 0 until results.length()) {
                 val item = results.optJSONObject(j) ?: continue
                 val size = item.optInt("elements")
@@ -403,6 +405,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (shownCycles > 0) out.append("CPU/Vulkan-Vergleich: ").append(if (allComparisonsValid) "alle Zyklen gültig" else "mindestens ein Zyklus fehlerhaft oder unvollständig").append("\n")
         val stop = report.optString("safetyStopReason", "")
         if (stop.isNotBlank() && stop != "null") out.append("Grund: ").append(stop).append("\n")
         out.append("\nRohmessdaten werden intern für die Sitzung aufbewahrt; hier wird nur die Kurzfassung angezeigt.")
