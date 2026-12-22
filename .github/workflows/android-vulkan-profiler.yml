@@ -70,11 +70,11 @@ jobs:
           cmake . \
             -DCMAKE_INSTALL_PREFIX=cmake-out-android-vulkan \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
-            --preset "android-arm64-v8a" \
+            -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-28 \
-            -DPYTHON_EXECUTABLE=python \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
             -DGLSLC_PATH="$VULKAN_SDK/bin/glslc" \
+            -DPYTHON_EXECUTABLE=python \
             -DCMAKE_BUILD_TYPE=Release \
             -DEXECUTORCH_PAL_DEFAULT=posix \
             -DEXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP=ON \
