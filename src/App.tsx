@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Aperture, ArrowUpRight, Clock3, Film, FolderOpen,
   HelpCircle, Layers3, Menu, Plus, Settings2, Sparkles, WandSparkles,
@@ -13,7 +13,33 @@ const examples = [
   { title: 'Future in motion', type: 'Sci-Fi · 10 Sek.', tone: 'blue', art: 'future' },
 ]
 
+
+const languageLabels: Record<string,string> = {de:'🇩🇪 Deutsch',en:'🇬🇧 English',es:'🇪🇸 Español',fr:'🇫🇷 Français',tr:'🇹🇷 Türkçe',pt:'🇵🇹 Português'}
+const words: Record<string,Record<string,string>> = {
+en:{'WORKSPACE':'WORKSPACE','MENÜ':'MENU','Mein Workspace':'My workspace','Video Studio':'Video Studio','Meine Projekte':'My projects','Medienbibliothek':'Media library','Community':'Community','Einstellungen':'Settings','Hilfe & Support':'Help & support','Anmelden':'Sign in','DEIN KREATIVER KI-SPACE':'YOUR CREATIVE AI SPACE','Deine Ideen.':'Your ideas.','In Bewegung.':'In motion.','Verwandle deine Vorstellungskraft in beeindruckende Videos.':'Turn your imagination into stunning videos.','Video erstellen':'Create video','Beschreibe, was du sehen möchtest.':'Describe what you want to see.','DEIN PROMPT':'YOUR PROMPT','FORMAT':'FORMAT','VIDEO-LÄNGE':'VIDEO LENGTH','KI-MODELL':'AI MODEL','Kreativ-Tools':'Creative tools','Bewegung':'Motion','Kamera':'Camera','Look & Stil':'Look & style','Audio':'Audio','Erweitert':'Advanced','Vorschau':'Preview','Starte mit einer Idee':'Start with an idea','Szenenplanung':'SCENE PLANNING','Storyboard & Szenen':'Storyboard & scenes','Charakter-Verwaltung':'Character manager','Charakter anlegen':'Add character','Meine Projekte':'My projects','Medien hochladen':'Upload media','Export & Teilen':'Export & share','Sprache':'Language','Video generieren':'Generate video','Video veröffentlichen':'Publish video','Die Community startet bald':'The community is launching soon','Noch keine Projekte gespeichert':'No projects saved yet','Noch keine Charaktere angelegt':'No characters created yet','Einstellungen übernehmen':'Apply settings','Weiter mit':'Continue with','Willkommen bei Zypher Studio':'Welcome to Zypher Studio','Erstelle kostenlos dein Konto oder melde dich an.':'Create your free account or sign in.','FORMAT':'FORMAT','DAUER':'DURATION','Entfernen':'Remove','Sekunden':'seconds'},
+es:{'WORKSPACE':'ESPACIO DE TRABAJO','MENÜ':'MENÚ','Mein Workspace':'Mi espacio','Video Studio':'Estudio de vídeo','Meine Projekte':'Mis proyectos','Medienbibliothek':'Biblioteca multimedia','Community':'Comunidad','Einstellungen':'Configuración','Hilfe & Support':'Ayuda y soporte','Anmelden':'Iniciar sesión','DEIN KREATIVER KI-SPACE':'TU ESPACIO CREATIVO DE IA','Deine Ideen.':'Tus ideas.','In Bewegung.':'En movimiento.','Video erstellen':'Crear vídeo','DEIN PROMPT':'TU PROMPT','FORMAT':'FORMATO','VIDEO-LÄNGE':'DURACIÓN DEL VÍDEO','KI-MODELL':'MODELO DE IA','Kreativ-Tools':'Herramientas creativas','Bewegung':'Movimiento','Kamera':'Cámara','Look & Stil':'Estilo visual','Audio':'Audio','Erweitert':'Avanzado','Vorschau':'Vista previa','Starte mit einer Idee':'Empieza con una idea','Szenenplanung':'PLANIFICACIÓN DE ESCENAS','Charakter-Verwaltung':'Gestión de personajes','Charakter anlegen':'Crear personaje','Medien hochladen':'Subir archivos','Export & Teilen':'Exportar y compartir','Sprache':'Idioma','Video generieren':'Generar vídeo','Video veröffentlichen':'Publicar vídeo'},
+fr:{'WORKSPACE':'ESPACE DE TRAVAIL','MENÜ':'MENU','Mein Workspace':'Mon espace','Video Studio':'Studio vidéo','Meine Projekte':'Mes projets','Medienbibliothek':'Médiathèque','Community':'Communauté','Einstellungen':'Paramètres','Hilfe & Support':'Aide et assistance','Anmelden':'Se connecter','DEIN KREATIVER KI-SPACE':'VOTRE ESPACE CRÉATIF IA','Deine Ideen.':'Vos idées.','In Bewegung.':'En mouvement.','Video erstellen':'Créer une vidéo','DEIN PROMPT':'VOTRE PROMPT','FORMAT':'FORMAT','VIDEO-LÄNGE':'DURÉE DE LA VIDÉO','KI-MODELL':'MODÈLE IA','Kreativ-Tools':'Outils créatifs','Bewegung':'Mouvement','Kamera':'Caméra','Look & Stil':'Style visuel','Audio':'Audio','Erweitert':'Avancé','Vorschau':'Aperçu','Starte mit einer Idee':'Commencez avec une idée','Szenenplanung':'PLANIFICATION DES SCÈNES','Charakter-Verwaltung':'Gestion des personnages','Charakter anlegen':'Créer un personnage','Medien hochladen':'Importer des médias','Export & Teilen':'Exporter et partager','Sprache':'Langue','Video generieren':'Générer une vidéo','Video veröffentlichen':'Publier une vidéo'},
+tr:{'WORKSPACE':'ÇALIŞMA ALANI','MENÜ':'MENÜ','Mein Workspace':'Çalışma alanım','Video Studio':'Video stüdyosu','Meine Projekte':'Projelerim','Medienbibliothek':'Medya kitaplığı','Community':'Topluluk','Einstellungen':'Ayarlar','Hilfe & Support':'Yardım ve destek','Anmelden':'Giriş yap','DEIN KREATIVER KI-SPACE':'YARATICI YAPAY ZEKÂ ALANIN','Deine Ideen.':'Fikirlerin.','In Bewegung.':'Harekete geçsin.','Video erstellen':'Video oluştur','DEIN PROMPT':'İSTEMİN','FORMAT':'FORMAT','VIDEO-LÄNGE':'VİDEO SÜRESİ','KI-MODELL':'YAPAY ZEKÂ MODELİ','Kreativ-Tools':'Yaratıcı araçlar','Bewegung':'Hareket','Kamera':'Kamera','Look & Stil':'Görünüm ve stil','Audio':'Ses','Erweitert':'Gelişmiş','Vorschau':'Önizleme','Starte mit einer Idee':'Bir fikirle başla','Szenenplanung':'SAHNE PLANLAMA','Charakter-Verwaltung':'Karakter yönetimi','Charakter anlegen':'Karakter oluştur','Medien hochladen':'Medya yükle','Export & Teilen':'Dışa aktar ve paylaş','Sprache':'Dil','Video generieren':'Video oluştur','Video veröffentlichen':'Video yayınla'},
+pt:{'WORKSPACE':'ESPAÇO DE TRABALHO','MENÜ':'MENU','Mein Workspace':'Meu espaço','Video Studio':'Estúdio de vídeo','Meine Projekte':'Meus projetos','Medienbibliothek':'Biblioteca de mídia','Community':'Comunidade','Einstellungen':'Configurações','Hilfe & Support':'Ajuda e suporte','Anmelden':'Entrar','DEIN KREATIVER KI-SPACE':'SEU ESPAÇO CRIATIVO DE IA','Deine Ideen.':'Suas ideias.','In Bewegung.':'Em movimento.','Video erstellen':'Criar vídeo','DEIN PROMPT':'SEU PROMPT','FORMAT':'FORMATO','VIDEO-LÄNGE':'DURAÇÃO DO VÍDEO','KI-MODELL':'MODELO DE IA','Kreativ-Tools':'Ferramentas criativas','Bewegung':'Movimento','Kamera':'Câmera','Look & Stil':'Visual e estilo','Audio':'Áudio','Erweitert':'Avançado','Vorschau':'Pré-visualização','Starte mit einer Idee':'Comece com uma ideia','Szenenplanung':'PLANEJAMENTO DE CENAS','Charakter-Verwaltung':'Gestão de personagens','Charakter anlegen':'Criar personagem','Medien hochladen':'Enviar mídia','Export & Teilen':'Exportar e compartilhar','Sprache':'Idioma','Video generieren':'Gerar vídeo','Video veröffentlichen':'Publicar vídeo'}
+}
+function tr(value:string, language:string) { return words[language]?.[value] || value }
+function LocalizedText({children,language}:{children:any;language:string}):any {
+ if(typeof children==='string') return tr(children,language)
+ if(Array.isArray(children)) return children.map((item,index)=><LocalizedText key={index} language={language}>{item}</LocalizedText>)
+ if(children && typeof children==='object' && children.props) {
+  const props:any={...children.props}
+  for(const key of ['placeholder','aria-label','title']) if(typeof props[key]==='string') props[key]=tr(props[key],language)
+  if(props.children!==undefined) props.children=<LocalizedText language={language}>{props.children}</LocalizedText>
+  return React.cloneElement(children,props)
+ }
+ return children
+}
 export default function App() {
+ const [language,setLanguage]=useState(()=>{try{const saved=localStorage.getItem('zypher-language');if(saved)return saved;const detected=navigator.language.slice(0,2);return languageLabels[detected]?detected:'de'}catch{return 'de'}})
+ useEffect(()=>{try{localStorage.setItem('zypher-language',language)}catch{}},[language])
+ return <AppContent language={language} setLanguage={setLanguage}/>
+}
+function AppContent({language,setLanguage}:{language:string;setLanguage:(value:string)=>void}) {
   const [prompt, setPrompt] = useState('')
   const [ratio, setRatio] = useState('16:9')
   const [duration, setDuration] = useState('10 Sek.')
@@ -29,7 +55,7 @@ export default function App() {
   const [policyAccepted, setPolicyAccepted] = useState(false)
 
   return (
-    <div className="app-shell">
+    <LocalizedText language={language}><div className="app-shell">
       <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
         <div className="brand"><div className="brand-mark"><Aperture size={21}/></div><span className="brand-wordmark">ZYPHER <span className="brand-ai">STUDIO</span></span></div>
         <div className="workspace-label">WORKSPACE <ChevronDown size={13}/></div>
@@ -51,7 +77,7 @@ export default function App() {
       </aside>
 
       <main className="main-area" id="studio">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menü öffnen"><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Video Studio</strong></div><div className="top-actions"><span className="status-pill"><i/> Studio Preview</span><button className="login-button" onClick={()=>{setAuthNotice('');setAuthOpen(true)}}><UserRound size={15}/> Anmelden</button></div></header>
+        <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menü öffnen"><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Video Studio</strong></div><div className="top-actions"><label className="language-picker" title="Sprache"><Globe2 size={14}/><select aria-label="Sprache auswählen" value={language} onChange={e=>setLanguage(e.target.value)}>{Object.entries(languageLabels).map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label><span className="status-pill"><i/> Studio Preview</span><button className="login-button" onClick={()=>{setAuthNotice('');setAuthOpen(true)}}><UserRound size={15}/> Anmelden</button></div></header>
         <div className="content">
           <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> DEIN KREATIVER KI-SPACE</div><h1>Deine Ideen. <span>In Bewegung.</span></h1><p>Verwandle deine Vorstellungskraft in beeindruckende Videos.</p><div className="free-promise"><Sparkles size={13}/> Für alle kostenlos. Keine Abos. Keine Paywall.</div></div><div className="welcome-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><Sparkles size={28}/></div></section>
 
