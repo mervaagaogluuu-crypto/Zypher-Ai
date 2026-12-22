@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
 object VulkanNative {
     init { System.loadLibrary("zypher_vulkan_probe") }
     external fun inspect(): String
+    external fun computeTest(): String
 }
 
 class MainActivity : Activity() {
@@ -83,6 +84,10 @@ class MainActivity : Activity() {
         content.addView(heading("ExecuTorch Vulkan-Test"))
         content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
         content.addView(action("Vulkan-Test starten") { runVulkanTest() })
+        content.addView(heading("Native GPU-Compute-Prüfung"))
+        content.addView(body("Führt einen echten Vulkan-Compute-Shader auf der Geräte-Compute-Queue aus und prüft die zurückgelesenen Werte. Dies bestätigt native GPU-Berechnung, aber noch nicht die Ausführung eines ExecuTorch-Modells über den Vulkan-Delegate."))
+        content.addView(action("GPU-Compute-Test starten") { runNativeComputeTest() })
+        content.addView(heading("GPU-Compute-Ergebnis"))
         content.addView(heading("Testergebnis"))
         resultText = body("Noch kein Test ausgeführt.")
         content.addView(resultText)
@@ -134,6 +139,14 @@ class MainActivity : Activity() {
         ).joinToString("\n")
     }
 
+    private fun runNativeComputeTest() {
+        resultText.text = "Native Vulkan-GPU-Berechnung läuft …"
+        worker.execute {
+            val result = nativeComputeTest()
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
     private fun runVulkanTest() {
         resultText.text = "Vulkan-Test läuft …"
         worker.execute {
@@ -171,7 +184,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
         val payload = when (session.uri) {
@@ -181,6 +194,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 .put("version", "0.5.0")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
+            "/vulkan-compute-test" -> nativeComputeTest()
             else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
@@ -305,6 +319,16 @@ private fun hardwareStatus(context: Context): JSONObject {
         .put("nativeVulkanProbe", nativeVulkanProbe())
         .put("renderingAvailable", false)
         .put("interpretation", "Native Vulkan probe checks whether a Vulkan physical device and compute queue are accessible. This still does not prove ExecuTorch delegated model execution to that GPU.")
+}
+
+private fun nativeComputeTest(): JSONObject {
+    return try {
+        JSONObject(VulkanNative.computeTest())
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("passed", false)
+            .put("error", error.javaClass.simpleName + ": " + (error.message ?: "native Vulkan compute test unavailable"))
+    }
 }
 
 private fun nativeVulkanProbe(): JSONObject {
