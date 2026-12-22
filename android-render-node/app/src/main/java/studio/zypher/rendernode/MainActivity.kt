@@ -178,7 +178,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "0.4.1")
+                .put("version", "0.5.0")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             else -> deviceStatus(context)
