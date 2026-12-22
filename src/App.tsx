@@ -124,7 +124,7 @@ function CreativeControls() {
 }
 
 function ToolWorkspace() {
-  const [toolNotice, setToolNotice] = useState('')
+  const [, setToolNotice] = useState('')
   const [projectSearch, setProjectSearch] = useState('')
   const [assetFilter, setAssetFilter] = useState('Alle')
   const [settingsTab, setSettingsTab] = useState('Profil')
