@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   Aperture, ArrowUpRight, Clock3, Film, FolderOpen,
   HelpCircle, Layers3, Menu, Plus, Settings2, Sparkles, WandSparkles,
-  ChevronDown, Image as ImageIcon, Play, X
+  ChevronDown, Image as ImageIcon, Play, X, UserRound, Globe2, ShieldCheck, Upload, LockKeyhole
 } from 'lucide-react'
 
 const examples = [
@@ -18,6 +18,13 @@ export default function App() {
   const [model, setModel] = useState('Zypher Motion')
   const [notice, setNotice] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [publishOpen, setPublishOpen] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
+  const [publishNotice, setPublishNotice] = useState('')
+  const [publicTitle, setPublicTitle] = useState('')
+  const [publicDescription, setPublicDescription] = useState('')
+  const [policyAccepted, setPolicyAccepted] = useState(false)
 
   return (
     <div className="app-shell">
@@ -30,6 +37,7 @@ export default function App() {
           <a className="nav-item active" href="#studio"><WandSparkles size={18}/> Video Studio <span className="nav-dot"/></a>
           <a className="nav-item" href="#library"><Layers3 size={18}/> Meine Projekte</a>
           <a className="nav-item" href="#assets"><FolderOpen size={18}/> Medienbibliothek</a>
+          <a className="nav-item" href="#community"><Globe2 size={18}/> Community</a>
         </nav>
         <div className="sidebar-bottom">
           <div className="free-card"><div className="free-card-icon"><Sparkles size={16}/></div><div><strong>100 % kostenlos</strong><p>Zypher AI soll für alle frei zugänglich sein. Ohne Abo und ohne Paywall.</p></div><span className="free-pill">FREE</span></div>
@@ -40,7 +48,7 @@ export default function App() {
       </aside>
 
       <main className="main-area" id="studio">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menü öffnen"><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Video Studio</strong></div><div className="top-actions"><span className="status-pill"><i/> Studio Preview</span><button className="icon-button" aria-label="Einstellungen"><Settings2 size={18}/></button><div className="top-avatar">Z</div></div></header>
+        <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Menü öffnen"><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Video Studio</strong></div><div className="top-actions"><span className="status-pill"><i/> Studio Preview</span><button className="login-button" onClick={()=>{setAuthNotice('');setAuthOpen(true)}}><UserRound size={15}/> Anmelden</button></div></header>
         <div className="content">
           <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> DEIN KREATIVER KI-SPACE</div><h1>Deine Ideen. <span>In Bewegung.</span></h1><p>Verwandle deine Vorstellungskraft in beeindruckende Videos.</p><div className="free-promise"><Sparkles size={13}/> Für alle kostenlos. Keine Abos. Keine Paywall.</div></div><div className="welcome-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><Sparkles size={28}/></div></section>
 
@@ -63,9 +71,16 @@ export default function App() {
           </section>
 
           <section className="examples-section" id="library"><div className="section-title"><div><div className="eyebrow">INSPIRATION</div><h2>Starte mit einer Idee</h2></div><button className="text-button" onClick={()=>setPrompt('Ein filmischer Clip mit dynamischer Kamerafahrt, atmosphärischem Licht und detailreicher Umgebung.')}>Beispiel-Prompt nutzen <ArrowUpRight size={15}/></button></div><div className="example-grid">{examples.map((item,i)=><button className="example-card" key={item.title} onClick={()=>setPrompt(['Eine futuristische Großstadt bei Nacht, Neonlichter spiegeln sich auf nassem Asphalt, langsame filmische Kamerafahrt.','Ein dichter, mystischer Wald im Morgennebel, Sonnenstrahlen brechen durch die Baumkronen, ruhige Kamerabewegung.','Eine futuristische Welt mit schwebender Architektur und leuchtenden Energielinien, dynamische Kamerafahrt.'][i])}><div className={`example-art art-${item.art}`}><div className="art-shape"/><div className="art-caption"><Film size={14}/> PROMPT IDEE 0{i+1}</div><div className="art-play"><Play size={15} fill="currentColor"/></div></div><div className="example-info"><div><strong>{item.title}</strong><span>{item.type}</span></div><Plus size={18}/></div></button>)}</div></section>
+          <section className="community-section panel" id="community">
+            <div className="section-title"><div><div className="eyebrow"><Globe2 size={13}/> ZYPHER COMMUNITY</div><h2>Deine Videos. Deine Bühne.</h2><p className="community-intro">Veröffentliche eigene Kreationen, entdecke Ideen anderer und entscheide selbst, was öffentlich sichtbar ist.</p></div><button className="publish-button" onClick={()=>{setPublishNotice('');setPublishOpen(true)}}><Upload size={15}/> Video veröffentlichen</button></div>
+            <div className="community-empty"><div className="community-empty-icon"><Film size={23}/></div><strong>Die Community startet bald</strong><span>Hier erscheinen öffentliche Videos der Zypher-Community. Private Projekte bleiben privat.</span></div>
+            <div className="safety-strip"><ShieldCheck size={17}/><div><strong>Eine kreative Community mit klaren Grenzen</strong><p>Keine explizite Gewalt oder Gore, keine Darstellung oder Verherrlichung von Tötungen und keine Verherrlichung, Bewerbung oder Anleitung zu Drogenhandel und Drogenkonsum. Neutrale, nicht-anleitende fiktionale Szenen können im Kontext erlaubt sein.</p></div></div>
+          </section>
           <footer className="footer"><span>© 2026 Zypher AI</span><span>100 % kostenlos für alle <Sparkles size={12}/></span><span>Version 0.1.0 · Preview</span></footer>
         </div>
       </main>
+      {authOpen && <div className="modal-backdrop" onClick={()=>setAuthOpen(false)}><section className="zypher-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setAuthOpen(false)} aria-label="Schließen"><X size={18}/></button><div className="modal-symbol"><UserRound size={22}/></div><h2 id="auth-title">Willkommen bei Zypher AI</h2><p className="modal-subtitle">Erstelle kostenlos dein Konto oder melde dich an.</p><div className="provider-list">{[['G','Google'],['●','Apple'],['▦','Microsoft'],['◉','Discord'],['@','E-Mail']].map(([icon,name])=><button key={name} onClick={()=>setAuthNotice(name+'-Anmeldung wird nach Einrichtung des Authentifizierungs-Backends aktiviert.')}><span className="provider-letter">{icon}</span> Weiter mit {name}</button>)}</div><p className="modal-note"><LockKeyhole size={13}/> Sicherer Login. Keine kostenpflichtigen Abos.</p><p className="modal-note">Eine direkte Anmeldung mit ChatGPT ist kein allgemein verfügbarer Login-Standard. Eine unterstützte OpenAI-Integration prüfen wir separat.</p>{authNotice && <div className="modal-notice">{authNotice}</div>}</section></div>}
+      {publishOpen && <div className="modal-backdrop" onClick={()=>setPublishOpen(false)}><section className="zypher-modal publish-modal" role="dialog" aria-modal="true" aria-labelledby="publish-title" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setPublishOpen(false)} aria-label="Schließen"><X size={18}/></button><div className="modal-symbol"><Globe2 size={22}/></div><h2 id="publish-title">Video veröffentlichen</h2><p className="modal-subtitle">Teile deine Kreation mit der Zypher-Community. Du behältst die Kontrolle über deine Inhalte.</p><label className="field-label" htmlFor="public-title">VIDEOTITEL</label><input id="public-title" value={publicTitle} onChange={e=>setPublicTitle(e.target.value)} placeholder="Gib deinem Video einen Titel"/><label className="field-label" htmlFor="public-description">BESCHREIBUNG</label><textarea id="public-description" value={publicDescription} onChange={e=>setPublicDescription(e.target.value)} placeholder="Worum geht es in deinem Video?"/><label className="policy-check"><input type="checkbox" checked={policyAccepted} onChange={e=>setPolicyAccepted(e.target.checked)}/> Ich bestätige, dass ich die Community-Regeln einhalte und die nötigen Rechte an meinem Video besitze.</label><div className="publish-privacy"><LockKeyhole size={15}/> Vor Veröffentlichung gibt es eine Inhaltsprüfung. Private Projekte werden nicht automatisch geteilt.</div><button className="generate-button" disabled={!publicTitle.trim() || !policyAccepted} onClick={()=>setPublishNotice('Die Veröffentlichungsmaske ist vorbereitet. Konten, Upload, Moderation und öffentliche Galerie werden mit dem Backend aktiviert.')}>Weiter zur Prüfung <span>→</span></button>{publishNotice && <div className="modal-notice">{publishNotice}</div>}</section></div>}
       {menuOpen && <button className="mobile-scrim" onClick={()=>setMenuOpen(false)} aria-label="Menü schließen"/>}
     </div>
   )
