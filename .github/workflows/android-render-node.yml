@@ -41,6 +41,7 @@ jobs:
           mkdir -p android-render-node/app/src/main/assets
           python android-render-node/tools/export_vulkan_smoke_test.py
           python android-render-node/tools/export_zypher_core_model.py
+          python android-render-node/tools/export_zypher_core_006_model.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
