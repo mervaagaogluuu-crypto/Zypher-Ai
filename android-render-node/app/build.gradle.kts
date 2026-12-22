@@ -11,8 +11,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -28,5 +28,8 @@ android {
 
 dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
-    implementation("org.pytorch:executorch-android:1.0.0")
+
+    // Keep the core runtime and GPU delegate on exactly the same ExecuTorch release.
+    implementation("org.pytorch:executorch-android:1.5.1")
+    implementation("org.pytorch:executorch-android-vulkan:1.5.1")
 }
