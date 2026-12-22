@@ -2,7 +2,10 @@ import { useState } from 'react'
 import {
   Aperture, ArrowUpRight, Clock3, Film, FolderOpen,
   HelpCircle, Layers3, Menu, Plus, Settings2, Sparkles, WandSparkles,
-  ChevronDown, Image as ImageIcon, Play, X, UserRound, Globe2, ShieldCheck, Upload, LockKeyhole
+  ChevronDown, Image as ImageIcon, Play, X, UserRound, Globe2, ShieldCheck, Upload, LockKeyhole,
+  Clapperboard, AudioLines, SlidersHorizontal, UserRoundPlus, Download, Search, Trash2,
+  Wand2, Camera, Film, FileVideo, FolderPlus, Mic, Music2, Languages, Gauge, MonitorPlay,
+  CircleHelp, Bell, Palette, KeyRound, Database, Sparkles as SparklesIcon
 } from 'lucide-react'
 
 const examples = [
@@ -37,6 +40,8 @@ export default function App() {
           <a className="nav-item active" href="#studio"><WandSparkles size={18}/> Video Studio <span className="nav-dot"/></a>
           <a className="nav-item" href="#library"><Layers3 size={18}/> Meine Projekte</a>
           <a className="nav-item" href="#assets"><FolderOpen size={18}/> Medienbibliothek</a>
+          <a className="nav-item" href="#tools"><SlidersHorizontal size={18}/> Kreativ-Tools</a>
+          <a className="nav-item" href="#storyboard"><Clapperboard size={18}/> Storyboard</a>
           <a className="nav-item" href="#community"><Globe2 size={18}/> Community</a>
         </nav>
         <div className="sidebar-bottom">
@@ -76,6 +81,7 @@ export default function App() {
             <div className="community-empty"><div className="community-empty-icon"><Film size={23}/></div><strong>Die Community startet bald</strong><span>Hier erscheinen öffentliche Videos der Zypher-Community. Private Projekte bleiben privat.</span></div>
             <div className="safety-strip"><ShieldCheck size={17}/><div><strong>Eine kreative Community mit klaren Grenzen</strong><p>Keine explizite Gewalt oder Gore, keine Darstellung oder Verherrlichung von Tötungen und keine Verherrlichung, Bewerbung oder Anleitung zu Drogenhandel und Drogenkonsum. Neutrale, nicht-anleitende fiktionale Szenen können im Kontext erlaubt sein.</p></div></div>
           </section>
+          <ToolWorkspace />
           <footer className="footer"><span>© 2026 Zypher AI</span><span>100 % kostenlos für alle <Sparkles size={12}/></span><span>Version 0.1.0 · Preview</span></footer>
         </div>
       </main>
@@ -88,4 +94,69 @@ export default function App() {
 
 function InfoIcon() {
   return <ImageIcon size={17}/>
+}
+
+function ToolWorkspace() {
+  const [activeTab, setActiveTab] = useState('motion')
+  const [toolNotice, setToolNotice] = useState('')
+  const [negativePrompt, setNegativePrompt] = useState('')
+  const [cameraMove, setCameraMove] = useState('Cinematic Dolly')
+  const [motion, setMotion] = useState('Natürlich')
+  const [quality, setQuality] = useState('Hoch')
+  const [fps, setFps] = useState('24 FPS')
+  const [projectSearch, setProjectSearch] = useState('')
+  const [assetFilter, setAssetFilter] = useState('Alle')
+  const [settingsTab, setSettingsTab] = useState('Profil')
+  const preview = (name) => setToolNotice(name + ' ist als Oberfläche vorbereitet. Die technische Anbindung folgt in einem späteren Entwicklungsschritt.')
+  return <>
+    <section className="tool-suite" id="tools">
+      <div className="section-title"><div><div className="eyebrow"><SlidersHorizontal size={13}/> DEINE WERKZEUGE</div><h2>Das komplette Kreativ-Studio</h2><p className="tool-intro">Alle wichtigen Regler und Werkzeuge an einem Ort. Noch Vorschau, später mit der Zypher-Engine verbunden.</p></div><span className="preview-tag">UI-VORSCHAU</span></div>
+      <div className="tool-tabs">
+        {[['motion','Bewegung'],['camera','Kamera'],['look','Look & Stil'],['audio','Audio'],['advanced','Erweitert']].map(([id,label])=><button key={id} className={activeTab===id?'active':''} onClick={()=>setActiveTab(id)}>{label}</button>)}
+      </div>
+      <div className="tool-panel panel">
+        {activeTab==='motion' && <div className="tool-grid"><div><label className="field-label">BEWEGUNGSSTIL</label><select value={motion} onChange={e=>setMotion(e.target.value)}><option>Natürlich</option><option>Sanft & ruhig</option><option>Dynamisch</option><option>Action / schnell</option><option Zeitlupe> </option></select></div><div><label className="field-label">KAMERABEWEGUNG</label><select value={cameraMove} onChange={e=>setCameraMove(e.target.value)}><option>Cinematic Dolly</option><option>Tracking Shot</option><option>Orbit / 360°</option><option>Crane / Schwenk</option><option>Handkamera</option><option>Statische Kamera</option></select></div><div><label className="field-label">BEWEGUNGSINTENSITÄT</label><input type="range" min="0" max="100" defaultValue="55"/></div><div><label className="field-label">KAMERA-GESCHWINDIGKEIT</label><input type="range" min="0" max="100" defaultValue="45"/></div></div>}
+        {activeTab==='camera' && <div className="tool-grid"><div><label className="field-label">BLICKWINKEL</label><select><option>Augenhöhe</option><option>Low Angle</option><option>High Angle</option><option>Vogelperspektive</option><option>Froschperspektive</option></select></div><div><label className="field-label">OBJEKTIV / BRENNWEITE</label><select><option>35 mm · Cinematic</option><option>18 mm · Weitwinkel</option><option>50 mm · Natürlich</option><option>85 mm · Portrait</option><option>Teleobjektiv</option><option>Makro</option></select></div><div><label className="field-label">SCHÄRFENTIEFE</label><select><option>Filmisch / Bokeh</option><option>Durchgehend scharf</option><option>Sehr geringe Tiefe</option></select></div><div><label className="field-label">KAMERASTABILITÄT</label><select><option>Stabilisiert</option><option>Leichte Handkamera</option><option>Dokumentarisch</option></select></div></div>}
+        {activeTab==='look' && <div className="tool-grid"><div><label className="field-label">VISUELLER STIL</label><select><option>Fotorealistisch</option><option>Film / Kino</option><option>Anime</option><option>3D-Animation</option><option>Illustration</option><option>Dokumentarisch</option></select></div><div><label className="field-label">LICHTSTIMMUNG</label><select><option>Natürlich</option><option>Golden Hour</option><option>Neon / Nacht</option><option>Dramatisch</option><option>Soft Studio</option></select></div><div><label className="field-label">FARBLOOK</label><select><option>Neutral</option><option>Teal & Orange</option><option>Kühl</option><option>Warm</option><option>Monochrom</option></select></div><div><label className="field-label">DETAILGRAD</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option>Standard</option><option>Hoch</option><option>Ultra</option></select></div></div>}
+        {activeTab==='audio' && <div className="tool-grid"><div className="tool-feature"><Music2/><strong>Musik & Soundtrack</strong><span>Musikstil, Stimmung und Tempo festlegen</span><button onClick={()=>preview('Musikbibliothek')}>Musik auswählen</button></div><div className="tool-feature"><Mic/><strong>Voice-over & Sprache</strong><span>Sprecher, Sprache und Text vorbereiten</span><button onClick={()=>preview('Voice-over')}>Stimme konfigurieren</button></div><div className="tool-feature"><AudioLines/><strong>Soundeffekte</strong><span>Umgebungsgeräusche und Effekte planen</span><button onClick={()=>preview('Soundeffekte')}>Effekte hinzufügen</button></div></div>}
+        {activeTab==='advanced' && <div className="tool-grid"><div><label className="field-label">BILDRATE</label><select value={fps} onChange={e=>setFps(e.target.value)}><option>24 FPS</option><option>25 FPS</option><option>30 FPS</option><option>50 FPS</option><option>60 FPS</option></select></div><div><label className="field-label">GENERIERUNGSQUALITÄT</label><select><option>Ausgewogen</option><option>Qualität priorisieren</option><option>Geschwindigkeit priorisieren</option></select></div><div><label className="field-label">NEGATIVE PROMPT</label><textarea className="tool-textarea" value={negativePrompt} onChange={e=>setNegativePrompt(e.target.value)} placeholder="Was soll im Video vermieden werden?"/></div><div><label className="field-label">SEED / REPRODUZIERBARKEIT</label><input placeholder="Automatisch oder feste Seed-ID"/></div></div>}
+        <div className="tool-footer"><span>Aktuelle Auswahl: {motion} · {cameraMove} · {fps}</span><button onClick={()=>preview('Werkzeug-Einstellungen')}>Einstellungen übernehmen <ArrowUpRight size={14}/></button></div>
+        {toolNotice && <div className="modal-notice">{toolNotice}</div>}
+      </div>
+    </section>
+
+    <section className="workspace-section" id="storyboard">
+      <div className="section-title"><div><div className="eyebrow"><Clapperboard size={13}/> SZENENPLANUNG</div><h2>Storyboard & Szenen</h2><p className="tool-intro">Plane längere Videos Szene für Szene und behalte den Ablauf im Blick.</p></div><button className="publish-button" onClick={()=>preview('Neue Szene')}><Plus size={15}/> Szene hinzufügen</button></div>
+      <div className="scene-grid">{[1,2,3].map((n)=><div className="scene-card" key={n}><div className="scene-number">SZENE 0{n}</div><div className="scene-placeholder"><Film size={22}/><span>Bild / Clip Platzhalter</span></div><strong>{['Einführung & Establishing Shot','Hauptaktion & Bewegung','Abschluss & Übergang'][n-1]}</strong><small>{['0–5 Sek.','5–10 Sek.','10–15 Sek.'][n-1]}</small><button onClick={()=>preview('Szenenbearbeitung')}>Szene bearbeiten <ArrowUpRight size={13}/></button></div>)}</div>
+      <div className="feature-row"><div><UserRoundPlus/><div><strong>Charakter-Konsistenz</strong><span>Figuren mit Referenzbildern und festen Merkmalen über Szenen hinweg erhalten.</span></div><button onClick={()=>preview('Charakterverwaltung')}>Verwalten</button></div><div><ImageIcon/><div><strong>Referenzbilder</strong><span>Bilder, Stilvorlagen und visuelle Vorgaben für deine Szenen sammeln.</span></div><button onClick={()=>preview('Referenzbilder')}>Hinzufügen</button></div></div>
+    </section>
+
+    <section className="workspace-section" id="library">
+      <div className="section-title"><div><div className="eyebrow"><FolderOpen size={13}/> WORKSPACE</div><h2>Meine Projekte</h2><p className="tool-intro">Entwürfe, fertige Videos und gespeicherte Szenen an einem Ort.</p></div><button className="publish-button" onClick={()=>preview('Neues Projekt')}><FolderPlus size={15}/> Neues Projekt</button></div>
+      <div className="library-toolbar"><div className="search-field"><Search size={15}/><input value={projectSearch} onChange={e=>setProjectSearch(e.target.value)} placeholder="Projekte durchsuchen..."/></div><select><option>Zuletzt bearbeitet</option><option>Alphabetisch</option><option>Erstellungsdatum</option></select></div>
+      <div className="project-empty"><div><FolderOpen size={25}/></div><strong>Noch keine Projekte gespeichert</strong><span>Deine Entwürfe und generierten Videos werden später hier automatisch gesammelt.</span><button onClick={()=>preview('Projekt erstellen')}>Erstes Projekt anlegen <Plus size={14}/></button></div>
+    </section>
+
+    <section className="workspace-section" id="assets">
+      <div className="section-title"><div><div className="eyebrow"><ImageIcon size={13}/> ASSET-MANAGER</div><h2>Medienbibliothek</h2><p className="tool-intro">Verwalte Uploads, Referenzbilder, Audio und exportierte Dateien.</p></div><button className="publish-button" onClick={()=>preview('Datei-Upload')}><Upload size={15}/> Medien hochladen</button></div>
+      <div className="asset-filters">{['Alle','Bilder','Videos','Audio','Referenzen'].map(v=><button className={assetFilter===v?'active':''} key={v} onClick={()=>setAssetFilter(v)}>{v}</button>)}</div>
+      <div className="project-empty asset-empty"><div><FileVideo size={25}/></div><strong>Deine Medien erscheinen hier</strong><span>Der Upload und die sichere Dateispeicherung werden später mit dem Backend aktiviert.</span></div>
+    </section>
+
+    <section className="workspace-section" id="export">
+      <div className="section-title"><div><div className="eyebrow"><Download size={13}/> AUSGABE</div><h2>Export & Teilen</h2><p className="tool-intro">Lege schon jetzt fest, welche Exportoptionen Zypher AI später anbieten soll.</p></div></div>
+      <div className="export-grid"><div><label className="field-label">DATEIFORMAT</label><select><option>MP4 · H.264</option><option>MP4 · H.265</option><option>WebM</option><option>MOV</option></select></div><div><label className="field-label">AUFLÖSUNG</label><select><option>1080p · Full HD</option><option>720p · HD</option><option>1440p · 2K</option><option>2160p · 4K</option></select></div><div><label className="field-label">EXPORT-QUALITÄT</label><select><option>Hohe Qualität</option><option>Kleine Dateigröße</option><option>Maximale Qualität</option></select></div><div><label className="field-label">SICHTBARKEIT</label><select><option>Privat</option><option>Nur mit Link</option><option>Öffentlich in der Community</option></select></div></div>
+      <button className="generate-button export-action" onClick={()=>preview('Export')}>Export-Einstellungen speichern <Download size={16}/></button>
+    </section>
+
+    <section className="workspace-section" id="settings">
+      <div className="section-title"><div><div className="eyebrow"><Settings2 size={13}/> KONFIGURATION</div><h2>Einstellungen</h2><p className="tool-intro">Dein Konto, Datenschutz und deine persönlichen Studio-Vorgaben.</p></div></div>
+      <div className="settings-layout"><div className="settings-menu">{['Profil','Konto & Login','Datenschutz','Benachrichtigungen','Darstellung','Sprache','Sicherheit'].map(v=><button className={settingsTab===v?'active':''} key={v} onClick={()=>setSettingsTab(v)}>{v}</button>)}</div><div className="settings-content"><strong>{settingsTab}</strong><p>Die Einstellungen für {settingsTab.toLowerCase()} werden hier verwaltet, sobald Konten und Backend angebunden sind.</p><div className="setting-placeholder"><LockKeyhole size={17}/> Noch nicht mit einem Benutzerkonto verbunden</div><button onClick={()=>preview(settingsTab+'-Einstellungen')}>Optionen öffnen <ArrowUpRight size={13}/></button></div></div>
+    </section>
+
+    <section className="workspace-section" id="help">
+      <div className="section-title"><div><div className="eyebrow"><CircleHelp size={13}/> SUPPORT-CENTER</div><h2>Hilfe & Support</h2><p className="tool-intro">Antworten, Anleitungen und Kontaktmöglichkeiten für Zypher AI.</p></div></div>
+      <div className="help-grid">{[['Erste Schritte','So erstellst du dein erstes KI-Video.'],['Prompt-Leitfaden','So formulierst du gute Video-Prompts.'],['Community-Regeln','Was erlaubt ist und was nicht.'],['Datenschutz & Sicherheit','Wie deine Projekte und Daten geschützt werden.']].map(([title,desc])=><button key={title} onClick={()=>preview(title)}><CircleHelp size={17}/><strong>{title}</strong><span>{desc}</span><ArrowUpRight size={13}/></button>)}</div>
+    </section>
+  </>
 }
