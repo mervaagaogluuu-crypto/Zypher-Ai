@@ -1,5 +1,7 @@
 package studio.zypher.rendernode
 
+import android.Manifest
+
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -51,6 +53,8 @@ class MainActivity : Activity() {
     private var lastCpuTimeMs = 0L
     private var lastWallTimeMs = 0L
     private val worker = Executors.newSingleThreadExecutor()
+    private var pendingSoakDuration: Int? = null
+    private val notificationPermissionRequestCode = 47008
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -194,7 +198,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "1.0.8")
+                .put("appVersion", "1.0.9")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -238,7 +242,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.8").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.9").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -256,7 +260,33 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notificationPermissionRequestCode) {
+            val duration = pendingSoakDuration
+            pendingSoakDuration = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && duration != null) {
+                runThermalSoakTest(duration)
+            } else {
+                resultText.text = "Benachrichtigungen sind nicht erlaubt. Bitte erlaube sie in den Android-App-Einstellungen für Zypher AI. Der Belastungstest wurde nicht gestartet."
+                Toast.makeText(this, "Benachrichtigungserlaubnis benötigt", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun runThermalSoakTest(durationMinutes: Int) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSoakDuration = durationMinutes
+            resultText.text = "Zypher AI benötigt die Benachrichtigungsberechtigung, damit der laufende Hintergrundtest sichtbar bleibt."
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionRequestCode)
+            return
+        }
         resultText.text = "Thermischer Dauerbelastungstest (${durationMinutes} Minuten) startet. Display darf danach ausgeschaltet werden …"
         try {
             startForegroundService(Intent(this, BenchmarkKeepAliveService::class.java))
@@ -617,7 +647,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -645,7 +675,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.05")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -655,7 +685,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -751,7 +781,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -785,7 +815,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.06")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -795,7 +825,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.0.8")
+            .put("appVersion", "1.0.9")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("modelLoaded", false)
