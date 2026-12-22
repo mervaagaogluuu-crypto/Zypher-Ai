@@ -16,3 +16,7 @@
 .create-panel .tool-suite{margin-top:24px}
 .create-panel .tool-suite .section-title{align-items:center}
 .create-panel .tool-suite .tool-panel{padding:16px}
+
+
+/* Zypher Studio brand identity */
+.brand-wordmark{white-space:nowrap;letter-spacing:-.7px;font-size:19px}.brand-wordmark .brand-ai{font-size:inherit;letter-spacing:-.7px}
