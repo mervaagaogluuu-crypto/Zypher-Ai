@@ -84,6 +84,7 @@ class MainActivity : Activity() {
         content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
         content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
         content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
+        content.addView(action("ZYPHER AI CORE: MLP-MODELL TESTEN") { runCoreModelInference() })
         content.addView(heading("Live-Gerätemonitor"))
         liveTrackingText = body("Messung startet …")
         content.addView(liveTrackingText)
@@ -192,6 +193,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runCoreModelInference() {
+        resultText.text = "Zypher AI Core lädt das neuronale Modell …"
+        worker.execute {
+            val result = runZypherCoreModelInference(this@MainActivity)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
     private fun runUnifiedBenchmark() {
         resultText.text = "Sicherheitscheck läuft …"
         worker.execute {
@@ -208,7 +217,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.0.1").put("safetyPreflight", safety)
+                .put("appVersion", "1.0.2").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -287,23 +296,95 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test", "/benchmark")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-test", "/vulkan-compute-test", "/benchmark", "/core-inference")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
         val payload = when (session.uri) {
             "/health" -> JSONObject()
                 .put("service", "zypher-render-node")
                 .put("status", "online")
-                .put("version", "0.9.0")
+                .put("version", "1.0.2")
             "/hardware" -> hardwareStatus(context)
             "/vulkan-test" -> runVulkanSmokeTest(context)
             "/vulkan-compute-test" -> nativeComputeTest()
             "/benchmark" -> runLargeCpuVulkanBenchmarkTest(context)
+            "/core-inference" -> runZypherCoreModelInference(context)
             else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
             headers.forEach { (key, value) -> addHeader(key, value) }
         }
+    }
+}
+
+
+private fun runZypherCoreModelInference(context: Context): JSONObject {
+    val modelName = "zypher_core_mlp.pte"
+    val metadataName = "zypher_core_mlp_expected.json"
+    return try {
+        val modelFile = File(context.cacheDir, modelName)
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open(modelName).use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val metadata = context.assets.open(metadataName).bufferedReader().use { it.readText() }
+            .let { JSONObject(it) }
+        val inputValues = metadata.getJSONArray("input")
+        val expectedValues = metadata.getJSONArray("expectedOutput")
+        val inputArray = FloatArray(inputValues.length()) { inputValues.getDouble(it).toFloat() }
+        val expected = FloatArray(expectedValues.length()) { expectedValues.getDouble(it).toFloat() }
+
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+        val input = Tensor.fromBlob(inputArray, longArrayOf(1, inputArray.size.toLong()))
+
+        module.forward(EValue.from(input))
+        val timings = ArrayList<Double>()
+        var actual = FloatArray(0)
+        repeat(20) {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val outputs = module.forward(EValue.from(input))
+            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        }
+        val maxError = if (actual.size == expected.size && actual.isNotEmpty()) {
+            actual.indices.maxOf { kotlin.math.abs(actual[it] - expected[it]).toDouble() }
+        } else Double.POSITIVE_INFINITY
+        val correct = actual.size == expected.size && maxError <= 0.0001
+        val sorted = timings.sorted()
+        JSONObject()
+            .put("test", "zypher-ai-core-0.1-mlp-inference")
+            .put("appVersion", "1.0.2")
+            .put("model", modelName)
+            .put("architecture", metadata.optString("architecture"))
+            .put("trained", metadata.optBoolean("trained"))
+            .put("purpose", metadata.optString("purpose"))
+            .put("modelLoaded", true)
+            .put("inferencePassed", actual.size == expected.size)
+            .put("resultCorrect", correct)
+            .put("maxAbsoluteError", if (maxError.isFinite()) maxError else JSONObject.NULL)
+            .put("input", JSONArray(inputArray.map { it.toDouble() }))
+            .put("output", JSONArray(actual.map { it.toDouble() }))
+            .put("expectedOutput", JSONArray(expected.map { it.toDouble() }))
+            .put("modelLoadTimeMs", loadMs)
+            .put("warmupRuns", 1)
+            .put("measuredRuns", timings.size)
+            .put("averageInferenceTimeMs", timings.average())
+            .put("medianInferenceTimeMs", sorted[sorted.size / 2])
+            .put("executionPath", "ExecuTorch portable CPU")
+            .put("note", "This is the first real neural-network runtime validation for Zypher AI Core. The MLP weights are deterministic but untrained; this is not yet a useful or generative AI model.")
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("test", "zypher-ai-core-0.1-mlp-inference")
+            .put("appVersion", "1.0.2")
+            .put("model", modelName)
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown Zypher Core inference error")
     }
 }
 
