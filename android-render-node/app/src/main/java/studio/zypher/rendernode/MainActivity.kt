@@ -3,6 +3,10 @@ package studio.zypher.rendernode
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -23,7 +27,7 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             textSize = 17f
             gravity = Gravity.CENTER
-            text = "Zypher Render Node\nStarte lokalen Diagnose-Server …"
+            text = "Zypher Render Node\\nStarte lokalen Hardware-Scanner …"
             setPadding(32, 32, 32, 32)
         }
         setContentView(LinearLayout(this).apply {
@@ -36,7 +40,7 @@ class MainActivity : Activity() {
     private fun startLocalServer() {
         try {
             server = RenderNodeServer(this).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
-            statusText.text = "Zypher Render Node aktiv\n\nNur lokal auf diesem Gerät erreichbar.\nhttp://127.0.0.1:8765/health\n\nAktuell: Hardware-Diagnose, noch kein Videorendering."
+            statusText.text = "Zypher Render Node aktiv\\n\\nLokaler Hardware-Scanner bereit.\\nhttp://127.0.0.1:8765/health\\nhttp://127.0.0.1:8765/hardware\\n\\nNoch kein Videorendering."
         } catch (error: Exception) {
             statusText.text = "Lokaler Dienst konnte nicht starten: ${error.message}"
         }
@@ -68,13 +72,16 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
                 headers.forEach { (key, value) -> addHeader(key, value) }
             }
         }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status")) {
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         }
-        val payload = if (session.uri == "/health") {
-            JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "0.1.0")
-        } else {
-            deviceStatus(context)
+        val payload = when (session.uri) {
+            "/health" -> JSONObject()
+                .put("service", "zypher-render-node")
+                .put("status", "online")
+                .put("version", "0.2.0")
+            "/hardware" -> hardwareStatus(context)
+            else -> deviceStatus(context)
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply {
             headers.forEach { (key, value) -> addHeader(key, value) }
@@ -103,6 +110,89 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             .put("thermalStatus", thermalStatus)
             .put("charging", charging)
             .put("renderingAvailable", false)
-            .put("note", "Diagnostic bridge only. No model is loaded and no video is rendered yet.")
+            .put("hardware", hardwareStatus(context))
+            .put("note", "Hardware scan only. No model is loaded and no video is rendered yet.")
+    }
+
+    private fun hardwareStatus(context: Context): JSONObject {
+        val pm = context.packageManager
+        val vulkanLevel = featureVersion(pm, PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
+        val vulkanVersion = featureVersion(pm, PackageManager.FEATURE_VULKAN_HARDWARE_VERSION)
+        val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else "unknown"
+        val socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "unknown"
+        val gpu = readOpenGlInfo()
+        val isQualcomm = socManufacturer.contains("qualcomm", ignoreCase = true) ||
+            Build.HARDWARE.contains("qcom", ignoreCase = true)
+        return JSONObject()
+            .put("device", Build.MODEL)
+            .put("socManufacturer", socManufacturer)
+            .put("socModel", socModel)
+            .put("hardwarePlatform", Build.HARDWARE)
+            .put("supportedAbis", org.json.JSONArray(Build.SUPPORTED_ABIS))
+            .put("openGlEsVersion", gpu.optString("version", "unavailable"))
+            .put("gpuRenderer", gpu.optString("renderer", "unavailable"))
+            .put("gpuVendor", gpu.optString("vendor", "unavailable"))
+            .put("openGlExtensionsRead", gpu.optBoolean("extensionsRead", false))
+            .put("vulkanSupported", vulkanLevel > 0 || vulkanVersion > 0)
+            .put("vulkanHardwareLevel", vulkanLevel)
+            .put("vulkanHardwareVersion", vulkanVersion)
+            .put("qualcommPlatformLikely", isQualcomm)
+            .put("qnnRuntimeLinked", false)
+            .put("qnnAccelerationReady", false)
+            .put("renderingAvailable", false)
+            .put("interpretation", "GPU and Vulkan are queried from Android graphics capabilities. Qualcomm platform detection does not prove that the QNN runtime or an NPU delegate is installed.")
+    }
+
+    private fun featureVersion(pm: PackageManager, feature: String): Int {
+        return try {
+            pm.getSystemAvailableFeatures()
+                .firstOrNull { it.name == feature }?.version ?: 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun readOpenGlInfo(): JSONObject {
+        val result = JSONObject()
+        var display = EGL14.EGL_NO_DISPLAY
+        var surface = EGL14.EGL_NO_SURFACE
+        var glContext = EGL14.EGL_NO_CONTEXT
+        try {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (display == EGL14.EGL_NO_DISPLAY) return result
+            val version = IntArray(2)
+            if (!EGL14.eglInitialize(display, version, 0, version, 1)) return result
+            val configAttributes = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_NONE
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val configCount = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, configAttributes, 0, configs, 0, 1, configCount, 0) || configCount[0] == 0) return result
+            val contextAttributes = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            glContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttributes, 0)
+            if (glContext == EGL14.EGL_NO_CONTEXT) return result
+            val surfaceAttributes = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], surfaceAttributes, 0)
+            if (surface == EGL14.EGL_NO_SURFACE) return result
+            if (!EGL14.eglMakeCurrent(display, surface, surface, glContext)) return result
+            result.put("version", GLES20.glGetString(GLES20.GL_VERSION) ?: "unknown")
+            result.put("renderer", GLES20.glGetString(GLES20.GL_RENDERER) ?: "unknown")
+            result.put("vendor", GLES20.glGetString(GLES20.GL_VENDOR) ?: "unknown")
+            result.put("extensionsRead", !GLES20.glGetString(GLES20.GL_EXTENSIONS).isNullOrBlank())
+        } catch (error: Exception) {
+            result.put("error", error.javaClass.simpleName + ": " + (error.message ?: "unknown"))
+        } finally {
+            if (display != EGL14.EGL_NO_DISPLAY) {
+                if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+                if (glContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, glContext)
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglTerminate(display)
+            }
+        }
+        return result
     }
 }
