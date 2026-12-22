@@ -156,7 +156,7 @@ class MainActivity : Activity() {
                         else -> "Unbekannt"
                     }
                 } else "Nicht verfügbar (Android-Version)"
-                liveTrackingText.text = "Akkutemperatur: $tempText\\nCPU-Auslastung dieser App: ${String.format(Locale.US, "%.1f", cpuPercent)} % von $cores Kernen\\nAndroid-Thermalstatus: $thermal"
+                liveTrackingText.text = "Akkutemperatur: $tempText\nCPU-Auslastung dieser App: ${String.format(Locale.US, "%.1f", cpuPercent)} % von $cores Kernen\nAndroid-Thermalstatus: $thermal"
                 monitorHandler.postDelayed(this, 1000L)
             }
         }
