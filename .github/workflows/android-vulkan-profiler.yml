@@ -1,0 +1,84 @@
+name: Build ExecuTorch Vulkan Profiler
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android-render-node/tools/**"
+      - "android-render-node/profiling/**"
+      - ".github/workflows/android-vulkan-profiler.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-vulkan-profiler:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Zypher project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK, NDK and CMake
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Fetch matching ExecuTorch source
+        run: |
+          git clone --depth 1 --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
+          python -m pip install --upgrade pip
+          python -m pip install "executorch==1.5.1"
+
+      - name: Build Android arm64 Vulkan executor_runner with event tracing
+        env:
+          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
+        working-directory: third_party/executorch
+        run: |
+          cmake . \
+            -DCMAKE_INSTALL_PREFIX=cmake-out-android-vulkan \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            --preset "android-arm64-v8a" \
+            -DANDROID_PLATFORM=android-28 \
+            -DPYTHON_EXECUTABLE=python \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DEXECUTORCH_PAL_DEFAULT=posix \
+            -DEXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP=ON \
+            -DEXECUTORCH_BUILD_VULKAN=ON \
+            -DEXECUTORCH_BUILD_TESTS=OFF \
+            -DEXECUTORCH_BUILD_EXTENSION_EVALUE_UTIL=ON \
+            -DEXECUTORCH_BUILD_EXECUTOR_RUNNER=ON \
+            -DEXECUTORCH_ENABLE_EVENT_TRACER=ON \
+            -Bcmake-out-android-vulkan
+          cmake --build cmake-out-android-vulkan -j2 --target executor_runner --config Release
+
+      - name: Stage profiler runner
+        run: |
+          mkdir -p profiler-artifact
+          find third_party/executorch/cmake-out-android-vulkan -type f -name executor_runner -exec cp {} profiler-artifact/executor_runner \;
+          test -s profiler-artifact/executor_runner
+          file profiler-artifact/executor_runner
+          sha256sum profiler-artifact/executor_runner
+
+      - name: Upload profiler runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: zypher-executorch-vulkan-profiler-arm64
+          path: profiler-artifact/executor_runner
+          if-no-files-found: error
+          retention-days: 14
