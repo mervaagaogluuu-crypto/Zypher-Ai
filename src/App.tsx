@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Aperture, ArrowUpRight, Clapperboard, Clock3, Film, FolderOpen,
+  Aperture, ArrowUpRight, Clock3, Film, FolderOpen,
   HelpCircle, Layers3, Menu, Plus, Settings2, Sparkles, WandSparkles,
   Zap, ChevronDown, Image as ImageIcon, Play, X
 } from 'lucide-react'
