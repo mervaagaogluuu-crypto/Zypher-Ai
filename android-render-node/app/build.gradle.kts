@@ -11,8 +11,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.0.8"
+        versionCode = 20
+        versionName = "1.0.9"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
