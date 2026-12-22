@@ -18,6 +18,13 @@ function extractVideoPath(value, depth = 0) {
   if (typeof value === "string") {
     const candidate = value.trim();
     if (candidate.startsWith("/tmp/") && !candidate.includes("..")) return candidate;
+    if (candidate.startsWith("/gradio_api/file=") || candidate.startsWith("/file=")) {
+      try {
+        const marker = candidate.startsWith("/gradio_api/file=") ? "/gradio_api/file=" : "/file=";
+        const decoded = decodeURIComponent(candidate.slice(marker.length).split("?")[0]);
+        if (decoded.startsWith("/tmp/") && !decoded.includes("..")) return decoded;
+      } catch {}
+    }
     if (/^https?:\/\//i.test(candidate)) {
       try {
         const parsed = new URL(candidate);
