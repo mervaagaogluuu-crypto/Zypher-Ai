@@ -6,29 +6,31 @@ class AddTwoTensors(torch.nn.Module):
     def forward(self, left, right):
         return left + right
 
-model = AddTwoTensors().eval()
-left = torch.tensor([1.0, 2.0, 3.0, 4.0], dtype=torch.float32)
-right = torch.tensor([10.0, 20.0, 30.0, 40.0], dtype=torch.float32)
-expected = torch.tensor([11.0, 22.0, 33.0, 44.0], dtype=torch.float32)
+# Keep the original tiny smoke-test artifacts for the existing diagnostics.
+def export_add_model(size, backend):
+    model = AddTwoTensors().eval()
+    left = torch.arange(size, dtype=torch.float32) % 17
+    right = (torch.arange(size, dtype=torch.float32) % 13) + 1
+    exported = torch.export.export(model, (left, right))
+    if backend == "vulkan":
+        program = to_edge_transform_and_lower(
+            exported,
+            partitioner=[VulkanPartitioner()],
+        ).to_executorch()
+    else:
+        program = to_edge(exported).to_executorch()
+    output_path = f"android-render-node/app/src/main/assets/{backend}_add_{size}.pte"
+    with open(output_path, "wb") as output:
+        program.write_to_file(output)
+    print(f"Exported {backend} add model ({size} elements): {output_path}")
 
-exported = torch.export.export(model, (left, right))
-lowered = to_edge_transform_and_lower(
-    exported,
-    partitioner=[VulkanPartitioner()],
-).to_executorch()
+size = 4
+export_add_model(size, "vulkan")
+export_add_model(size, "cpu")
+print("Expected tiny-test output: [11.0, 22.0, 33.0, 44.0]")
 
-out_path = "android-render-node/app/src/main/assets/vulkan_add_test.pte"
-with open(out_path, "wb") as output:
-    lowered.write_to_file(output)
-
-print(f"Exported Vulkan-partitioned smoke-test model: {out_path}")
-print(f"Expected output: {expected.tolist()}")
-
-# Export the same graph without Vulkan lowering as a portable CPU baseline.
-# The Android app loads this separate artifact for its CPU comparison.
-cpu_program = to_edge(exported).to_executorch()
-cpu_out_path = "android-render-node/app/src/main/assets/cpu_add_test.pte"
-with open(cpu_out_path, "wb") as output:
-    cpu_program.write_to_file(output)
-
-print(f"Exported portable CPU smoke-test model: {cpu_out_path}")
+# Larger fixed-shape pairs allow an apples-to-apples CPU/Vulkan comparison.
+# Each backend receives the same inputs and tensor shape.
+for size in (1_000, 100_000, 1_000_000):
+    export_add_model(size, "vulkan")
+    export_add_model(size, "cpu")
