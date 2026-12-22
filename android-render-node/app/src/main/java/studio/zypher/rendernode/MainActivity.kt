@@ -385,6 +385,8 @@ class MainActivity : Activity() {
         val samples = report.optJSONArray("samples") ?: JSONArray()
         var shownCycles = 0
         var allComparisonsValid = true
+        val cpuTimes = mutableMapOf<Int, MutableList<Double>>()
+        val vulkanTimes = mutableMapOf<Int, MutableList<Double>>()
         for (i in 0 until samples.length()) {
             val cycle = samples.optJSONObject(i)?.optJSONObject("benchmark") ?: continue
             val results = cycle.optJSONArray("results") ?: continue
@@ -395,17 +397,29 @@ class MainActivity : Activity() {
                 val size = item.optInt("elements")
                 val cpu = item.optJSONObject("cpu")?.optDouble("medianInferenceTimeMs", Double.NaN) ?: Double.NaN
                 val gpu = item.optJSONObject("vulkan")?.optDouble("medianInferenceTimeMs", Double.NaN) ?: Double.NaN
-                if (cpu.isFinite() || gpu.isFinite()) {
-                    out.append("Zyklus ").append(cycle.optInt("cycle", shownCycles)).append(" / ")
-                        .append(size).append(" Elemente: CPU ")
-                        .append(if (cpu.isFinite()) String.format(Locale.US, "%.3f ms", cpu) else "n/a")
-                        .append(" | Vulkan ")
-                        .append(if (gpu.isFinite()) String.format(Locale.US, "%.3f ms", gpu) else "n/a")
-                        .append("\n")
-                }
+                if (cpu.isFinite()) cpuTimes.getOrPut(size) { mutableListOf() }.add(cpu)
+                if (gpu.isFinite()) vulkanTimes.getOrPut(size) { mutableListOf() }.add(gpu)
             }
         }
-        if (shownCycles > 0) out.append("CPU/Vulkan-Vergleich: ").append(if (allComparisonsValid) "alle Zyklen gültig" else "mindestens ein Zyklus fehlerhaft oder unvollständig").append("\n")
+        if (shownCycles > 0) {
+            out.append("CPU/Vulkan-Vergleich: ").append(if (allComparisonsValid) "alle Zyklen gültig" else "mindestens ein Zyklus fehlerhaft oder unvollständig").append("\\n")
+            fun median(values: List<Double>): Double {
+                val sorted = values.sorted()
+                if (sorted.isEmpty()) return Double.NaN
+                val middle = sorted.size / 2
+                return if (sorted.size % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2.0
+            }
+            out.append("Median der Zyklus-Mediane (").append(shownCycles).append(" Zyklen):\\n")
+            for (size in listOf(1_000, 100_000, 1_000_000)) {
+                val cpu = median(cpuTimes[size] ?: emptyList())
+                val gpu = median(vulkanTimes[size] ?: emptyList())
+                out.append(size).append(" Elemente: CPU ")
+                    .append(if (cpu.isFinite()) String.format(Locale.US, "%.3f ms", cpu) else "n/a")
+                    .append(" | Vulkan ")
+                    .append(if (gpu.isFinite()) String.format(Locale.US, "%.3f ms", gpu) else "n/a")
+                    .append("\\n")
+            }
+        }
         val stop = report.optString("safetyStopReason", "")
         if (stop.isNotBlank() && stop != "null") out.append("Grund: ").append(stop).append("\n")
         out.append("\nRohmessdaten werden intern für die Sitzung aufbewahrt; hier wird nur die Kurzfassung angezeigt.")
