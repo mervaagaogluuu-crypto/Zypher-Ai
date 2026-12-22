@@ -54,3 +54,8 @@ Do not claim GPU/NPU video rendering until a real model has completed an on-devi
 ## Continuous integration
 
 GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact. Version 0.4.0 includes a Vulkan-partitioned smoke-test model and endpoint. It remains a GPU validation prototype, not a video renderer.
+
+
+## Device test procedure (0.4.0)
+
+With the app open on the phone, visit `http://127.0.0.1:8765/vulkan-test` in the device browser. A successful response must show `modelLoaded: true`, `inferencePassed: true`, `resultCorrect: true`, and output `[11, 22, 33, 44]`. The reported time is the model forward-pass time, not app startup or model-load time. A successful smoke test validates this small delegated operator only; it does not mean video generation is available.
