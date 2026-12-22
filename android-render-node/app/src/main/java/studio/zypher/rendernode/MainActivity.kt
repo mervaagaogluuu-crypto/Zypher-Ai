@@ -3,6 +3,9 @@ package studio.zypher.rendernode
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -21,6 +24,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import org.pytorch.executorch.EValue
@@ -40,6 +44,7 @@ object VulkanNative {
 class MainActivity : Activity() {
     private var server: RenderNodeServer? = null
     private lateinit var resultText: TextView
+    private var lastCompactReport: String = "Noch kein Benchmark-Bericht vorhanden."
     private lateinit var liveTrackingText: TextView
     private val monitorHandler = Handler(Looper.getMainLooper())
     private var lastCpuTimeMs = 0L
@@ -96,6 +101,8 @@ class MainActivity : Activity() {
         content.addView(heading("Benchmark-Ergebnis"))
         resultText = body("Bereit. Test mit einem Klick starten.")
         content.addView(resultText)
+        content.addView(action("KURZBERICHT KOPIEREN") { copyCompactReport() })
+        content.addView(action("KURZBERICHT TEILEN") { shareCompactReport() })
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -341,8 +348,78 @@ class MainActivity : Activity() {
                 .put("safetyStopReason", stopReason ?: JSONObject.NULL)
                 .put("thermalPolicy", "Pause at battery temperature >=40.0 C or Android MODERATE; resume only at <=38.0 C and below MODERATE. Abort at >=42.0 C, Android SEVERE+, low memory, or failure to cool within five minutes. The app never attempts to power off the phone.")
                 .put("samples", samples)
-            runOnUiThread { resultText.text = report.toString(2) }
+            val compact = formatCompactSoakReport(report)
+            lastCompactReport = compact
+            runOnUiThread { resultText.text = compact }
         }
+    }
+
+    private fun formatCompactSoakReport(report: JSONObject): String {
+        val status = report.optString("status", "unknown")
+        val statusLabel = if (status == "completed") "BESTANDEN / ABGESCHLOSSEN" else "SICHERHEITSSTOPP"
+        val duration = report.optDouble("actualDurationSeconds", 0.0)
+        val peakTemp = report.opt("peakBatteryTemperatureC")
+        val peakTempText = if (peakTemp == null || peakTemp == JSONObject.NULL) "nicht verfügbar" else String.format(Locale.US, "%.1f °C", report.optDouble("peakBatteryTemperatureC"))
+        val thermal = report.optInt("peakAndroidThermalStatus", -1)
+        val thermalText = when (thermal) {
+            PowerManager.THERMAL_STATUS_NONE -> "Normal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Leicht erhöht"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderat"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Kritisch"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Sehr kritisch"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "Notfall"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "Abschaltung droht"
+            else -> "Nicht verfügbar"
+        }
+        val out = StringBuilder()
+        out.append("ZYPHER AI – DAUERBELASTUNG\\n")
+        out.append("Status: ").append(statusLabel).append("\\n")
+        out.append("Geplant: ").append(report.optInt("requestedDurationMinutes")).append(" Min. | Gemessen: ")
+            .append(String.format(Locale.US, "%.1f s", duration)).append("\\n")
+        out.append("Benchmark-Zyklen: ").append(report.optInt("benchmarkCycles"))
+            .append(" | Schutzpause: ").append(report.optLong("pausedSeconds")).append(" s\\n")
+        out.append("Max. Akkutemperatur: ").append(peakTempText).append("\\n")
+        out.append("Höchster Android-Thermalstatus: ").append(thermalText).append("\\n")
+        val samples = report.optJSONArray("samples") ?: JSONArray()
+        var shownCycles = 0
+        for (i in 0 until samples.length()) {
+            val cycle = samples.optJSONObject(i)?.optJSONObject("benchmark") ?: continue
+            val results = cycle.optJSONArray("results") ?: continue
+            shownCycles++
+            for (j in 0 until results.length()) {
+                val item = results.optJSONObject(j) ?: continue
+                val size = item.optInt("elements")
+                val cpu = item.optJSONObject("cpu")?.optDouble("medianInferenceTimeMs", Double.NaN) ?: Double.NaN
+                val gpu = item.optJSONObject("vulkan")?.optDouble("medianInferenceTimeMs", Double.NaN) ?: Double.NaN
+                if (cpu.isFinite() || gpu.isFinite()) {
+                    out.append("Zyklus ").append(cycle.optInt("cycle", shownCycles)).append(" / ")
+                        .append(size).append(" Elemente: CPU ")
+                        .append(if (cpu.isFinite()) String.format(Locale.US, "%.3f ms", cpu) else "n/a")
+                        .append(" | Vulkan ")
+                        .append(if (gpu.isFinite()) String.format(Locale.US, "%.3f ms", gpu) else "n/a")
+                        .append("\\n")
+                }
+            }
+        }
+        val stop = report.optString("safetyStopReason", "")
+        if (stop.isNotBlank() && stop != "null") out.append("Grund: ").append(stop).append("\\n")
+        out.append("\\nRohmessdaten bleiben in der Sitzung erhalten; hier wird nur die Kurzfassung angezeigt.")
+        return out.toString()
+    }
+
+    private fun copyCompactReport() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Zypher AI Benchmark-Kurzbericht", lastCompactReport))
+        Toast.makeText(this, "Kurzbericht kopiert", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareCompactReport() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Zypher AI Benchmark-Kurzbericht")
+            putExtra(Intent.EXTRA_TEXT, lastCompactReport)
+        }
+        startActivity(Intent.createChooser(intent, "Benchmark-Kurzbericht teilen"))
     }
 
     private fun runNativeComputeTest() {
