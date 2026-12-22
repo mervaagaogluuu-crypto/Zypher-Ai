@@ -87,6 +87,7 @@ class MainActivity : Activity() {
         content.addView(heading("ExecuTorch Vulkan-Test"))
         content.addView(body("Prüft Modellladung, Tensor-Ausgabe und mathematische Korrektheit. Ein korrektes Ergebnis allein beweist noch keine GPU-Ausführung."))
         content.addView(action("Vulkan-Test starten") { runVulkanTest() })
+        content.addView(action("CPU vs. Vulkan vergleichen") { runCpuVulkanComparison() })
         content.addView(heading("Native GPU-Compute-Prüfung"))
         content.addView(body("Führt einen echten Vulkan-Compute-Shader auf der Geräte-Compute-Queue aus und prüft die zurückgelesenen Werte. Dies bestätigt native GPU-Berechnung, aber noch nicht die Ausführung eines ExecuTorch-Modells über den Vulkan-Delegate."))
         content.addView(action("GPU-Compute-Test starten") { runNativeComputeTest() })
@@ -187,6 +188,14 @@ class MainActivity : Activity() {
             runOnUiThread {
                 resultText.text = result.toString(2)
             }
+        }
+    }
+
+    private fun runCpuVulkanComparison() {
+        resultText.text = "CPU- und Vulkan-Vergleich läuft …"
+        worker.execute {
+            val result = runCpuVulkanComparisonTest(this)
+            runOnUiThread { resultText.text = result.toString(2) }
         }
     }
 
@@ -296,6 +305,70 @@ private fun runVulkanSmokeTest(context: Context): JSONObject {
             .put("error", error.message ?: "Unknown inference error")
             .put("note", "Vulkan inference test failed. No GPU rendering is enabled.")
     }
+}
+
+private fun runCpuVulkanComparisonTest(context: Context): JSONObject {
+    val gpu = runVulkanSmokeTest(context)
+    val modelFile = File(context.cacheDir, "cpu_add_test.pte")
+    val expected = floatArrayOf(11f, 22f, 33f, 44f)
+    val cpu = try {
+        if (!modelFile.exists() || modelFile.length() == 0L) {
+            context.assets.open("cpu_add_test.pte").use { input ->
+                modelFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val loadStarted = SystemClock.elapsedRealtimeNanos()
+        val module = Module.load(modelFile.absolutePath)
+        val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStarted) / 1_000_000.0
+        val left = Tensor.fromBlob(floatArrayOf(1f, 2f, 3f, 4f), longArrayOf(4))
+        val right = Tensor.fromBlob(floatArrayOf(10f, 20f, 30f, 40f), longArrayOf(4))
+        module.forward(EValue.from(left), EValue.from(right))
+        val timings = ArrayList<Double>()
+        var actual = FloatArray(0)
+        repeat(10) {
+            val started = SystemClock.elapsedRealtimeNanos()
+            val outputs = module.forward(EValue.from(left), EValue.from(right))
+            timings.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            if (outputs.isNotEmpty()) actual = outputs[0].toTensor().dataAsFloatArray
+        }
+        val correct = actual.size == expected.size &&
+            actual.indices.all { kotlin.math.abs(actual[it] - expected[it]) <= 0.0001f }
+        val sorted = timings.sorted()
+        JSONObject()
+            .put("model", "cpu_add_test.pte")
+            .put("modelLoaded", true)
+            .put("inferencePassed", actual.isNotEmpty())
+            .put("resultCorrect", correct)
+            .put("output", JSONArray(actual.map { it.toDouble() }))
+            .put("modelLoadTimeMs", loadMs)
+            .put("warmupRuns", 1)
+            .put("measuredRuns", timings.size)
+            .put("averageInferenceTimeMs", timings.average())
+            .put("medianInferenceTimeMs", if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0.0)
+            .put("executionPath", "ExecuTorch portable CPU model without VulkanPartitioner")
+    } catch (error: Throwable) {
+        JSONObject()
+            .put("model", "cpu_add_test.pte")
+            .put("modelLoaded", false)
+            .put("inferencePassed", false)
+            .put("resultCorrect", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown CPU inference error")
+    }
+    val gpuMedian = gpu.optDouble("medianInferenceTimeMs", Double.NaN)
+    val cpuMedian = cpu.optDouble("medianInferenceTimeMs", Double.NaN)
+    val comparable = gpu.optBoolean("resultCorrect") && cpu.optBoolean("resultCorrect") &&
+        gpuMedian.isFinite() && cpuMedian.isFinite() && gpuMedian > 0.0 && cpuMedian > 0.0
+    return JSONObject()
+        .put("test", "zypher-cpu-vs-vulkan-add")
+        .put("inputShape", "[4] float32")
+        .put("measuredRunsPerBackend", 10)
+        .put("gpuVulkan", gpu)
+        .put("cpu", cpu)
+        .put("comparisonValid", comparable)
+        .put("fasterBackendByMedian", if (!comparable) "not_available" else if (gpuMedian < cpuMedian) "Vulkan" else if (cpuMedian < gpuMedian) "CPU" else "tie")
+        .put("cpuToVulkanMedianRatio", if (comparable) cpuMedian / gpuMedian else JSONObject.NULL)
+        .put("note", "This is a tiny four-element arithmetic microbenchmark. Results are affected by dispatch and measurement overhead and do not predict large-model or video-rendering performance.")
 }
 
 private fun deviceStatus(context: Context): JSONObject {
