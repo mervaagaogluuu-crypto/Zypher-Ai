@@ -2,6 +2,7 @@
 #include <vulkan/vulkan.h>
 #include "vulkan_compute_spv.h"
 #include <cmath>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     VkResult result = VK_SUCCESS;
     std::string response;
 
+    do {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Zypher Vulkan Compute Proof";
     app.apiVersion = VK_API_VERSION_1_0;
@@ -89,7 +91,7 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     result = vkCreateBuffer(device, &bufferInfo, nullptr, &buffer);
-    if (result != VK_SUCCESS) { response = fail("vkCreateBuffer", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateBuffer", result); break; }
 
     VkMemoryRequirements requirements{};
     vkGetBufferMemoryRequirements(device, buffer, &requirements);
@@ -105,19 +107,19 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
             break;
         }
     }
-    if (memoryType == UINT32_MAX) { response = "{\"passed\":false,\"stage\":\"findCoherentHostMemory\"}"; goto cleanup; }
+    if (memoryType == UINT32_MAX) { response = "{\"passed\":false,\"stage\":\"findCoherentHostMemory\"}"; break; }
 
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = memoryType;
     result = vkAllocateMemory(device, &allocation, nullptr, &memory);
-    if (result != VK_SUCCESS) { response = fail("vkAllocateMemory", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkAllocateMemory", result); break; }
     result = vkBindBufferMemory(device, buffer, memory, 0);
-    if (result != VK_SUCCESS) { response = fail("vkBindBufferMemory", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkBindBufferMemory", result); break; }
 
     void* mapped = nullptr;
     result = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
-    if (result != VK_SUCCESS) { response = fail("vkMapMemory", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkMapMemory", result); break; }
     float initial[4] = {1.f, 2.f, 3.f, 4.f};
     std::memcpy(mapped, initial, bytes);
     vkUnmapMemory(device, memory);
@@ -131,19 +133,19 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     descriptorInfo.bindingCount = 1;
     descriptorInfo.pBindings = &binding;
     result = vkCreateDescriptorSetLayout(device, &descriptorInfo, nullptr, &descriptorLayout);
-    if (result != VK_SUCCESS) { response = fail("vkCreateDescriptorSetLayout", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateDescriptorSetLayout", result); break; }
 
     VkShaderModuleCreateInfo shaderInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     shaderInfo.codeSize = kVulkanComputeShaderSize;
     shaderInfo.pCode = kVulkanComputeShader;
     result = vkCreateShaderModule(device, &shaderInfo, nullptr, &shader);
-    if (result != VK_SUCCESS) { response = fail("vkCreateShaderModule", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateShaderModule", result); break; }
 
     VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layoutInfo.setLayoutCount = 1;
     layoutInfo.pSetLayouts = &descriptorLayout;
     result = vkCreatePipelineLayout(device, &layoutInfo, nullptr, &pipelineLayout);
-    if (result != VK_SUCCESS) { response = fail("vkCreatePipelineLayout", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreatePipelineLayout", result); break; }
 
     VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -153,7 +155,7 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     pipelineInfo.stage = stage;
     pipelineInfo.layout = pipelineLayout;
     result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
-    if (result != VK_SUCCESS) { response = fail("vkCreateComputePipelines", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateComputePipelines", result); break; }
 
     VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -161,14 +163,14 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes = &poolSize;
     result = vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool);
-    if (result != VK_SUCCESS) { response = fail("vkCreateDescriptorPool", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateDescriptorPool", result); break; }
     VkDescriptorSetAllocateInfo setAllocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     setAllocation.descriptorPool = descriptorPool;
     setAllocation.descriptorSetCount = 1;
     setAllocation.pSetLayouts = &descriptorLayout;
     VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
     result = vkAllocateDescriptorSets(device, &setAllocation, &descriptorSet);
-    if (result != VK_SUCCESS) { response = fail("vkAllocateDescriptorSets", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkAllocateDescriptorSets", result); break; }
     VkDescriptorBufferInfo descriptorBuffer{buffer, 0, bytes};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = descriptorSet;
@@ -181,18 +183,18 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     VkCommandPoolCreateInfo commandPoolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     commandPoolInfo.queueFamilyIndex = queueFamily;
     result = vkCreateCommandPool(device, &commandPoolInfo, nullptr, &commandPool);
-    if (result != VK_SUCCESS) { response = fail("vkCreateCommandPool", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkCreateCommandPool", result); break; }
     VkCommandBufferAllocateInfo commandAllocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     commandAllocation.commandPool = commandPool;
     commandAllocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     commandAllocation.commandBufferCount = 1;
     VkCommandBuffer command = VK_NULL_HANDLE;
     result = vkAllocateCommandBuffers(device, &commandAllocation, &command);
-    if (result != VK_SUCCESS) { response = fail("vkAllocateCommandBuffers", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkAllocateCommandBuffers", result); break; }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     result = vkBeginCommandBuffer(command, &begin);
-    if (result != VK_SUCCESS) { response = fail("vkBeginCommandBuffer", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkBeginCommandBuffer", result); break; }
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
     vkCmdDispatch(command, 1, 1, 1);
@@ -206,17 +208,17 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
     barrier.size = bytes;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
     result = vkEndCommandBuffer(command);
-    if (result != VK_SUCCESS) { response = fail("vkEndCommandBuffer", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkEndCommandBuffer", result); break; }
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &command;
     result = vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE);
-    if (result != VK_SUCCESS) { response = fail("vkQueueSubmit", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkQueueSubmit", result); break; }
     result = vkQueueWaitIdle(queue);
-    if (result != VK_SUCCESS) { response = fail("vkQueueWaitIdle", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkQueueWaitIdle", result); break; }
 
     result = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
-    if (result != VK_SUCCESS) { response = fail("vkMapMemoryReadback", result); goto cleanup; }
+    if (result != VK_SUCCESS) { response = fail("vkMapMemoryReadback", result); break; }
     float output[4];
     std::memcpy(output, mapped, bytes);
     vkUnmapMemory(device, memory);
@@ -238,7 +240,8 @@ Java_studio_zypher_rendernode_VulkanNative_computeTest(JNIEnv* env, jobject) {
         response = out.str();
     }
 
-cleanup:
+    } while (false);
+
     if (device != VK_NULL_HANDLE) {
         if (commandPool != VK_NULL_HANDLE) vkDestroyCommandPool(device, commandPool, nullptr);
         if (descriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
