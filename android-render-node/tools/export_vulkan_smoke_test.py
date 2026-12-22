@@ -19,7 +19,8 @@ def export_add_model(size, backend):
         ).to_executorch()
     else:
         program = to_edge(exported).to_executorch()
-    output_path = f"android-render-node/app/src/main/assets/{backend}_add_{size}.pte"
+    asset_name = f"{backend}_add_test.pte" if size == 4 else f"{backend}_add_{size}.pte"
+    output_path = f"android-render-node/app/src/main/assets/{asset_name}"
     with open(output_path, "wb") as output:
         program.write_to_file(output)
     print(f"Exported {backend} add model ({size} elements): {output_path}")
