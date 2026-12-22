@@ -44,6 +44,17 @@ The app starts a small HTTP service bound exclusively to `127.0.0.1:8765` while 
 
 Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35, JDK 17, and Gradle 8.11.1.
 
+## Core 0.07 unified thermal soak validation
+
+The Android dashboard provides 5-, 15-, and 30-minute soak-test actions. Each cycle runs the existing CPU-versus-Vulkan tensor-add benchmark at 1K, 100K, and 1M elements and records per-cycle safety and process-memory samples.
+
+Thermal policy:
+- Pause new benchmark work at battery temperature >=40.0 °C or Android thermal status MODERATE.
+- Resume only after battery temperature <=38.0 °C and Android thermal status is below MODERATE.
+- Abort at battery temperature >=42.0 °C, Android thermal status SEVERE or higher, low-memory state, or failure to cool within five minutes.
+- The app stops its own workload; it does not and cannot power off the phone.
+- Native Vulkan compute is reported separately from ExecuTorch delegate execution. The benchmark does not claim that the Core MLP model itself ran on the GPU.
+
 ## Storage and thermal policy
 
 The smoke-test model is copied to app cache only. The future render engine must use bounded temporary storage, delete generated videos after confirmed download, and clean abandoned jobs. RAM/GPU memory use during inference is unavoidable. Long-running jobs will require a foreground service and thermal/battery safeguards.
