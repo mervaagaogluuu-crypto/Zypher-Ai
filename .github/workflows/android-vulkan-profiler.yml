@@ -82,6 +82,7 @@ jobs:
             -DEXECUTORCH_BUILD_TESTS=OFF \
             -DEXECUTORCH_BUILD_EXTENSION_EVALUE_UTIL=ON \
             -DEXECUTORCH_BUILD_EXECUTOR_RUNNER=ON \
+            -DEXECUTORCH_BUILD_DEVTOOLS=ON \
             -DEXECUTORCH_ENABLE_EVENT_TRACER=ON \
             -Bcmake-out-android-vulkan
           cmake --build cmake-out-android-vulkan -j2 --target executor_runner --config Release
