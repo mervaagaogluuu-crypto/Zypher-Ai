@@ -1,6 +1,6 @@
 # Zypher Render Node for Android
 
-Current development version: **0.6.0**.
+Current development version: **0.6.0** (Core 0.06 validation build).
 
 This is the native Android companion app planned to let Zypher Studio use the phone as a local compute node.
 
@@ -81,3 +81,18 @@ A separate GitHub Actions workflow, `.github/workflows/android-vulkan-profiler.y
 The intended next validation is to run the same Vulkan-partitioned smoke-test model through this runner with an ETDump output path, then inspect the ETDump for a real `DELEGATE_CALL` event and delegate timing. A delegate event is evidence that ExecuTorch entered the delegate; it must still be interpreted together with Vulkan backend logs/device evidence before claiming GPU execution. The standard Java `Module.forward()` latency alone is not sufficient.
 
 The profiling runner is a temporary engineering diagnostic. It is not yet integrated into the Android app. The workflow may require build-system adjustments as ExecuTorch source dependencies and Android toolchains evolve.
+
+
+## Zypher AI Core 0.06
+
+Core 0.06 adds a scaled deterministic MLP for on-device CPU capacity measurements:
+
+- Architecture: Linear(8,512) -> ReLU -> Linear(512,512) -> ReLU -> Linear(512,256) -> ReLU -> Linear(256,64) -> ReLU -> Linear(64,16).
+- Approximately 412,000 deterministic, untrained parameters.
+- Five fixed input/reference-output vectors.
+- Three warmups and forty measured inferences per vector (200 measured inferences total).
+- Reports model load time, model file size, process PSS before/after load, latency distribution and numerical error.
+- Uses the existing 42 °C battery / Android SEVERE thermal safety abort.
+- Local endpoint: `GET /core-006-inference`.
+
+This is a larger CPU inference and memory/latency scaling test. It is not a trained model, image generator, video generator, or proof of GPU delegate execution. Vulkan/ExecuTorch delegate profiling remains a separate validation task.
