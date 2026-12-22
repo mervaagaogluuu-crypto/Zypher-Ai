@@ -1,5 +1,9 @@
 name: Build Zypher Android Render Node
 
+concurrency:
+  group: android-render-node-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
