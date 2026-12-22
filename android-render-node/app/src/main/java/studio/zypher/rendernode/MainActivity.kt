@@ -84,6 +84,9 @@ class MainActivity : Activity() {
         content.addView(heading("ZYPHER PERFORMANCE TEST", 23f))
         content.addView(body("Ein einziger Belastungstest: Sicherheitscheck, nativer Vulkan-GPU-Compute und CPU-gegen-Vulkan-ExecuTorch für 1K, 100K und 1M Elemente."))
         content.addView(action("GESAMT-LEISTUNGSTEST STARTEN") { runUnifiedBenchmark() })
+        content.addView(action("5-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(5) })
+        content.addView(action("15-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(15) })
+        content.addView(action("30-MINUTEN DAUERBELASTUNG") { runThermalSoakTest(30) })
         content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
         content.addView(action("ZYPHER AI CORE 0.06: GROSSES MODELL") { runCoreModelInference006() })
         content.addView(heading("Live-Gerätemonitor"))
@@ -243,6 +246,105 @@ class MainActivity : Activity() {
             runOnUiThread { resultText.text = report.toString(2) }
         }
     }
+
+    private fun runThermalSoakTest(durationMinutes: Int) {
+        resultText.text = "Thermischer Dauerbelastungstest (${durationMinutes} Minuten) startet nach Sicherheitsprüfung …"
+        worker.execute {
+            val started = SystemClock.elapsedRealtime()
+            val deadline = started + durationMinutes * 60_000L
+            val samples = JSONArray()
+            var cycles = 0
+            var pausedSeconds = 0L
+            var stopReason: String? = null
+            var peakBatteryTempC = Double.NaN
+            var peakThermalStatus = -1
+            fun snapshot(): JSONObject {
+                val batteryIntent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                val rawTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+                val tempC = if (rawTemp >= 0) rawTemp / 10.0 else Double.NaN
+                val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    (getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus else -1
+                val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+                return JSONObject()
+                    .put("elapsedSeconds", (SystemClock.elapsedRealtime() - started) / 1000.0)
+                    .put("batteryTemperatureC", if (tempC.isFinite()) tempC else JSONObject.NULL)
+                    .put("thermalStatus", thermal)
+                    .put("availableRamBytes", memory.availMem)
+                    .put("lowMemory", memory.lowMemory)
+                    .put("processPssKb", activityManager.getProcessMemoryInfo(intArrayOf(Process.myPid())).firstOrNull()?.totalPss ?: -1)
+            }
+            fun safetyReason(sample: JSONObject): String? {
+                val temp = sample.optDouble("batteryTemperatureC", Double.NaN)
+                val thermal = sample.optInt("thermalStatus", -1)
+                return when {
+                    sample.optBoolean("lowMemory") || sample.optLong("availableRamBytes") < 512L * 1024L * 1024L ->
+                        "Sicherheitsstopp: weniger als 512 MB verfügbarer RAM oder Android meldet Low-Memory."
+                    temp.isFinite() && temp >= 42.0 ->
+                        "Sicherheitsstopp: Akkutemperatur hat 42,0 °C erreicht."
+                    thermal >= PowerManager.THERMAL_STATUS_SEVERE ->
+                        "Sicherheitsstopp: Android meldet THERMAL_STATUS_SEVERE oder höher."
+                    else -> null
+                }
+            }
+            while (SystemClock.elapsedRealtime() < deadline && stopReason == null) {
+                var sample = snapshot()
+                val reason = safetyReason(sample)
+                if (reason != null) { stopReason = reason; break }
+                val temp = sample.optDouble("batteryTemperatureC", Double.NaN)
+                val thermal = sample.optInt("thermalStatus", -1)
+                if (temp.isFinite()) peakBatteryTempC = if (peakBatteryTempC.isFinite()) maxOf(peakBatteryTempC, temp) else temp
+                peakThermalStatus = maxOf(peakThermalStatus, thermal)
+                if ((temp.isFinite() && temp >= 40.0) || thermal >= PowerManager.THERMAL_STATUS_MODERATE) {
+                    val pauseStarted = SystemClock.elapsedRealtime()
+                    runOnUiThread { resultText.text = "Schutzpause: Gerät kühlt ab. Fortsetzung erst unter 38 °C und unter MODERATE." }
+                    var recovered = false
+                    while (SystemClock.elapsedRealtime() < deadline && SystemClock.elapsedRealtime() - pauseStarted < 300_000L) {
+                        Thread.sleep(5_000L)
+                        sample = snapshot()
+                        samples.put(sample)
+                        val stop = safetyReason(sample)
+                        if (stop != null) { stopReason = stop; break }
+                        val coolTemp = sample.optDouble("batteryTemperatureC", Double.NaN)
+                        val coolThermal = sample.optInt("thermalStatus", -1)
+                        if ((!coolTemp.isFinite() || coolTemp <= 38.0) && coolThermal < PowerManager.THERMAL_STATUS_MODERATE) {
+                            recovered = true
+                            break
+                        }
+                    }
+                    pausedSeconds += (SystemClock.elapsedRealtime() - pauseStarted) / 1000L
+                    if (stopReason != null) break
+                    if (!recovered) { stopReason = "Sicherheitsstopp: Gerät ist innerhalb von fünf Minuten nicht ausreichend abgekühlt."; break }
+                    continue
+                }
+                val cycle = runLargeCpuVulkanBenchmarkTest(this@MainActivity)
+                cycles += 1
+                samples.put(JSONObject().put("cycle", cycles).put("safety", sample).put("benchmark", cycle))
+                if (cycle.optBoolean("stoppedBySafetyGuard")) {
+                    stopReason = cycle.optString("safetyStopReason", "Benchmark-interner Sicherheitsstopp")
+                    break
+                }
+                runOnUiThread {
+                    resultText.text = "Dauerbelastung läuft: ${cycles} Benchmark-Zyklen, ${(SystemClock.elapsedRealtime() - started) / 1000}s von ${durationMinutes * 60}s."
+                }
+                Thread.sleep(2_000L)
+            }
+            val report = JSONObject()
+                .put("test", "zypher-thermal-soak-cpu-vulkan")
+                .put("requestedDurationMinutes", durationMinutes)
+                .put("actualDurationSeconds", (SystemClock.elapsedRealtime() - started) / 1000.0)
+                .put("benchmarkCycles", cycles)
+                .put("pausedSeconds", pausedSeconds)
+                .put("peakBatteryTemperatureC", if (peakBatteryTempC.isFinite()) peakBatteryTempC else JSONObject.NULL)
+                .put("peakAndroidThermalStatus", peakThermalStatus)
+                .put("status", if (stopReason != null) "stopped_by_safety_guard" else "completed")
+                .put("safetyStopReason", stopReason ?: JSONObject.NULL)
+                .put("thermalPolicy", "Pause at battery temperature >=40.0 C or Android MODERATE; resume only at <=38.0 C and below MODERATE. Abort at >=42.0 C, Android SEVERE+, low memory, or failure to cool within five minutes. The app never attempts to power off the phone.")
+                .put("samples", samples)
+            runOnUiThread { resultText.text = report.toString(2) }
+        }
+    }
+
     private fun runNativeComputeTest() {
         resultText.text = "Native Vulkan-GPU-Berechnung läuft …"
         worker.execute {
