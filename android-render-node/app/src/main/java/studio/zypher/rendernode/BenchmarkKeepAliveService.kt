@@ -40,19 +40,39 @@ class BenchmarkKeepAliveService : Service() {
             ACTION_START -> if (!running) {
                 running = true
                 BenchmarkControl.stopRequested = false
+                // Publish a positive start acknowledgement before native model loading.
+                updateProgress(this, "Core 0.06 Test gestartet", "Benchmark-Prozess aktiv · Initialisiere Test …", 1)
+                sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
+                    .putExtra("phase", "Benchmark-Prozess gestartet · Initialisiere Test …")
+                    .putExtra("percent", 1))
                 worker.execute {
-                    val report = runCore006VulkanComparisonTest(applicationContext, { phase, percent ->
-                        val elapsed = SystemClock.elapsedRealtime() / 1000L
-                        val detail = percent.toString() + " % · Laufzeit " + elapsed + " Sek."
-                        updateProgress(this, phase, detail, percent)
-                        sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
-                            .putExtra("phase", phase).putExtra("percent", percent))
-                    }, { BenchmarkControl.stopRequested })
+                    val report = try {
+                        runCore006VulkanComparisonTest(applicationContext, { phase, percent ->
+                            val elapsed = SystemClock.elapsedRealtime() / 1000L
+                            val detail = percent.toString() + " % · Laufzeit " + elapsed + " Sek."
+                            updateProgress(this, phase, detail, percent)
+                            sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
+                                .putExtra("phase", phase).putExtra("percent", percent))
+                        }, { BenchmarkControl.stopRequested })
+                    } catch (error: Throwable) {
+                        // Never leave the Activity with only its default "not executed" label
+                        // when the worker fails before the benchmark function can build a report.
+                        JSONObject()
+                            .put("test", "zypher-core-006-cpu-vulkan-model-inference")
+                            .put("status", "failed_before_result")
+                            .put("errorType", error.javaClass.simpleName)
+                            .put("error", error.message ?: "Benchmark worker failed before producing a result")
+                            .put("gpuDelegateExecutionConfirmed", false)
+                    }
                     sendBroadcast(Intent(ACTION_RESULT).setPackage(packageName)
                         .putExtra("report", report.toString()))
                     running = false
                     stopSelf(startId)
                 }
+            } else {
+                sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
+                    .putExtra("phase", "Core-0.06-Test läuft bereits.")
+                    .putExtra("percent", 1))
             }
         }
         return START_NOT_STICKY
