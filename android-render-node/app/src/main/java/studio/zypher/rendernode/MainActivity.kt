@@ -894,7 +894,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.3.3").put("coreVersion", "0.06")
+            .put("appVersion", "1.3.4").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -948,8 +948,9 @@ internal fun runCore006VulkanSoakTest(
     onProgress: (String, Int) -> Unit,
     shouldStop: () -> Boolean
 ): JSONObject {
-    val started = SystemClock.elapsedRealtime()
+    val preparationStarted = SystemClock.elapsedRealtime()
     val targetMs = 300000L
+    val targetInferenceIntervalMs = 16L // ~60 inferences/s: sustained device-relevant load, not an unbounded microbenchmark
     var module: Module? = null
     var proofModule: Module? = null
     var iterations = 0
@@ -1027,16 +1028,20 @@ internal fun runCore006VulkanSoakTest(
         module = Module.load(file.absolutePath)
         val backends = try { module!!.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
         require(backends.any { it.contains("vulkan", ignoreCase = true) }) { "VulkanBackend fehlt im Soak-Modul." }
+        // Start the full five-minute window only after model loading and delegate proof have completed.
+        val soakStarted = SystemClock.elapsedRealtime()
         var vectorIndex = 0
         var lastSafety = 0L
-        while (SystemClock.elapsedRealtime() - started < targetMs) {
+        var lastProgress = soakStarted
+        while (SystemClock.elapsedRealtime() - soakStarted < targetMs) {
             val now = SystemClock.elapsedRealtime()
             if (now - lastSafety >= 1000L) { safetyCheck(); lastSafety = now }
             val pair = inputs[vectorIndex]
             val begin = SystemClock.elapsedRealtimeNanos()
             val output = module!!.forward(EValue.from(pair.first))[0].toTensor().dataAsFloatArray
             val elapsed = (SystemClock.elapsedRealtimeNanos() - begin) / 1000000.0
-            samples.add(elapsed)
+            // Keep telemetry memory bounded during long runs; first 10k samples are enough for latency distribution.
+            if (samples.size < 10000) samples.add(elapsed)
             totalMs += elapsed
             minMs = minOf(minMs, elapsed)
             maxMs = maxOf(maxMs, elapsed)
@@ -1045,16 +1050,24 @@ internal fun runCore006VulkanSoakTest(
             if (error <= 0.0001) passed++ else failed++
             iterations++
             vectorIndex = (vectorIndex + 1) % inputs.size
-            if (iterations % 25 == 0) {
-                val elapsedTotal = SystemClock.elapsedRealtime() - started
+
+            // Pace the test to a realistic sustained inference cadence and avoid hammering the JNI/Vulkan
+            // worker pool at the device's maximum microbenchmark rate for several minutes.
+            val remainingMs = targetInferenceIntervalMs - elapsed.toLong()
+            if (remainingMs > 0L) SystemClock.sleep(remainingMs)
+
+            val progressNow = SystemClock.elapsedRealtime()
+            if (progressNow - lastProgress >= 5000L) {
+                val elapsedTotal = progressNow - soakStarted
                 val pct = (12 + elapsedTotal.toDouble() / targetMs * 82.0).toInt().coerceIn(12, 94)
                 onProgress("GPU-Soak: " + iterations + " Inferenzen · " + (elapsedTotal / 1000) + " Sekunden", pct)
+                lastProgress = progressNow
             }
         }
         safetyCheck()
         module!!.close()
         module = null
-        val duration = SystemClock.elapsedRealtime() - started
+        val duration = SystemClock.elapsedRealtime() - soakStarted
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
         val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -1075,7 +1088,9 @@ internal fun runCore006VulkanSoakTest(
             .put("inferencesFailed", failed)
             .put("maxAbsoluteError", maxError)
             .put("medianInferenceTimeMs", median(samples))
-            .put("averageInferenceTimeMs", if (samples.isNotEmpty()) totalMs / samples.size else 0.0)
+            .put("averageInferenceTimeMs", if (iterations > 0) totalMs / iterations else 0.0)
+            .put("latencySamplesRecorded", samples.size)
+            .put("targetInferenceRateHz", 1000.0 / targetInferenceIntervalMs)
             .put("minInferenceTimeMs", if (minMs.isFinite()) minMs else JSONObject.NULL)
             .put("maxInferenceTimeMs", maxMs)
             .put("inferencesPerSecond", if (duration > 0) iterations * 1000.0 / duration else 0.0)
@@ -1090,7 +1105,7 @@ internal fun runCore006VulkanSoakTest(
             .put("batteryTemperatureC", if (batteryTemp >= 0) batteryTemp / 10.0 else JSONObject.NULL)
             .put("thermalStatusAfterTest", thermal)
             .put("status", if (success && gpuConfirmed) "soak_passed_gpu_confirmed" else if (success) "soak_passed_gpu_unverified" else if (failed > 0) "soak_failed_numerical_errors" else "soak_incomplete")
-            .put("note", "Der ETDump-Nachweis stammt aus einer separaten begrenzten Vulkan-Proof-Phase direkt vor dem Soak-Lauf. Die Dauerlast-Inferenzen selbst liefen über den VulkanBackend.")
+            .put("note", "Der ETDump-Nachweis stammt aus einer separaten begrenzten Vulkan-Proof-Phase direkt vor dem Soak-Lauf. Die Dauerlast-Inferenzen selbst liefen über den VulkanBackend. Der Soak ist auf etwa 60 Inferenzaufrufe pro Sekunde begrenzt, um einen realistischen Dauerbetrieb statt maximaler ungedrosselter Microbenchmark-Last zu prüfen.")
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.3.3")
             .put("status", "stopped_by_safety_guard").put("safetyStopReason", stop.message)
