@@ -7,6 +7,7 @@ import android.content.Context
 import android.app.ActivityManager
 import android.os.BatteryManager
 import android.content.Intent
+import androidx.core.content.FileProvider
 import android.content.pm.PackageManager
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -53,6 +54,8 @@ class MainActivity : Activity() {
     private lateinit var resultText: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var stopButton: Button
+    private lateinit var profileShareButton: Button
+    private var profilingArtifactFile: File? = null
     private var testRunning = false
     private var permissionRequestPending = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
@@ -108,6 +111,8 @@ class MainActivity : Activity() {
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Core 0.06", lastReport))
             Toast.makeText(this, "Ergebnis kopiert", Toast.LENGTH_SHORT).show()
         })
+        profileShareButton = action("ETDUMP-PROFILING TEILEN") { shareProfilingArtifact() }.apply { isEnabled = false }
+        content.addView(profileShareButton)
         content.addView(heading("App-Steuerung"))
         content.addView(body("Während eines Tests kannst du ihn hier oder direkt über die laufende Android-Benachrichtigung abbrechen."))
         content.addView(action("APP SCHLIESSEN") { closeApp() })
@@ -177,9 +182,12 @@ class MainActivity : Activity() {
                 BenchmarkKeepAliveService.updateProgress(this, phase, "$percent % · $timing", percent)
             }, { BenchmarkControl.stopRequested })
             lastReport = report.toString(2)
+            val dumpPath = report.optString("etdumpPath").takeIf { it.isNotBlank() && it != "null" }
+            profilingArtifactFile = dumpPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
             runOnUiThread {
                 testRunning = false
                 stopButton.isEnabled = false
+                profileShareButton.isEnabled = profilingArtifactFile != null
                 progressBar.progress = if (report.optString("status").startsWith("completed")) 100 else progressBar.progress
                 progressText.text = "Status: ${report.optString("status")} · Test beendet."
                 resultText.text = lastReport
@@ -191,6 +199,27 @@ class MainActivity : Activity() {
     private fun setStatus(message: String, progress: Int) {
         progressText.text = message
         progressBar.progress = progress.coerceIn(0, 100)
+    }
+
+    private fun shareProfilingArtifact() {
+        val file = profilingArtifactFile
+        if (file == null || !file.isFile || file.length() == 0L) {
+            Toast.makeText(this, "Noch kein ETDump-Profiling vorhanden.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, lastReport)
+                clipData = android.content.ClipData.newUri(contentResolver, "Zypher Core 0.06 ETDump", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "ETDump-Profiling teilen"))
+        } catch (error: Exception) {
+            Toast.makeText(this, "ETDump konnte nicht geteilt werden: " + error.message, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun requestStop() {
@@ -260,7 +289,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.0")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.1")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -511,10 +540,17 @@ private fun runCore006VulkanComparisonTest(
             return if (sorted.isEmpty()) 0.0 else if (sorted.size % 2 == 0) (sorted[sorted.size/2-1] + sorted[sorted.size/2]) / 2.0 else sorted[sorted.size/2]
         }
         val allCorrect = passed == vectors.length()
+        onProgress("Erfasse ExecuTorch-Backend und ETDump …", 94)
+        val backendNames = try { gpuModule.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
+        val runtimeLogs = try { gpuModule.readLogBuffer()?.toList() ?: emptyList() } catch (_: Throwable) { emptyList() }
+        val profileDirectory = File(context.cacheDir, "profiling").apply { mkdirs() }
+        val etdumpFile = File(profileDirectory, "core006-vulkan-" + System.currentTimeMillis() + ".etdump")
+        val etdumpWritten = try { gpuModule.etdump(etdumpFile.absolutePath) } catch (_: Throwable) { false }
+        val etdumpAvailable = etdumpWritten && etdumpFile.isFile && etdumpFile.length() > 0L
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.2.0").put("coreVersion", "0.06")
+            .put("appVersion", "1.2.1").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -526,8 +562,13 @@ private fun runCore006VulkanComparisonTest(
             .put("numericalComparisonsValid", allCorrect)
             .put("gpuDelegateExecutionConfirmed", false)
             .put("gpuConfirmationStatus", "not_independently_verified")
-            .put("backendDispatchTraceAvailable", false)
-            .put("gpuConfirmationBasis", "CPU- und Vulkan-partitioniertes Modell wurden geladen und numerisch verglichen. Ohne Operator-Level-Dispatch-Trace ist die tatsächliche GPU-Ausführung und der Ausschluss von CPU-Fallback nicht unabhängig bestätigt.")
+            .put("backendDispatchTraceAvailable", etdumpAvailable)
+            .put("execuTorchForwardBackends", JSONArray(backendNames))
+            .put("execuTorchRuntimeLogEntries", JSONArray(runtimeLogs))
+            .put("etdumpGenerated", etdumpAvailable)
+            .put("etdumpBytes", if (etdumpAvailable) etdumpFile.length() else 0L)
+            .put("etdumpPath", if (etdumpAvailable) etdumpFile.absolutePath else JSONObject.NULL)
+            .put("gpuConfirmationBasis", "ETDump und ExecuTorch-Backend-Metadaten wurden erfasst, sofern vom Runtime-Build unterstützt. Die tatsächlichen DELEGATE_CALL-/Vulkan-Ereignisse müssen noch aus dem ETDump ausgewertet werden; GPU-Ausführung bleibt bis dahin unbestätigt.")
             .put("testVectorsPassed", passed).put("testVectorsTotal", vectors.length())
             .put("warmupRunsPerVector", warmups).put("measuredRunsPerVectorAndBackend", measured)
             .put("cpuModelLoadTimeMs", cpuLoadMs).put("vulkanModelLoadTimeMs", gpuLoadMs)
@@ -538,7 +579,7 @@ private fun runCore006VulkanComparisonTest(
             .put("durationMs", SystemClock.elapsedRealtime() - started)
             .put("vectors", vectorResults)
             .put("status", if (allCorrect) "completed_numerically_valid_gpu_unverified" else "completed_with_numerical_errors")
-            .put("note", "Numerische Übereinstimmung ist kein unabhängiger Nachweis der GPU-Operatorausführung. Dafür wird der separate ETDump-/Backend-Dispatch-Trace benötigt.")
+            .put("note", "ETDump-Datei kann über die App geteilt und anschließend auf DELEGATE_CALL-/Vulkan-Ereignisse ausgewertet werden. Native Vulkan-Compute und Modell-Laufzeit allein sind kein GPU-Delegate-Nachweis.")
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-inference")
             .put("status", "stopped_by_safety_guard").put("gpuDelegateExecutionConfirmed", false)
