@@ -57,10 +57,40 @@ class MainActivity : Activity() {
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
     private val permissionCode = 47008
+    private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                "studio.zypher.rendernode.action.BENCHMARK_PROGRESS" -> {
+                    val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
+                    val percent = intent.getIntExtra("percent", 0)
+                    setStatus(phase + " · " + percent + " %", percent)
+                }
+                "studio.zypher.rendernode.action.BENCHMARK_RESULT" -> {
+                    val raw = intent.getStringExtra("report") ?: return
+                    val report = JSONObject(raw)
+                    lastReport = report.toString(2)
+                    val dumpPath = report.optString("etdumpPath").takeIf { it.isNotBlank() && it != "null" }
+                    profilingArtifactFile = dumpPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
+                    lastProfilingReport = if (profilingArtifactFile != null) lastReport else ""
+                    testRunning = false
+                    stopButton.isEnabled = false
+                    profileShareButton.isEnabled = profilingArtifactFile != null
+                    progressBar.progress = if (report.optString("status").startsWith("completed")) 100 else progressBar.progress
+                    progressText.text = "Status: " + report.optString("status") + " · Test beendet."
+                    resultText.text = lastReport
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
+        val filter = android.content.IntentFilter().apply {
+            addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
+            addAction("studio.zypher.rendernode.action.BENCHMARK_RESULT")
+        }
+        registerReceiver(benchmarkReceiver, filter)
         startLocalServer()
         updateDeviceStatus()
     }
@@ -157,41 +187,18 @@ class MainActivity : Activity() {
 
     private fun startCore006Comparison() {
         if (testRunning) return
-        BenchmarkControl.stopRequested = false
+        val startIntent = Intent(this, BenchmarkKeepAliveService::class.java)
+            .setAction("studio.zypher.rendernode.action.START_TEST")
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(Intent(this, BenchmarkKeepAliveService::class.java))
-            else startService(Intent(this, BenchmarkKeepAliveService::class.java))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(startIntent)
+            else startService(startIntent)
         } catch (error: Exception) {
-            resultText.text = "Test nicht gestartet: Benachrichtigungsdienst konnte nicht gestartet werden: ${error.message}"
+            resultText.text = "Test nicht gestartet: Benchmark-Dienst konnte nicht gestartet werden: " + error.message
             return
         }
         testRunning = true
         stopButton.isEnabled = true
-        val started = SystemClock.elapsedRealtime()
-        setStatus("Core-0.06-Vergleich wird vorbereitet …", 1)
-        worker.execute {
-            val report = runCore006VulkanComparisonTest(this, { phase, percent ->
-                val elapsed = (SystemClock.elapsedRealtime() - started) / 1000L
-                val remaining = if (percent >= 8) ((elapsed.toDouble() / (percent / 100.0)) - elapsed).toLong().coerceAtLeast(0L) else -1L
-                val eta = if (remaining >= 0) "Restzeit ca. ${formatDuration(remaining)}" else "Restzeit wird berechnet"
-                val timing = "Laufzeit ${formatDuration(elapsed)} · $eta"
-                runOnUiThread { setStatus("$phase · $percent % · $timing", percent) }
-                BenchmarkKeepAliveService.updateProgress(this, phase, "$percent % · $timing", percent)
-            }, { BenchmarkControl.stopRequested })
-            lastReport = report.toString(2)
-            val dumpPath = report.optString("etdumpPath").takeIf { it.isNotBlank() && it != "null" }
-            profilingArtifactFile = dumpPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
-            lastProfilingReport = if (profilingArtifactFile != null) lastReport else ""
-            runOnUiThread {
-                testRunning = false
-                stopButton.isEnabled = false
-                profileShareButton.isEnabled = profilingArtifactFile != null
-                progressBar.progress = if (report.optString("status").startsWith("completed")) 100 else progressBar.progress
-                progressText.text = "Status: ${report.optString("status")} · Test beendet."
-                resultText.text = lastReport
-            }
-            stopService(Intent(this, BenchmarkKeepAliveService::class.java))
-        }
+        setStatus("Core-0.06-Vergleich wird in isoliertem Prozess vorbereitet …", 1)
     }
 
     private fun setStatus(message: String, progress: Int) {
@@ -222,9 +229,9 @@ class MainActivity : Activity() {
 
     private fun requestStop() {
         if (!testRunning) return
-        BenchmarkControl.stopRequested = true
+        startService(Intent(this, BenchmarkKeepAliveService::class.java)
+            .setAction("studio.zypher.rendernode.action.STOP_TEST"))
         setStatus("Abbruch angefordert …", progressBar.progress)
-        BenchmarkKeepAliveService.updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", progressBar.progress)
     }
 
     private fun closeApp() {
@@ -261,6 +268,7 @@ class MainActivity : Activity() {
         // The foreground service keeps the process alive while a user-started test is running.
         // Do not interrupt its worker when the Activity is removed from Recents.
         if (!testRunning) worker.shutdownNow()
+        try { unregisterReceiver(benchmarkReceiver) } catch (_: IllegalArgumentException) { }
         server?.stop()
         server = null
         super.onDestroy()
@@ -439,7 +447,7 @@ private fun deviceStatus(context: Context): JSONObject {
 private class BenchmarkSafetyStop(message: String) : RuntimeException(message)
 private class BenchmarkCancelledException : RuntimeException("Test wurde manuell abgebrochen.")
 
-private fun runCore006VulkanComparisonTest(
+internal fun runCore006VulkanComparisonTest(
     context: Context,
     onProgress: (String, Int) -> Unit,
     shouldStop: () -> Boolean
