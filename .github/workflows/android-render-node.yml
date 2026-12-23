@@ -144,10 +144,10 @@ jobs:
           jni_path = Path('extension/android/jni/jni_layer.cpp')
           jni_source = jni_path.read_text()
           import re
-          
+
           pattern = re.compile(
-              r"    int thread_count =\\s*"
-              r"numThreads != 0 \\? numThreads : cpuinfo_get_processors_count\\(\\) / 2;"
+              r"    int thread_count =\s*"
+              r"numThreads != 0 \? numThreads : cpuinfo_get_processors_count\(\) / 2;"
           )
           initialized_thread_count_block = """    // cpuinfo must be initialized before querying processor topology.
           const bool cpuinfo_ready = cpuinfo_initialize();
@@ -161,7 +161,7 @@ jobs:
           jni_source, patch_count = pattern.subn(lambda _: initialized_thread_count_block, jni_source, count=1)
           if patch_count != 1:
               raise SystemExit(f"Expected exactly one ExecuTorch JNI cpuinfo query, found {patch_count}; refusing an unsafe patch.")
-                    jni_path.write_text(jni_source)
+          jni_path.write_text(jni_source)
           print('Patched ExecuTorch JNI: initialize cpuinfo before processor-count query, with safe one-thread fallback.')
           
           build_script = Path('scripts/build_android_library.sh')
