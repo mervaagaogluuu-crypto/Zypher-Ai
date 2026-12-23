@@ -10,9 +10,13 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import java.util.concurrent.Executors
 
 class BenchmarkKeepAliveService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var running = false
 
     override fun onCreate() {
         super.onCreate()
@@ -26,14 +30,34 @@ class BenchmarkKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            BenchmarkControl.stopRequested = true
-            updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", 0)
+        when (intent?.action) {
+            ACTION_STOP -> {
+                BenchmarkControl.stopRequested = true
+                updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", 0)
+            }
+            ACTION_START -> if (!running) {
+                running = true
+                BenchmarkControl.stopRequested = false
+                worker.execute {
+                    val report = runCore006VulkanComparisonTest(applicationContext, { phase, percent ->
+                        val elapsed = SystemClock.elapsedRealtime() / 1000L
+                        val detail = percent.toString() + " % · Laufzeit " + elapsed + " Sek."
+                        updateProgress(this, phase, detail, percent)
+                        sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
+                            .putExtra("phase", phase).putExtra("percent", percent))
+                    }, { BenchmarkControl.stopRequested })
+                    sendBroadcast(Intent(ACTION_RESULT).setPackage(packageName)
+                        .putExtra("report", report.toString()))
+                    running = false
+                    stopSelf(startId)
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        worker.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -46,6 +70,9 @@ class BenchmarkKeepAliveService : Service() {
         private const val CHANNEL_ID = "zypher_core006_verification"
         private const val NOTIFICATION_ID = 47007
         private const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_TEST"
+        private const val ACTION_START = "studio.zypher.rendernode.action.START_TEST"
+        private const val ACTION_PROGRESS = "studio.zypher.rendernode.action.BENCHMARK_PROGRESS"
+        private const val ACTION_RESULT = "studio.zypher.rendernode.action.BENCHMARK_RESULT"
 
         fun updateProgress(context: Context, title: String, detail: String, progress: Int) {
             createNotificationChannel(context)
