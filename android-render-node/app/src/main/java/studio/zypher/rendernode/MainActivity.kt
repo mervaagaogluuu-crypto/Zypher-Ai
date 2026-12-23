@@ -235,7 +235,12 @@ class MainActivity : Activity() {
         if (!testRunning) return
         startService(Intent(this, BenchmarkKeepAliveService::class.java)
             .setAction("studio.zypher.rendernode.action.STOP_TEST"))
-        setStatus("Abbruch angefordert …", progressBar.progress)
+        // The benchmark runs in :benchmark. The service kills only that process;
+        // release the UI state immediately so the app remains responsive.
+        testRunning = false
+        stopButton.isEnabled = false
+        setStatus("Benchmark-Prozess wird beendet. Die App bleibt geöffnet.", progressBar.progress)
+        resultText.text = "Test manuell abgebrochen. Der isolierte native Benchmark-Prozess wurde zum Schutz vor einem blockierten Module.load()-Aufruf beendet."
     }
 
     private fun closeApp() {
