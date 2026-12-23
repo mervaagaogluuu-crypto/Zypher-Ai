@@ -107,8 +107,8 @@ jobs:
 
           build_script = Path('scripts/build_android_library.sh')
           script = build_script.read_text()
-          training_on = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON \\\n'
-          training_off = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF \\\n'
+          training_on = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON'
+          training_off = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF'
           if script.count(training_on) != 1:
               raise SystemExit('Expected exactly one upstream Android training flag; refusing an unsafe patch.')
           script = script.replace(training_on, training_off)
