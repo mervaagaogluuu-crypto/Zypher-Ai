@@ -533,15 +533,18 @@ class MainActivity : Activity() {
         trainingCard.addView(text("1. Trainingsdaten und Datenformat\n2. Trainingspipeline und Checkpoints\n3. Export trainierter Gewichte\n4. Validierung auf dem Android Render Node", 13f))
         trainingContent.addView(trainingCard)
 
-        // Core 0.07 begins with a truthful, device-specific runtime preflight.
-        // The untrained Core 0.06 MLP remains validation-only and cannot unlock generation.
+        // Core 0.07 device runtime plus the visible Core 0.08 generator-package preflight.
+        // Package validity never enables generation without a task-specific, end-to-end pipeline.
         trainingContent.addView(title("CORE 0.07 · ADAPTIVE RUNTIME"))
         val adaptiveRuntimeText = text("Geräteprofil wird geprüft …", 12f)
         trainingContent.addView(adaptiveRuntimeText)
-        trainingContent.addView(action("GERÄTEPROFIL & BACKEND AKTUALISIEREN") {
-            refreshAdaptiveRuntime(adaptiveRuntimeText)
+        trainingContent.addView(title("CORE 0.08 · GENERATORPAKET-PRÜFUNG"))
+        val generatorPackageText = text("Generatorpaket wird geprüft …", 12f)
+        trainingContent.addView(generatorPackageText)
+        trainingContent.addView(action("GERÄTEPROFIL & GENERATORPAKET AKTUALISIEREN") {
+            refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
         })
-        refreshAdaptiveRuntime(adaptiveRuntimeText)
+        refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
@@ -670,7 +673,7 @@ class MainActivity : Activity() {
         refreshJobViews()
     }
 
-    private fun refreshAdaptiveRuntime(target: TextView) {
+    private fun refreshAdaptiveRuntime(target: TextView, packageTarget: TextView) {
         try {
             val report = Core007Runtime.inspect(this)
             val validationBackend = report.optString("validationBackendSelected", "unavailable").uppercase()
@@ -679,6 +682,12 @@ class MainActivity : Activity() {
             } else {
                 "Gesperrt · kein trainiertes Videomodell installiert"
             }
+            val packageReport = report.optJSONObject("generatorModelPackage") ?: JSONObject()
+            val packageValid = packageReport.optBoolean("packageValid", false)
+            val generationEnabled = packageReport.optBoolean("generationEnabled", false)
+            val packageStatus = packageReport.optString("status", "package_status_unavailable")
+            val packageReason = packageReport.optString("reason", "")
+            val selectedPackageBackend = packageReport.optString("selectedBackend", "keiner").uppercase()
             target.text =
                 "Gerät: ${report.optString("device")} · Android ${report.optInt("androidSdk")}\n" +
                 "CPU-Kerne: ${report.optInt("cpuCoreCount")} · RAM verfügbar: ${report.optLong("availableRamBytes") / (1024L * 1024L)} MiB\n" +
@@ -686,8 +695,17 @@ class MainActivity : Activity() {
                 "Validierungsmodell-Backend: $validationBackend (Testmodell, nicht trainiert)\n" +
                 "Videogenerierung: $videoStatus\n" +
                 "Thermalstatus: ${report.optInt("thermalStatus")}"
+            packageTarget.text =
+                "Paketstatus: $packageStatus\n" +
+                "Paket strukturell gültig: ${if (packageValid) "ja" else "nein"}\n" +
+                "CPU-Artefakt SHA-256: ${if (packageReport.optBoolean("cpuArtifactVerified")) "bestätigt" else "nicht bestätigt"}\n" +
+                "Vulkan-Artefakt SHA-256: ${if (packageReport.optBoolean("vulkanArtifactVerified")) "bestätigt" else "nicht bestätigt"}\n" +
+                "Paket-Backend: $selectedPackageBackend\n" +
+                "Generierung freigegeben: ${if (generationEnabled) "ja" else "nein"}" +
+                if (packageReason.isNotBlank()) "\nSperrgrund: $packageReason" else ""
         } catch (error: Throwable) {
             target.text = "Adaptive Runtime-Prüfung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+            packageTarget.text = "Generatorpaket-Prüfung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
         }
     }
 
