@@ -1,7 +1,7 @@
 # Zypher AI Android App
 
-**App version:** 1.6.4 · **Version code:** 46  
-**Core:** 0.07 adaptive runtime foundation · **ABI:** arm64-v8a  
+**App version:** 1.6.8 · **Version code:** 50  
+**Core:** 0.10 video data pipeline · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
 ## Native application direction
@@ -63,3 +63,22 @@ GitHub Actions builds the arm64 Android APK. Device testing and profiling remain
 - Corrects all remaining Core 0.06 soak report version labels to use the installed BuildConfig.VERSION_NAME.
 
 See docs/GENERATOR_MODEL_PACKAGE.md for the package contract.
+
+
+## Core 0.10: video-first data pipeline
+
+- Replaces the old Core 0.06/0.07/0.08/0.09 milestone cards with one focused video-data workspace.
+- Adds a reviewed source registry, commercial AI-training license gates, Hugging Face dataset retrieval, per-clip provenance, SHA-256 deduplication, ffprobe metadata inspection, and FFmpeg frame extraction.
+- Animation2Code (CC BY 4.0) is the initial enabled source for temporal web-animation pipeline validation. It is not anime footage.
+- Anime candidates with non-commercial-only terms or uncleared third-party footage rights are explicitly blocked.
+- The Core 0.06 CPU/Vulkan model remains only as an internal Render-page regression diagnostic; it is not presented as the product model or used for video generation.
+- Core 0.07 runtime/package preflight classes are removed from the app because the single Core 0.10 pipeline UI supersedes those milestone cards.
+
+Run the data pipeline from the repository root after installing FFmpeg and `huggingface_hub`:
+
+```bash
+python -m pip install huggingface_hub
+python android-render-node/tools/prepare_zypher_video_data.py --source animation2code --split train
+```
+
+Core 0.10 produces provenance-tracked frame sequences, not latent tensors or a trained video model. A Zypher-owned video encoder and conditioning encoder are still required before real diffusion training.
