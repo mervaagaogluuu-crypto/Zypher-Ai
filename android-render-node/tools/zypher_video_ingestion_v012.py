@@ -109,6 +109,11 @@ def prepare_resumable(source: dict[str, Any], source_root: Path, output: Path,
     index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     records = list(checkpoint.get("clips", {}).values())
     duplicates = int(checkpoint.get("duplicate_count", 0))
+    # Rebuild missing global index entries from the durable checkpoint.
+    for saved in records:
+        digest = saved.get("sha256")
+        if digest:
+            index.setdefault(digest, {"source_id": source["id"], "split": split, "clip_id": saved.get("clip_id", "")})
 
     for video in videos:
         clip_id = video.parent.name
@@ -126,7 +131,7 @@ def prepare_resumable(source: dict[str, Any], source_root: Path, output: Path,
                 continue
 
         existing = index.get(digest)
-        if existing and existing.get("clip_id") != clip_id:
+        if existing:
             duplicates += 1
             checkpoint["duplicate_count"] = duplicates
             atomic_json(checkpoint_path, checkpoint)
