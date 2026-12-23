@@ -3,7 +3,7 @@ name: Build ExecuTorch Vulkan Profiler
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/zypher-ai-core-0.07-unified]
     paths:
       - "android-render-node/tools/**"
       - "android-render-node/profiling/**"
