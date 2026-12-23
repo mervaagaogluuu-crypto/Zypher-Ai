@@ -67,7 +67,10 @@ class OnDeviceVideoTrainingService : Service() {
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
             val tree = listDatasetFiles()
             val videos = tree.filter { it.endsWith("/animation.mp4") && it.contains("/data/train/") }
-                .sorted().take(MAX_CLIPS_PER_RUN)
+                .sorted().filter { path ->
+                    val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
+                    !completedIds.contains(clipId)
+                }.take(MAX_CLIPS_PER_RUN)
             if (videos.isEmpty()) throw IllegalStateException("Keine passenden Trainingsclips im Datensatz gefunden.")
             val total = videos.size
             var processedThisRun = 0
@@ -115,7 +118,11 @@ class OnDeviceVideoTrainingService : Service() {
                 update("Durchlauf abgeschlossen", "$processedThisRun Clips geprüft. Daten und Checkpoints liegen auf diesem Smartphone.", 100, "completed")
             }
         } catch (error: Throwable) {
-            update("Aufbereitung fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+            if (cancelled.get() || error is InterruptedException) {
+                update("Import pausiert", "Checkpoint gespeichert. Beim nächsten Start wird hier fortgesetzt.", prefs.getInt("progress", 0), "paused")
+            } else {
+                update("Aufbereitung fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+            }
         } finally {
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
