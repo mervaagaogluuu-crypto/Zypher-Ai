@@ -68,10 +68,10 @@ jobs:
           test -f backends/xnnpack/third-party/cpuinfo/CMakeLists.txt
           test -f backends/xnnpack/third-party/pthreadpool/CMakeLists.txt
           test -f backends/xnnpack/third-party/FXdiv/CMakeLists.txt
-                    test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
-                    test -f backends/vulkan/third-party/VulkanMemoryAllocator/include/vk_mem_alloc.h
-                    test -f backends/vulkan/third-party/volk/volk.c
-                    git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized or mismatched submodule: " $0; bad=1 } END { exit bad }'
+          test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
+          test -f backends/vulkan/third-party/VulkanMemoryAllocator/include/vk_mem_alloc.h
+          test -f backends/vulkan/third-party/volk/volk.c
+          git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized or mismatched submodule: " $0; bad=1 } END { exit bad }'
       - name: Install pinned Vulkan shader compiler
         run: |
           set -euo pipefail
