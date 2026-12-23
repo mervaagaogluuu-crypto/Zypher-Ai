@@ -235,7 +235,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Weiter testen", null)
                 .setPositiveButton("Abbrechen & schließen") { _, _ ->
                     BenchmarkControl.stopRequested = true
-                    stopService(Intent(this, BenchmarkKeepAliveService::class.java))
+                    BenchmarkKeepAliveService.updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", progressBar.progress)
                     server?.stop()
                     finishAndRemoveTask()
                 }.show()
@@ -258,8 +258,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing && testRunning) BenchmarkControl.stopRequested = true
-        worker.shutdownNow()
+        // The foreground service keeps the process alive while a user-started test is running.
+        // Do not interrupt its worker when the Activity is removed from Recents.
+        if (!testRunning) worker.shutdownNow()
         server?.stop()
         server = null
         super.onDestroy()
