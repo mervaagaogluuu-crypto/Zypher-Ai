@@ -6,8 +6,6 @@ concurrency:
   cancel-in-progress: true
 
 on:
-  pull_request:
-    branches: [main, feature/zypher-ai-core-0.07-unified]
   push:
     branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak]
     paths:
