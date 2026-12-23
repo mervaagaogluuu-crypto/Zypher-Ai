@@ -64,6 +64,7 @@ class MainActivity : Activity() {
                     val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
                     val percent = intent.getIntExtra("percent", 0)
                     setStatus(phase + " · " + percent + " %", percent)
+                    resultText.text = "TEST LÄUFT\n" + phase + "\nFortschritt: " + percent + " %\nDas endgültige Testergebnis erscheint nach Abschluss des CPU-/Vulkan-Vergleichs."
                 }
                 "studio.zypher.rendernode.action.BENCHMARK_RESULT" -> {
                     val raw = intent.getStringExtra("report") ?: return
@@ -202,6 +203,9 @@ class MainActivity : Activity() {
         }
         testRunning = true
         stopButton.isEnabled = true
+        lastReport = "Core-0.06-Test läuft. Noch kein Abschlussbericht vorhanden."
+        profileShareButton.isEnabled = false
+        resultText.text = "TEST GESTARTET\nDer isolierte Benchmark-Prozess wurde gestartet. Warte auf CPU-Modell, Vulkan-Modell und die fünf Testvektoren.\nEin endgültiges Ergebnis wird erst nach Abschluss angezeigt."
         setStatus("Core-0.06-Vergleich wird in isoliertem Prozess vorbereitet …", 1)
     }
 
@@ -313,7 +317,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.1")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.4")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -578,7 +582,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.2.1").put("coreVersion", "0.06")
+            .put("appVersion", "1.2.4").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
