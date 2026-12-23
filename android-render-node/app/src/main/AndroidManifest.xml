@@ -20,6 +20,7 @@
         </provider>
         <service
             android:name=".BenchmarkKeepAliveService"
+            android:process=":benchmark"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
