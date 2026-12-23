@@ -374,7 +374,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.10"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.12"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -527,10 +527,10 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Video-Datenpipeline"))
         val core010Card = card()
-        core010Card.addView(text("CORE 0.10 · ZYPHER VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core010Card.addView(text("CORE 0.12 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
         core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
         core010Card.addView(text(
-            "Pipeline im Projekt: Download geprüfter Datensätze, Lizenz- und Rechteprüfung, Herkunftsnachweise, SHA-256-Deduplizierung, Video-Metadaten und Frame-Extraktion.",
+            "Core 0.12 ergänzt resumierbare Dataset-Downloads über den Hugging-Face-Cache, dauerhafte Clip-Checkpoints, atomare Statusdateien, SHA-256-Prüfung und erneute Verarbeitung unvollständiger Clips. Die Pipeline läuft derzeit auf dem Trainingssystem, nicht als Android-Hintergrunddienst.",
             13f
         ))
         core010Card.addView(text(
@@ -542,11 +542,11 @@ class MainActivity : Activity() {
             13f
         ))
         core010Card.addView(text(
-            "Pipeline-Tests: Lizenzfilter und Quellenregister werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
+            "Pipeline-Tests: Lizenzfilter, Item-Rechte, Creator-Provenienz und Checkpoint-Wiederaufnahme werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
             12f
         ))
         core010Card.addView(text(
-            "Noch offen: Zypher-eigener Video-Encoder und Conditioning-Encoder. Erst danach können echte Latents erzeugt und das eigene Diffusionsmodell sinnvoll trainiert werden.",
+            "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte, Android-Inferenz und Videogenerierung.",
             12f
         ))
         trainingContent.addView(core010Card)
