@@ -442,17 +442,17 @@ class MainActivity : Activity() {
                         val job = jobs.optJSONObject(index) ?: continue
                         append("• ").append(job.optString("prompt").take(100))
                         if (job.optString("prompt").length > 100) append("…")
-                        append('\\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\\n')
-                        append(job.optString("message")).append('\\n')
+                        append('\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\n')
+                        append(job.optString("message")).append('\n')
                         append("Fortschritt: ").append(job.optInt("progress")).append(" %")
                         if (job.optInt("retryCount", 0) > 0) append(" · Wiederholungen: ").append(job.optInt("retryCount"))
-                        append('\\n').append('\\n')
+                        append('\n').append('\n')
                     }
                 }.trim()
             }
-            studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\\n$summary"
-            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\\n$summary"
-            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\\n$summary"
+            studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\n$summary"
+            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\n$summary"
+            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\n$summary"
 
             renderJobActions?.removeAllViews()
             for (index in 0 until jobs.length()) {
