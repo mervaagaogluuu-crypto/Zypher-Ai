@@ -89,6 +89,13 @@ internal object Core007Runtime {
             .put("videoModelManifestPresent", videoManifestPresent)
             .put("videoModelWeightsPresent", videoWeightsPresent)
             .put("videoGenerationReady", videoModelReady)
+            .put("generatorModelPackage", GeneratorModelPackage.inspect(
+                context = context,
+                availableRamBytes = memory.availMem,
+                lowMemory = memory.lowMemory,
+                thermalStatus = thermalStatus,
+                vulkanSupported = vulkanSupported
+            ))
             .put(
                 "videoGenerationStatus",
                 if (videoModelReady) "manifest_and_weights_present_but_not_yet_runtime_verified"
