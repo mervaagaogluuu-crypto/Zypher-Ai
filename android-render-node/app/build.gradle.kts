@@ -4,6 +4,15 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("zypher-debug.keystore")
+            storePassword = "zypher-debug-store-2026"
+            keyAlias = "zypher-debug"
+            keyPassword = "zypher-debug-key-2026"
+        }
+    }
+
     namespace = "studio.zypher.rendernode"
     compileSdk = 35
 
@@ -11,9 +20,14 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 41
+        versionName = "1.6.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
     }
 
     externalNativeBuild {
@@ -36,6 +50,10 @@ android {
 dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // Keep the core runtime and GPU delegate on exactly the same ExecuTorch release.
-    implementation("org.pytorch:executorch-android-vulkan:1.5.1")
+    // CI builds this exact ExecuTorch 1.5.1 AAR with Vulkan + ETDump enabled.
+    implementation(files("libs/executorch.aar"))
+    implementation("com.facebook.fbjni:fbjni:0.7.0")
+    implementation("com.facebook.soloader:nativeloader:0.10.5")
+    implementation("androidx.core:core:1.15.0")
+    implementation("androidx.core:core-ktx:1.15.0")
 }

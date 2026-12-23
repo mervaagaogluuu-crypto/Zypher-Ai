@@ -1,73 +1,43 @@
-# Zypher Render Node for Android
+# Zypher AI Android App
 
-Current development version: **0.6.0**.
+**App version:** 1.6.0 · **Version code:** 41  
+**Core:** 0.06 · **ABI:** arm64-v8a  
+**Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
-This is the native Android companion app planned to let Zypher Studio use the phone as a local compute node.
+## Native application direction
 
-## Runtime foundation
+This Android project is evolving from a focused Render Node diagnostics app into the native Zypher AI workspace. The launcher activity remains a native Android Activity and uses native Android views; it does not embed the Studio website or a WebView.
 
-Version 0.5.0 uses the ExecuTorch 1.5.1 Vulkan Android AAR:
+The first native workspace shell introduces four destinations:
 
-- `org.pytorch:executorch-android-vulkan:1.5.1` — Vulkan GPU delegate runtime and core Android bindings.
+- **Studio:** native project prompt surface and product entry point. Generation is intentionally disabled until a real authenticated, cost-safe generator job pipeline is connected.
+- **Training:** current Core 0.06 capability and the planned training workflow. The current 1,008,592-parameter validation network is untrained.
+- **Render:** existing device/Vulkan preflight, CPU/Vulkan inference, five-minute soak, progress, cancellation and ETDump export controls.
+- **Projects:** native destination reserved for generated artifacts and project persistence.
 
-The device's reported Vulkan capability is a prerequisite, not proof that a model actually runs on the Adreno GPU. The model must be exported/partitioned for Vulkan and the delegate must be available at runtime.
+## Studio Core 1.6: local job hand-off
 
-## Version 0.6.0 milestone
+- Studio can save a prompt as a durable local draft.
+- The on-device Render Node reads the same persisted job store and exposes a read-only `GET /jobs` status endpoint on loopback.
+- Projects and Render show saved job summaries and the explicit `awaiting_generator` state.
+- Jobs are capped at 50 entries; prompt length is capped at 4,000 characters.
+- This is a local hand-off and persistence layer only. It does not execute inference, contact a remote service, or generate video. The Generate action remains unavailable until an authenticated, quota-aware generator pipeline is implemented.
 
-- Adds a native Vulkan compute-shader test. It submits a real compute dispatch to the device queue, reads back the storage buffer, and checks the expected values `[3, 5, 7, 9]`.
-- The native compute test proves that Vulkan compute work executes on the selected GPU. It does not by itself prove that ExecuTorch delegated its model operators to Vulkan.
-- The existing ExecuTorch tensor-add test remains a separate numerical correctness test.
+## Current verified engine capability
 
-- Native Android dashboard displays SoC, GPU renderer, OpenGL ES, Vulkan feature status, and QNN readiness.
-- A button runs the hardware scan directly in the app.
-- A second button runs the ExecuTorch tensor-add smoke test.
-- The smoke test reads the returned tensor and validates the expected values `[11, 22, 33, 44]`.
-- It performs one warm-up and ten measured runs, reporting model-load time, average latency, and median latency.
-- A native JNI probe enumerates Vulkan physical devices and checks for a compute-capable queue; it reports device name, vendor/device IDs and API version.
-- Native Vulkan device discovery is not proof that ExecuTorch delegated a model operator to the GPU.
-- `gpuExecutionConfirmed` deliberately remains false: the current Java result API does not independently prove that the delegated operator executed on the Adreno GPU. Do not treat correct output or timing as GPU proof.
+Core 0.06 CPU and Vulkan model inference has been confirmed on the Samsung Galaxy S26 Ultra class device through ETDump delegate events. The 1.4.0 5-minute soak completed 18,015/18,015 inferences with zero failures. These tests validate inference, not video generation or model training.
 
-The app still reports `renderingAvailable=false`. This is a diagnostics and inference-validation prototype, not a video renderer.
+## Product architecture and next milestones
 
-## Local service
+1. Native workspace shell (this change).
+2. Native project and prompt state model.
+3. Secure generator-job API client and job lifecycle.
+4. Native progress, cancellation, preview, download and local artifact library.
+5. Training data pipeline, trainer, checkpoints and model export.
+6. Connect trained models to the Android Render Node.
 
-The app starts a small HTTP service bound exclusively to `127.0.0.1:8765` while the app is open.
-
-- `GET /health`: local service health and app version.
-- `GET /status`: device model, Android SDK, available/total RAM, battery level/temperature, thermal state, and hardware scan.
-- `GET /hardware`: SoC, OpenGL ES renderer/vendor/version, Vulkan feature declarations, and QNN readiness.
-- `GET /vulkan-test`: runs the same correctness-checked tensor-add smoke test and returns timing data.
-- Browser access is restricted to the Zypher Studio GitHub Pages origin.
-- The service is not exposed to the LAN or public internet.
+No paid provider fallback is permitted. Provider quotas, credentials, licenses and user data handling must be validated before enabling a generator. Do not claim video generation or training is available until the end-to-end pipeline is implemented and tested.
 
 ## Build
 
-Open this directory in Android Studio and build the `:app` debug variant. The project requires Android SDK 35, JDK 17, and Gradle 8.11.1.
-
-## Storage and thermal policy
-
-The smoke-test model is copied to app cache only. The future render engine must use bounded temporary storage, delete generated videos after confirmed download, and clean abandoned jobs. RAM/GPU memory use during inference is unavoidable. Long-running jobs will require a foreground service and thermal/battery safeguards.
-
-## Next milestones
-
-1. Confirm numerical correctness and collect repeated-run measurements on the physical phone.
-2. Add backend-level evidence that the Vulkan delegate actually executed on the Adreno GPU.
-3. Add a CPU baseline and compare warmed latency and thermal behavior.
-4. Investigate Qualcomm QNN only after the GPU path is measurable.
-5. Evaluate a compatible, licensed model that fits practical phone memory limits.
-6. Implement bounded local model caching, a render queue, progress reporting, download acknowledgement, and cleanup.
-
-Do not claim GPU/NPU video rendering until a real model has completed a verified on-device inference test.
-
-## Continuous integration
-
-GitHub Actions builds a debug APK on changes to this directory and publishes it as the `zypher-render-node-debug` workflow artifact.
-
-
-## Vulkan runtime profiling experiment
-
-A separate GitHub Actions workflow, `.github/workflows/android-vulkan-profiler.yml`, builds the matching ExecuTorch 1.5.1 Android arm64 `executor_runner` with Vulkan enabled, `EXECUTORCH_ENABLE_EVENT_TRACER=ON`, and `EXECUTORCH_BUILD_DEVTOOLS=ON` for ETDump support. Its artifact is a diagnostic command-line runner, not an APK and not a video renderer.
-
-The intended next validation is to run the same Vulkan-partitioned smoke-test model through this runner with an ETDump output path, then inspect the ETDump for a real `DELEGATE_CALL` event and delegate timing. A delegate event is evidence that ExecuTorch entered the delegate; it must still be interpreted together with Vulkan backend logs/device evidence before claiming GPU execution. The standard Java `Module.forward()` latency alone is not sufficient.
-
-The profiling runner is a temporary engineering diagnostic. It is not yet integrated into the Android app. The workflow may require build-system adjustments as ExecuTorch source dependencies and Android toolchains evolve.
+GitHub Actions builds the arm64 Android APK. Device testing and profiling remain possible without a PC, ADB or USB debugging.
