@@ -374,7 +374,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.06"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.07"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -532,6 +532,16 @@ class MainActivity : Activity() {
         trainingCard.addView(text("NÄCHSTE ENTWICKLUNGSSCHRITTE", 11f, 0xFF9BAAC0.toInt()))
         trainingCard.addView(text("1. Trainingsdaten und Datenformat\n2. Trainingspipeline und Checkpoints\n3. Export trainierter Gewichte\n4. Validierung auf dem Android Render Node", 13f))
         trainingContent.addView(trainingCard)
+
+        // Core 0.07 begins with a truthful, device-specific runtime preflight.
+        // The untrained Core 0.06 MLP remains validation-only and cannot unlock generation.
+        trainingContent.addView(title("CORE 0.07 · ADAPTIVE RUNTIME"))
+        val adaptiveRuntimeText = text("Geräteprofil wird geprüft …", 12f)
+        trainingContent.addView(adaptiveRuntimeText)
+        trainingContent.addView(action("GERÄTEPROFIL & BACKEND AKTUALISIEREN") {
+            refreshAdaptiveRuntime(adaptiveRuntimeText)
+        })
+        refreshAdaptiveRuntime(adaptiveRuntimeText)
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
@@ -658,6 +668,27 @@ class MainActivity : Activity() {
         setContentView(root)
         showPage("Studio")
         refreshJobViews()
+    }
+
+    private fun refreshAdaptiveRuntime(target: TextView) {
+        try {
+            val report = Core007Runtime.inspect(this)
+            val validationBackend = report.optString("validationBackendSelected", "unavailable").uppercase()
+            val videoStatus = if (report.optBoolean("videoGenerationReady")) {
+                "Modellpaket erkannt, Runtime-Prüfung noch offen"
+            } else {
+                "Gesperrt · kein trainiertes Videomodell installiert"
+            }
+            target.text =
+                "Gerät: ${report.optString("device")} · Android ${report.optInt("androidSdk")}\n" +
+                "CPU-Kerne: ${report.optInt("cpuCoreCount")} · RAM verfügbar: ${report.optLong("availableRamBytes") / (1024L * 1024L)} MiB\n" +
+                "Vulkan-Hardware: ${if (report.optBoolean("vulkanHardwareSupported")) "erkannt" else "nicht erkannt"}\n" +
+                "Validierungsmodell-Backend: $validationBackend (Testmodell, nicht trainiert)\n" +
+                "Videogenerierung: $videoStatus\n" +
+                "Thermalstatus: ${report.optInt("thermalStatus")}"
+        } catch (error: Throwable) {
+            target.text = "Adaptive Runtime-Prüfung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     private fun updateDeviceStatus() {
@@ -1147,7 +1178,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.4.0").put("coreVersion", "0.06")
+            .put("appVersion", BuildConfig.VERSION_NAME).put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
