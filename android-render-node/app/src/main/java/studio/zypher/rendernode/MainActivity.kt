@@ -374,7 +374,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.12"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.13"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -518,7 +518,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.10 is the single video-first training workspace. Legacy
+        // Core 0.13 is the single video-first training workspace. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -526,8 +526,8 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Video-Datenpipeline"))
-        val core010Card = card()
-        core010Card.addView(text("CORE 0.12 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        val core013Card = card()
+        core013Card.addView(text("CORE 0.12 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
         core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
         core010Card.addView(text(
             "Core 0.12 ergänzt resumierbare Dataset-Downloads über den Hugging-Face-Cache, dauerhafte Clip-Checkpoints, atomare Statusdateien, SHA-256-Prüfung und erneute Verarbeitung unvollständiger Clips. Die Pipeline läuft derzeit auf dem Trainingssystem, nicht als Android-Hintergrunddienst.",
@@ -549,7 +549,7 @@ class MainActivity : Activity() {
             "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte, Android-Inferenz und Videogenerierung.",
             12f
         ))
-        trainingContent.addView(core010Card)
+        trainingContent.addView(core013Card)
         val pipelineSteps = card()
         pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
         pipelineSteps.addView(text(
@@ -580,7 +580,7 @@ class MainActivity : Activity() {
         val tokenInput = android.widget.EditText(this).apply {
             hint = "Training API Token"
             setSingleLine(true)
-            setText(trainingPrefs.getString("token", ""))
+            setText("")
             setTextColor(0xFFF4F7FB.toInt())
             setHintTextColor(0xFF8290A4.toInt())
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -601,7 +601,7 @@ class MainActivity : Activity() {
             val token = tokenInput.text.toString().trim()
             require(endpoint.startsWith("https://", ignoreCase = true)) { "Bitte eine HTTPS-Adresse eintragen." }
             require(token.length >= 32) { "Der API-Token muss mindestens 32 Zeichen haben." }
-            trainingPrefs.edit().putString("endpoint", endpoint).putString("token", token).apply()
+            trainingPrefs.edit().putString("endpoint", endpoint).apply()
             return TrainingApiClient(endpoint, token)
         }
         fun renderTrainingJob(job: TrainingJob?) {
