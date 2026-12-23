@@ -1,7 +1,7 @@
 # Zypher AI Android App
 
-**App version:** 1.6.2 · **Version code:** 44  
-**Core:** 0.06 · **ABI:** arm64-v8a  
+**App version:** 1.6.3 · **Version code:** 45  
+**Core:** 0.07 adaptive runtime foundation · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
 ## Native application direction
@@ -14,6 +14,15 @@ The first native workspace shell introduces four destinations:
 - **Training:** current Core 0.06 capability and the planned training workflow. The current 1,008,592-parameter validation network is untrained.
 - **Render:** existing device/Vulkan preflight, CPU/Vulkan inference, five-minute soak, progress, cancellation and ETDump export controls.
 - **Projects:** native destination reserved for generated artifacts and project persistence.
+
+## Core 0.07: adaptive runtime foundation
+
+- Adds an on-device capability preflight for Android version, supported ABIs, CPU core count, total/available RAM, low-memory state and thermal status.
+- Selects Vulkan only when Vulkan hardware support and the matching Vulkan model artifact are both present. Otherwise it selects the CPU artifact when available.
+- Blocks backend execution under low-memory or severe thermal conditions.
+- Explicitly labels the current Core 0.06 MLP as an untrained validation model. It is not a generative model and cannot unlock Studio generation.
+- Checks for a future video-model manifest and weights; video generation remains blocked until a trained, licensed and runtime-verified model package plus the generation pipeline are supplied.
+- This milestone is a capability/selection preflight, not a claim that inference or video generation is now connected to Studio jobs.
 
 ## Studio Core 1.6.2: hardened local job lifecycle
 
