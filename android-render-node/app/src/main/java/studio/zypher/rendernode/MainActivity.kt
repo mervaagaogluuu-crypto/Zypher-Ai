@@ -417,6 +417,7 @@ class MainActivity : Activity() {
             addView(content)
         }
         var studioJobsView: TextView? = null
+        var projectJobsView: TextView? = null
         var renderJobsView: TextView? = null
         fun refreshJobViews() {
             val jobs = RenderJobStore.list(this)
@@ -428,11 +429,12 @@ class MainActivity : Activity() {
                         val job = jobs.optJSONObject(index) ?: continue
                         append("• ").append(job.optString("prompt").take(100))
                         if (job.optString("prompt").length > 100) append("…")
-                        append("\\nStatus: Wartet auf Generator\\n\\n")
+                        append('\\n').append("Status: Wartet auf Generator").append('\\n').append('\\n')
                     }
                 }.trim()
             }
             studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\\n$summary"
+            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\\n$summary"
             renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\\n$summary"
         }
 
@@ -509,7 +511,7 @@ class MainActivity : Activity() {
         projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
         projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
         val projectJobsView = text("Lade Aufträge …", 12f)
-        studioJobsView = projectJobsView
+        this.projectJobsView = projectJobsView
         projectsCard.addView(projectJobsView)
         projectsContent.addView(projectsCard)
         val projectsPage = scrollPage(projectsContent)
