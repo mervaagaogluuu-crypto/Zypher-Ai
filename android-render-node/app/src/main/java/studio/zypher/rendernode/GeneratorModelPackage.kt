@@ -1,6 +1,7 @@
 package studio.zypher.rendernode
 
 import android.content.Context
+import android.os.PowerManager
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -44,7 +45,7 @@ internal object GeneratorModelPackage {
             val minimumRam = manifest.optLong("minimumAvailableRamBytes", Long.MAX_VALUE)
             require(minimumRam > 0L) { "invalid_minimum_ram" }
             require(!lowMemory && availableRamBytes >= minimumRam) { "insufficient_memory" }
-            require(thermalStatus < 4 || thermalStatus == -1) { "thermal_guard_blocked" }
+            require(thermalStatus < PowerManager.THERMAL_STATUS_SEVERE || thermalStatus == -1) { "thermal_guard_blocked" }
 
             val artifacts = manifest.optJSONObject("artifacts") ?: error("missing_artifacts")
             fun verifiedArtifact(key: String): String? {
@@ -61,7 +62,7 @@ internal object GeneratorModelPackage {
                             if (count < 0) break
                             digest.update(buffer, 0, count)
                         }
-                        digest.digest().joinToString("") { "%02x".format(it) }
+                        digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                     }
                 }.getOrNull() ?: return null
                 return asset.takeIf { actual == expected }
