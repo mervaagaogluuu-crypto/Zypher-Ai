@@ -357,6 +357,18 @@ class MainActivity : Activity() {
         updateDeviceStatus()
     }
 
+    private fun jobStatusLabel(status: String): String = when (status) {
+        "saved" -> "Gespeichert"
+        "queued" -> "In Warteschlange"
+        "validating" -> "Wird validiert"
+        "awaiting_generator" -> "Validiert · Wartet auf Generator"
+        "running" -> "In Ausführung"
+        "completed" -> "Abgeschlossen"
+        "failed" -> "Fehlgeschlagen"
+        "cancelled" -> "Abgebrochen"
+        else -> status.ifBlank { "Unbekannt" }
+    }
+
     private fun buildDashboard() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -429,7 +441,8 @@ class MainActivity : Activity() {
                         val job = jobs.optJSONObject(index) ?: continue
                         append("• ").append(job.optString("prompt").take(100))
                         if (job.optString("prompt").length > 100) append("…")
-                        append('\n').append("Status: Wartet auf Generator").append('\n').append('\n')
+                        append('\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\n')
+                        append(job.optString("message")).append('\n').append("Fortschritt: ").append(job.optInt("progress")).append(" %").append('\n').append('\n')
                     }
                 }.trim()
             }
@@ -528,6 +541,30 @@ class MainActivity : Activity() {
         renderJobsView = renderJobsSummary
         diagnosticsContent.addView(renderJobsSummary)
         diagnosticsContent.addView(action("AUFTRAGSSTATUS AKTUALISIEREN") { refreshJobViews() })
+        diagnosticsContent.addView(action("GESPEICHERTE AUFTRÄGE EINREIHEN") {
+            val count = RenderJobStore.enqueueAllSaved(this)
+            refreshJobViews()
+            Toast.makeText(this, "$count Auftrag/Aufträge eingereiht.", Toast.LENGTH_LONG).show()
+        })
+        diagnosticsContent.addView(action("WARTESCHLANGE VERARBEITEN") {
+            val result = RenderJobStore.processQueue(this)
+            refreshJobViews()
+            Toast.makeText(
+                this,
+                "Validiert: ${result.optInt("processed")} · Fehler: ${result.optInt("failed")} · Noch offen: ${result.optInt("remaining")}. Generator ist noch nicht angebunden.",
+                Toast.LENGTH_LONG
+            ).show()
+        })
+        diagnosticsContent.addView(action("OFFENE AUFTRÄGE ABBRECHEN") {
+            val jobs = RenderJobStore.list(this)
+            var cancelled = 0
+            for (index in 0 until jobs.length()) {
+                val id = jobs.optJSONObject(index)?.optString("id") ?: continue
+                if (RenderJobStore.cancel(this, id)) cancelled++
+            }
+            refreshJobViews()
+            Toast.makeText(this, "$cancelled Auftrag/Aufträge abgebrochen.", Toast.LENGTH_LONG).show()
+        })
         statusText = text("Gerät wird geprüft …")
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
