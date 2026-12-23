@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import torch
@@ -63,7 +62,6 @@ def main():
     print(f"Parameters: {parameter_count}")
     print(f"Vulkan partitioner: {VulkanPartitioner.__name__}")
     print(f"Validation vectors: {len(test_inputs)}")
-
 
 
 if __name__ == "__main__":
