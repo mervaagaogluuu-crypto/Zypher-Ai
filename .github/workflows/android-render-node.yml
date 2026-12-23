@@ -224,6 +224,23 @@ jobs:
           grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)' tools/cmake/preset/android.cmake
           grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING OFF)' tools/cmake/preset/android.cmake
           mkdir -p "$BUILD_AAR_DIR"
+
+          # ExecuTorch 1.5.1 downloads fbjni with CMake file(DOWNLOAD) from
+          # repo1.maven.org without checking the HTTP status. That can leave an
+          # HTML error page named fbjni.aar, which later fails during unzip.
+          # Pre-fetch the exact runtime version used by both ExecuTorch and the
+          # Android app from Maven Central's canonical endpoint and validate it.
+          FBJNI_VERSION=0.7.0
+          FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/third-party/fbjni"
+          FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
+          mkdir -p "$FBJNI_AAR_DIR"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
+            --output "$FBJNI_AAR" \
+            "https://repo.maven.apache.org/maven2/com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
+          test -s "$FBJNI_AAR"
+          unzip -tq "$FBJNI_AAR"
+          echo "Validated fbjni $FBJNI_VERSION AAR from Maven Central before ExecuTorch CMake configuration."
+
           ./scripts/build_android_library.sh
           test -s "$BUILD_AAR_DIR/executorch.aar"
           test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
