@@ -102,26 +102,51 @@ jobs:
           python -c "import torch, executorch; print('Pinned exporter dependencies ready')"
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
           cd third_party/executorch
-          sed -i 's/-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON/-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF/' scripts/build_android_library.sh
-          sed -i '/-DEXECUTORCH_BUILD_EXTENSION_LLM_RUNNER=/a\    -DEXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR=ON \\' scripts/build_android_library.sh
-          grep -q 'EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR=ON' scripts/build_android_library.sh
-          sed -i \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_XNNPACK ON)/set_overridable_option(EXECUTORCH_BUILD_XNNPACK OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED ON)/set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED ON)/set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM ON)/set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_IMAGE ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_IMAGE OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP OFF)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP ON)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER OFF)/' \
-            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING OFF)/' \
-            tools/cmake/preset/android.cmake
-          grep -q 'EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF' scripts/build_android_library.sh
-          grep -q 'set_overridable_option(EXECUTORCH_BUILD_XNNPACK OFF)' tools/cmake/preset/android.cmake
-          grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED OFF)' tools/cmake/preset/android.cmake
-          grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)' tools/cmake/preset/android.cmake
-          grep -q 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP ON)' tools/cmake/preset/android.cmake
-          grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)' tools/cmake/preset/android.cmake
+          python - <<'PY'
+          from pathlib import Path
+
+          build_script = Path('scripts/build_android_library.sh')
+          script = build_script.read_text()
+          training_on = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON \\\n'
+          training_off = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF \\\n'
+          if script.count(training_on) != 1:
+              raise SystemExit('Expected exactly one upstream Android training flag; refusing an unsafe patch.')
+          script = script.replace(training_on, training_off)
+          build_script.write_text(script)
+
+          preset_path = Path('tools/cmake/preset/android.cmake')
+          preset = preset_path.read_text()
+          disable_options = [
+              'EXECUTORCH_BUILD_XNNPACK',
+              'EXECUTORCH_BUILD_KERNELS_OPTIMIZED',
+              'EXECUTORCH_BUILD_KERNELS_QUANTIZED',
+              'EXECUTORCH_BUILD_KERNELS_LLM',
+              'EXECUTORCH_BUILD_EXTENSION_IMAGE',
+              'EXECUTORCH_BUILD_EXTENSION_LLM',
+              'EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER',
+              'EXECUTORCH_BUILD_EXTENSION_TRAINING',
+          ]
+          for option in disable_options:
+              enabled = f'set_overridable_option({option} ON)'
+              disabled = f'set_overridable_option({option} OFF)'
+              if preset.count(enabled) != 1:
+                  raise SystemExit(f'Expected exactly one enabled preset entry for {option}; refusing an unsafe patch.')
+              preset = preset.replace(enabled, disabled)
+          for option in ['EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR', 'EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP']:
+              required = f'set_overridable_option({option} ON)'
+              if preset.count(required) != 1:
+                  raise SystemExit(f'Required ExecuTorch extension is not enabled exactly once: {option}')
+          preset_path.write_text(preset)
+          print('ExecuTorch Android preset validated: FlatTensor + NamedDataMap ON; unused extensions OFF.')
+          PY
+          grep -Fq -- '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF' scripts/build_android_library.sh
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR ON)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP ON)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_XNNPACK OFF)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED OFF)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)' tools/cmake/preset/android.cmake
+          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING OFF)' tools/cmake/preset/android.cmake
           mkdir -p "$BUILD_AAR_DIR"
           ./scripts/build_android_library.sh
           test -s "$BUILD_AAR_DIR/executorch.aar"
