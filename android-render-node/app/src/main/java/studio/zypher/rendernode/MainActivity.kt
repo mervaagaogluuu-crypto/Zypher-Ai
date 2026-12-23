@@ -81,7 +81,16 @@ class MainActivity : Activity() {
                 } else {
                     "Android-Prozessdiagnose: kein passender ApplicationExitInfo-Datensatz verfügbar (PID=$benchmarkPid)."
                 }
-                resultText.text = "TEST FEHLGESCHLAGEN\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\n" + exitDetails + "\nBitte diesen vollständigen Fehlerbericht kopieren."
+                // On Android 12+ the system may provide the native tombstone/trace for a crashed process.
+                // Capture it from the surviving UI process so SIGABRT can be diagnosed without ADB.
+                val nativeTrace = if (exitInfo != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        exitInfo.traceInputStream?.bufferedReader()?.use { it.readText().takeLast(18000) }
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else null
+                val traceDetails = nativeTrace?.let { "\\nNATIVE_CRASH_TRACE (letzte bis zu 18000 Zeichen):\\n" + it }
+                    ?: "\\nNATIVE_CRASH_TRACE: Android hat für diesen Absturz keinen lesbaren Trace bereitgestellt."
+                resultText.text = "TEST FEHLGESCHLAGEN\\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\\n" + exitDetails + traceDetails + "\\nBitte diesen vollständigen Fehlerbericht kopieren."
                 lastReport = resultText.text.toString()
                 return
             }
@@ -365,7 +374,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.7")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.9")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -633,7 +642,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.2.7").put("coreVersion", "0.06")
+            .put("appVersion", "1.2.9").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
