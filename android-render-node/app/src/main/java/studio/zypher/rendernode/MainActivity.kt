@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var benchmarkStartedAt = 0L
     private var lastBenchmarkProgressAt = 0L
     private var lastBenchmarkPhase = "Noch keine Rückmeldung vom Benchmark-Prozess."
+    private var benchmarkPid = 0
     private val benchmarkWatchdog = object : Runnable {
         override fun run() {
             if (!testRunning) return
@@ -70,7 +71,17 @@ class MainActivity : Activity() {
                 testRunning = false
                 stopButton.isEnabled = false
                 setStatus("Benchmark-Prozess unerwartet beendet.", progressBar.progress)
-                resultText.text = "TEST FEHLGESCHLAGEN\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\nBitte Ergebnis kopieren und den Fehlerbericht sichern."
+                val exitInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && benchmarkPid > 0) {
+                    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                        .getHistoricalProcessExitReasons(packageName, benchmarkPid, 5)
+                        .firstOrNull()
+                } else null
+                val exitDetails = if (exitInfo != null) {
+                    "Android-Prozessdiagnose: PID ${exitInfo.pid} · reason=${exitInfo.reason} · status=${exitInfo.status} · Zeit=${exitInfo.timestamp} · Beschreibung=${exitInfo.description ?: "keine"}"
+                } else {
+                    "Android-Prozessdiagnose: kein passender ApplicationExitInfo-Datensatz verfügbar (PID=$benchmarkPid)."
+                }
+                resultText.text = "TEST FEHLGESCHLAGEN\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\n" + exitDetails + "\nBitte diesen vollständigen Fehlerbericht kopieren."
                 lastReport = resultText.text.toString()
                 return
             }
@@ -88,7 +99,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 "studio.zypher.rendernode.action.BENCHMARK_PROGRESS" -> {
-                    val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
+                    benchmarkPid = intent.getIntExtra("pid", benchmarkPid)\n                    val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
                     val percent = intent.getIntExtra("percent", 0)
                     lastBenchmarkProgressAt = SystemClock.elapsedRealtime()
                     lastBenchmarkPhase = phase + " · " + percent + " %"
@@ -535,11 +546,14 @@ internal fun runCore006VulkanComparisonTest(
         val vectors = metadata.getJSONArray("testVectors")
         require(vectors.length() == 5) { "Core 0.06 benötigt exakt fünf gemeinsame Testvektoren." }
         checkSafety()
-        onProgress("Lade CPU-Modell …", 12)
+        onProgress("Kopiere CPU-Modell aus App-Assets …", 11)
         val cpuFile = assetFile(cpuModelName)
+        require(cpuFile.length() > 0L) { "CPU-Modell ist nach dem Kopieren leer." }
+        onProgress("CPU-Modell bereit · ${cpuFile.length()} Bytes · ExecuTorch Module.load startet", 12)
         val cpuLoadStart = SystemClock.elapsedRealtimeNanos()
         val cpuModule = Module.load(cpuFile.absolutePath)
         val cpuLoadMs = (SystemClock.elapsedRealtimeNanos() - cpuLoadStart) / 1_000_000.0
+        onProgress("CPU-Modell erfolgreich geladen · ${"%.1f".format(java.util.Locale.US, cpuLoadMs)} ms", 15)
         checkSafety()
         onProgress("Lade Vulkan-partitioniertes Modell …", 18)
         val gpuFile = assetFile(gpuModelName)
