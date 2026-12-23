@@ -562,8 +562,170 @@ class MainActivity : Activity() {
             13f
         ))
         trainingContent.addView(pipelineSteps)
+
+        val controlCard = card()
+        controlCard.addView(text("TRAININGSSYSTEM VERBINDEN", 11f, 0xFF9BAAC0.toInt()))
+        controlCard.addView(text("Der Import läuft auf deinem Trainingsrechner. Verbinde die App über eine HTTPS-Adresse und einen Zugriffstoken.", 12f))
+        val trainingPrefs = getSharedPreferences("zypher_training_api", MODE_PRIVATE)
+        val endpointInput = android.widget.EditText(this).apply {
+            hint = "https://dein-trainingsserver.example"
+            setSingleLine(true)
+            setText(trainingPrefs.getString("endpoint", ""))
+            setTextColor(0xFFF4F7FB.toInt())
+            setHintTextColor(0xFF8290A4.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(0xFF0D1420.toInt())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val tokenInput = android.widget.EditText(this).apply {
+            hint = "Training API Token"
+            setSingleLine(true)
+            setText(trainingPrefs.getString("token", ""))
+            setTextColor(0xFFF4F7FB.toInt())
+            setHintTextColor(0xFF8290A4.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(0xFF0D1420.toInt())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val connectionStatus = text("Nicht verbunden · Trainingsserver noch nicht eingerichtet.", 12f)
+        val trainingStatus = text("Kein Importauftrag geladen.", 12f)
+        val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        val trainingLog = text("", 11f, 0xFF9BAAC0.toInt())
+        var trainingConnected = false
+        var activeTrainingJobId = ""
+        fun trainingClient(): TrainingApiClient {
+            val endpoint = endpointInput.text.toString().trim()
+            val token = tokenInput.text.toString().trim()
+            require(endpoint.startsWith("https://", ignoreCase = true)) { "Bitte eine HTTPS-Adresse eintragen." }
+            require(token.length >= 32) { "Der API-Token muss mindestens 32 Zeichen haben." }
+            trainingPrefs.edit().putString("endpoint", endpoint).putString("token", token).apply()
+            return TrainingApiClient(endpoint, token)
+        }
+        fun renderTrainingJob(job: TrainingJob?) {
+            if (job == null) {
+                trainingStatus.text = "Kein Importauftrag vorhanden."
+                trainingProgress.progress = 0
+                trainingLog.text = ""
+                activeTrainingJobId = ""
+                return
+            }
+            activeTrainingJobId = job.id
+            trainingProgress.progress = job.progress
+            trainingStatus.text = "Status: ${job.status} · ${job.phase}\nFortschritt: ${job.progress} % · Fertige Clips: ${job.completedClips} · Duplikate: ${job.duplicates}\n${job.message}"
+            trainingLog.text = job.logTail
+            if (job.status != "running") activeTrainingJobId = ""
+        }
+        val trainingPoll = object : Runnable {
+            override fun run() {
+                if (activeTrainingJobId.isBlank()) return
+                worker.execute {
+                    try {
+                        val job = trainingClient().current()
+                        runOnUiThread {
+                            renderTrainingJob(job)
+                            if (activeTrainingJobId.isNotBlank()) mainHandler.postDelayed(this, 5000L)
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread { connectionStatus.text = "Verbindung unterbrochen: ${error.message}" }
+                        mainHandler.postDelayed(this, 10000L)
+                    }
+                }
+            }
+        }
+        controlCard.addView(text("SERVER-URL", 11f, 0xFF9BAAC0.toInt()))
+        controlCard.addView(endpointInput)
+        controlCard.addView(text("ZUGRIFFSTOKEN", 11f, 0xFF9BAAC0.toInt()))
+        controlCard.addView(tokenInput)
+        controlCard.addView(action("VERBINDUNG TESTEN") {
+            try {
+                val client = trainingClient()
+                connectionStatus.text = "Verbindung wird geprüft …"
+                worker.execute {
+                    try {
+                        val health = client.health()
+                        runOnUiThread {
+                            trainingConnected = health == "online"
+                            connectionStatus.text = if (trainingConnected) "Verbunden · Core 0.13 Trainingsworker online." else "Worker meldet unerwarteten Status: $health"
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            trainingConnected = false
+                            connectionStatus.text = "Verbindung fehlgeschlagen: ${error.message}"
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                connectionStatus.text = error.message
+            }
+        })
+        controlCard.addView(connectionStatus)
+        controlCard.addView(action("ANIMATION2CODE-IMPORT STARTEN") {
+            if (!trainingConnected) {
+                Toast.makeText(this, "Bitte zuerst die Verbindung testen.", Toast.LENGTH_LONG).show()
+            } else {
+                try {
+                    val client = trainingClient()
+                    trainingStatus.text = "Importauftrag wird gestartet …"
+                    worker.execute {
+                        try {
+                            val job = client.start()
+                            runOnUiThread {
+                                renderTrainingJob(job)
+                                if (activeTrainingJobId.isNotBlank()) mainHandler.post(trainingPoll)
+                            }
+                        } catch (error: Exception) {
+                            runOnUiThread { trainingStatus.text = "Start fehlgeschlagen: ${error.message}" }
+                        }
+                    }
+                } catch (error: Exception) {
+                    trainingStatus.text = error.message
+                }
+            }
+        })
+        controlCard.addView(action("STATUS AKTUALISIEREN") {
+            try {
+                val client = trainingClient()
+                worker.execute {
+                    try {
+                        val job = client.current()
+                        runOnUiThread {
+                            renderTrainingJob(job)
+                            if (activeTrainingJobId.isNotBlank()) mainHandler.post(trainingPoll)
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread { trainingStatus.text = "Statusabfrage fehlgeschlagen: ${error.message}" }
+                    }
+                }
+            } catch (error: Exception) {
+                trainingStatus.text = error.message
+            }
+        })
+        controlCard.addView(action("IMPORT ABBRECHEN") {
+            val jobId = activeTrainingJobId
+            if (jobId.isBlank()) {
+                Toast.makeText(this, "Kein laufender Importauftrag.", Toast.LENGTH_SHORT).show()
+            } else {
+                mainHandler.removeCallbacks(trainingPoll)
+                worker.execute {
+                    try {
+                        val job = trainingClient().cancel(jobId)
+                        runOnUiThread { renderTrainingJob(job) }
+                    } catch (error: Exception) {
+                        runOnUiThread { trainingStatus.text = "Abbruch fehlgeschlagen: ${error.message}" }
+                    }
+                }
+            }
+        })
+        controlCard.addView(trainingProgress)
+        controlCard.addView(trainingStatus)
+        controlCard.addView(trainingLog)
+        controlCard.addView(text("Sicherheit: HTTPS und Bearer-Token sind Pflicht. Der Server erlaubt nur den geprüften Animation2Code-Datensatz; Checkpoints bleiben auf dem Trainingssystem erhalten.", 11f, 0xFF9BAAC0.toInt()))
+        trainingContent.addView(controlCard)
         trainingContent.addView(text(
-            "Hinweis: Der Datenimport läuft auf dem Trainingssystem, nicht im Hintergrund auf diesem Smartphone. Diese App zeigt den echten Implementierungsstand und schaltet keine Videogenerierung vorzeitig frei.",
+            "Hinweis: Der Import wird vom verbundenen Trainingssystem ausgeführt. Die Android-App steuert den Auftrag und zeigt Statusdaten an; sie führt die Videodatenverarbeitung nicht lokal aus.",
             12f, 0xFF9BAAC0.toInt()
         ))
         val trainingPage = scrollPage(trainingContent)
