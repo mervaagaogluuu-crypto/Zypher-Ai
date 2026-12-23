@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private var lastWallTimeMs = 0L
     private val worker = Executors.newSingleThreadExecutor()
     private var pendingSoakDuration: Int? = null
+    private var pendingCoreModelSoakDuration: Int? = null
     private val notificationPermissionRequestCode = 47008
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +102,9 @@ class MainActivity : Activity() {
         content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
         content.addView(action("ZYPHER AI CORE 0.06: GROSSES MODELL") { runCoreModelInference006() })
         content.addView(action("CORE 0.06: CPU- GEGEN VULKAN-GPU-TEST") { runCore006VulkanComparison() })
+        content.addView(action("CORE 0.06 CPU/VULKAN: 5 MINUTEN") { runCore006ModelSoakTest(5) })
+        content.addView(action("CORE 0.06 CPU/VULKAN: 15 MINUTEN") { runCore006ModelSoakTest(15) })
+        content.addView(action("CORE 0.06 CPU/VULKAN: 30 MINUTEN") { runCore006ModelSoakTest(30) })
         content.addView(heading("Live-Gerätemonitor"))
         liveTrackingText = body("Messung startet …")
         content.addView(liveTrackingText)
@@ -199,7 +203,7 @@ class MainActivity : Activity() {
                 .put("executorchGpuDelegateConfirmed", delegateConfirmed)
             val report = JSONObject()
                 .put("diagnostic", "zypher-full-device-diagnostics")
-                .put("appVersion", "1.1.0")
+                .put("appVersion", "1.1.1")
                 .put("device", Build.MODEL)
                 .put("durationMs", (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
                 .put("checks", checks)
@@ -216,6 +220,55 @@ class MainActivity : Activity() {
         worker.execute {
             val result = runZypherCoreModelInference(this@MainActivity)
             runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
+    private fun runCore006ModelSoakTest(durationMinutes: Int) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingCoreModelSoakDuration = durationMinutes
+            resultText.text = "Benachrichtigungsberechtigung wird für den sichtbaren Hintergrundtest benötigt."
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionRequestCode)
+            return
+        }
+        resultText.text = "Core 0.06 CPU-/Vulkan-Modell-Dauerlast startet. Display darf danach ausgeschaltet werden …"
+        try {
+            startForegroundService(Intent(this, BenchmarkKeepAliveService::class.java))
+        } catch (error: Exception) {
+            resultText.text = "Hintergrunddienst konnte nicht gestartet werden: ${error.message}. Test wurde nicht gestartet."
+            return
+        }
+        worker.execute {
+            try {
+                val report = runCore006ModelSoakTest(this@MainActivity, durationMinutes) { progress ->
+                    runOnUiThread { resultText.text = progress }
+                }
+                val compact = buildString {
+                    append("ZYPHER AI – CORE 0.06 CPU/VULKAN-DAUERLAST\n")
+                    append("Status: ").append(report.optString("status")).append("\n")
+                    append("Geplant: ").append(report.optInt("requestedDurationMinutes")).append(" Min. | Gemessen: ")
+                    append(String.format(Locale.US, "%.1f s", report.optDouble("actualDurationSeconds"))).append("\n")
+                    append("Zyklen: ").append(report.optInt("benchmarkCycles")).append("\n")
+                    append("CPU-Inferenzen: ").append(report.optInt("cpuMeasuredInferences"))
+                        .append(" | Vulkan-Inferenzen: ").append(report.optInt("vulkanMeasuredInferences")).append("\n")
+                    append("CPU-Median: ").append(String.format(Locale.US, "%.4f ms", report.optDouble("cpuMedianInferenceTimeMs", Double.NaN)))
+                        .append(" | Vulkan-Median: ").append(String.format(Locale.US, "%.4f ms", report.optDouble("vulkanMedianInferenceTimeMs", Double.NaN))).append("\n")
+                    append("Vulkan-Speedup: ").append(String.format(Locale.US, "%.2f x", report.optDouble("vulkanSpeedupVsCpu", Double.NaN))).append("\n")
+                    append("Numerische Vergleiche gültig: ").append(report.optBoolean("allMeasuredComparisonsValid")).append("\n")
+                    append("Max. Akkutemperatur: ").append(report.opt("peakBatteryTemperatureC")).append(" °C\n")
+                    append("Thermalstatus: ").append(report.optInt("peakAndroidThermalStatus"))
+                        .append(" | Max. PSS: ").append(report.optInt("peakProcessPssKb")).append(" KB\n")
+                    append("Schutzpause: ").append(report.optLong("pausedSeconds")).append(" s\n")
+                    if (report.has("safetyStopReason") && !report.isNull("safetyStopReason")) append("Grund: ").append(report.optString("safetyStopReason")).append("\n")
+                    if (report.has("error")) append("Fehler: ").append(report.optString("error")).append("\n")
+                }
+                lastDetailedReport = report.toString(2)
+                lastCompactReport = compact
+                runOnUiThread { resultText.text = compact }
+            } finally {
+                stopService(Intent(this@MainActivity, BenchmarkKeepAliveService::class.java))
+            }
         }
     }
 
@@ -251,7 +304,7 @@ class MainActivity : Activity() {
             val blocked = memory.lowMemory || memory.availMem < 512L * 1024L * 1024L ||
                 thermal >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemp >= 420
             val report = JSONObject().put("test", "zypher-unified-performance-benchmark")
-                .put("appVersion", "1.1.0").put("safetyPreflight", safety)
+                .put("appVersion", "1.1.1").put("safetyPreflight", safety)
             if (blocked) {
                 report.put("status", "stopped_by_safety_guard")
                     .put("note", "Belastungstest aus Sicherheitsgründen nicht gestartet: Gerät zu warm oder zu wenig freier RAM. Abkühlen lassen bzw. Apps schließen.")
@@ -276,10 +329,13 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == notificationPermissionRequestCode) {
+            val coreDuration = pendingCoreModelSoakDuration
             val duration = pendingSoakDuration
+            pendingCoreModelSoakDuration = null
             pendingSoakDuration = null
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && duration != null) {
-                runThermalSoakTest(duration)
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (coreDuration != null) runCore006ModelSoakTest(coreDuration)
+                else if (duration != null) runThermalSoakTest(duration)
             } else {
                 resultText.text = "Benachrichtigungen sind nicht erlaubt. Bitte erlaube sie in den Android-App-Einstellungen für Zypher AI. Der Belastungstest wurde nicht gestartet."
                 Toast.makeText(this, "Benachrichtigungserlaubnis benötigt", Toast.LENGTH_LONG).show()
@@ -656,7 +712,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -684,7 +740,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.05")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -694,7 +750,7 @@ private fun runZypherCoreModelInference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.05-multi-vector-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.05")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -790,7 +846,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
         val allCorrect = passedVectors == vectors.length()
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("architecture", metadata.optString("architecture"))
@@ -824,7 +880,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.06")
             .put("status", "stopped_by_safety_guard")
             .put("modelLoaded", false)
@@ -834,7 +890,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     } catch (error: Throwable) {
         JSONObject()
             .put("test", "zypher-ai-core-0.06-scaled-mlp-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.06")
             .put("model", modelName)
             .put("modelLoaded", false)
@@ -939,7 +995,7 @@ private fun runCore006VulkanComparisonTest(context: Context): JSONObject {
         val allCorrect = passed == vectors.length()
         JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.1.0")
+            .put("appVersion", "1.1.1")
             .put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
