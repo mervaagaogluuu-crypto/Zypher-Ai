@@ -14,11 +14,8 @@ import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -47,7 +44,6 @@ object BenchmarkControl {
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private var server: RenderNodeServer? = null
     private lateinit var statusText: TextView
     private lateinit var progressText: TextView
@@ -262,7 +258,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         if (isFinishing && testRunning) BenchmarkControl.stopRequested = true
         worker.shutdownNow()
         server?.stop()
