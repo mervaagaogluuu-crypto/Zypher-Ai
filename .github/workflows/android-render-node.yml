@@ -24,6 +24,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Prepare persistent Android update-signing key
+        env:
+          ZYPHER_DEBUG_KEYSTORE_BASE64: ${{ secrets.ZYPHER_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ZYPHER_DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Missing repository Actions secret ZYPHER_DEBUG_KEYSTORE_BASE64. Add the provided persistent development keystore before building."
+            exit 1
+          fi
+          printf '%s' "$ZYPHER_DEBUG_KEYSTORE_BASE64" | base64 --decode > android-render-node/zypher-debug.keystore
+          test -s android-render-node/zypher-debug.keystore
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -236,20 +247,14 @@ jobs:
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
-        env:
-          ZYPHER_DEBUG_KEYSTORE_BASE64: ${{ secrets.ZYPHER_DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           command -v glslc
           glslc --version
-          if [ -z "${ZYPHER_DEBUG_KEYSTORE_BASE64:-}" ]; then
-            echo "::error::Missing repository Actions secret ZYPHER_DEBUG_KEYSTORE_BASE64. Configure the persistent debug signing key before building update-compatible APKs."
-            exit 1
-          fi
-          printf '%s' "$ZYPHER_DEBUG_KEYSTORE_BASE64" | base64 --decode > android-render-node/zypher-debug.keystore
-          test -s android-render-node/zypher-debug.keystore
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
+          grep -Fq "53:2B:18:E8:B2:C9:B1:1C:83:7C:06:EA:3E:A7:A4:EB:21:BD:BC:4E:D4:B2:00:4F:00:CB:BD:66:FC:1C:33:16" /tmp/zypher-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libexecutorch.so"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
