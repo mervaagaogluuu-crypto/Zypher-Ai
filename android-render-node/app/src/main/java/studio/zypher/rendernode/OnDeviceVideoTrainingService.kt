@@ -162,8 +162,11 @@ class OnDeviceVideoTrainingService : Service() {
         val level = battery?.getIntExtra("level", -1) ?: -1
         val scale = battery?.getIntExtra("scale", 100) ?: 100
         val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
+        val batteryStatus = battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
         val power = getSystemService(POWER_SERVICE) as PowerManager
-        if (percent < 25 && !power.isInteractive) throw IllegalStateException("Akku unter 25 %. Bitte laden und den Import erneut starten.")
+        if (percent in 0..24 && !charging) throw IllegalStateException("Akku unter 25 %. Bitte laden und den Import erneut starten.")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
             throw IllegalStateException("Smartphone ist zu heiß. Abkühlen lassen und später erneut starten.")
     }
