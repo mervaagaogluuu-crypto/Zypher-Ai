@@ -518,7 +518,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.10 is the single video-first training workspace. Legacy
+        // Core 0.13 is the single on-device video training workspace. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -526,30 +526,30 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Video-Datenpipeline"))
-        val core010Card = card()
-        core010Card.addView(text("CORE 0.12 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
-        core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
-        core010Card.addView(text(
-            "Core 0.12 ergänzt resumierbare Dataset-Downloads über den Hugging-Face-Cache, dauerhafte Clip-Checkpoints, atomare Statusdateien, SHA-256-Prüfung und erneute Verarbeitung unvollständiger Clips. Die Pipeline läuft derzeit auf dem Trainingssystem, nicht als Android-Hintergrunddienst.",
+        val core013Card = card()
+        core013Card.addView(text("CORE 0.13 · ON-DEVICE VIDEO PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core013Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
+        core013Card.addView(text(
+            "Core 0.13 lädt freigegebene Clips direkt auf das Smartphone, extrahiert Frames mit Android MediaMetadataRetriever und speichert Checkpoints lokal. Kein PC und kein externer Trainingsserver erforderlich.",
             13f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Aktive Startquelle: Animation2Code · CC BY 4.0 · 1.069 Webanimations-Beispiele. Diese Quelle testet zeitliche Animation und Bewegungsaufbereitung, enthält aber kein Anime-Kampfmaterial.",
             13f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Anime-Daten: noch keine Quelle mit geklärten kommerziellen KI-Trainingsrechten freigegeben. Nicht-kommerzielle oder rechtlich ungeklärte Quellen werden automatisch blockiert.",
             13f
         ))
-        core010Card.addView(text(
-            "Pipeline-Tests: Lizenzfilter, Item-Rechte, Creator-Provenienz und Checkpoint-Wiederaufnahme werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
+        core013Card.addView(text(
+            "On-Device-Pipeline: Lizenzfilter, Creator-Provenienz, SHA-256-Deduplizierung und lokale Checkpoint-Wiederaufnahme. Frame-Sequenzen sind noch keine Modell-Latents.",
             12f
         ))
-        core010Card.addView(text(
-            "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte, Android-Inferenz und Videogenerierung.",
+        core013Card.addView(text(
+            "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte und Videogenerierung.",
             12f
         ))
-        trainingContent.addView(core010Card)
+        trainingContent.addView(core013Card)
         val pipelineSteps = card()
         pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
         pipelineSteps.addView(text(
@@ -562,8 +562,45 @@ class MainActivity : Activity() {
             13f
         ))
         trainingContent.addView(pipelineSteps)
+        val onDeviceCard = card()
+        onDeviceCard.addView(text("ON-DEVICE TRAINING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Datendownload und Frame-Aufbereitung laufen direkt auf diesem Smartphone. Kein PC, kein externer Server und keine Python-Installation erforderlich.", 13f))
+        val trainingPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+        val trainingStatus = text("Noch kein Import gestartet.", 12f)
+        val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = trainingPrefs.getInt("progress", 0) }
+        val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
+        fun refreshOnDeviceStatus() {
+            val state = trainingPrefs.getString("status", "idle") ?: "idle"
+            val titleText = trainingPrefs.getString("title", "Noch kein Import gestartet") ?: "Noch kein Import gestartet"
+            trainingStatus.text = "$titleText · $state"
+            trainingProgress.progress = trainingPrefs.getInt("progress", 0)
+            trainingDetail.text = trainingPrefs.getString("message", "") ?: ""
+        }
+        val statusPoll = object : Runnable {
+            override fun run() {
+                refreshOnDeviceStatus()
+                if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") mainHandler.postDelayed(this, 2000L)
+            }
+        }
+        onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
+            val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_START)
+            try { startForegroundService(startIntent); trainingStatus.text = "Lokaler Import wird gestartet …"; mainHandler.removeCallbacks(statusPoll); mainHandler.post(statusPoll) }
+            catch (error: Exception) { trainingStatus.text = "Start fehlgeschlagen: ${error.message}" }
+        })
+        onDeviceCard.addView(action("IMPORT PAUSIEREN") {
+            val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP)
+            try { startService(stopIntent); trainingStatus.text = "Pause angefordert …" }
+            catch (error: Exception) { trainingStatus.text = "Pause fehlgeschlagen: ${error.message}" }
+        })
+        onDeviceCard.addView(trainingProgress)
+        onDeviceCard.addView(trainingStatus)
+        onDeviceCard.addView(trainingDetail)
+        onDeviceCard.addView(text("Pro Durchlauf maximal 25 Clips mit jeweils bis zu 12 Frames. Checkpoints erlauben die Fortsetzung. Bei wenig Speicher oder kritischer Temperatur wird sicher gestoppt.", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Wichtig: Das ist lokale Datenerfassung und Frame-Aufbereitung. Das Training eines großen Video-Modells und die Videogenerierung sind damit noch nicht freigeschaltet.", 11f, 0xFF9BAAC0.toInt()))
+        trainingContent.addView(onDeviceCard)
+        refreshOnDeviceStatus()
         trainingContent.addView(text(
-            "Hinweis: Der Datenimport läuft auf dem Trainingssystem, nicht im Hintergrund auf diesem Smartphone. Diese App zeigt den echten Implementierungsstand und schaltet keine Videogenerierung vorzeitig frei.",
+            "Hinweis: Die Datenaufbereitung läuft lokal auf diesem Smartphone als sichtbarer Android-Vordergrunddienst. Sie schaltet keine Videogenerierung vorzeitig frei.",
             12f, 0xFF9BAAC0.toInt()
         ))
         val trainingPage = scrollPage(trainingContent)
