@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -48,6 +48,13 @@ jobs:
         run: |
           python -m pip install "executorch==1.5.1"
           python -c "import torch, executorch; print('PyTorch', torch.__version__); print('ExecuTorch exporter ready')"
+      - name: Validate Zypher Core 0.09 own video model and training pipeline
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python test_zypher_video_v001.py
+          python train_zypher_video_v001.py --dataset unused.pt --smoke-test --steps 2 --output /tmp/zypher_video_v001_smoke.pt
+          test -s /tmp/zypher_video_v001_smoke.pt
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
