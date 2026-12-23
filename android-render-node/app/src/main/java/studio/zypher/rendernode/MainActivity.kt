@@ -90,7 +90,11 @@ class MainActivity : Activity() {
             addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
             addAction("studio.zypher.rendernode.action.BENCHMARK_RESULT")
         }
-        registerReceiver(benchmarkReceiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(benchmarkReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(benchmarkReceiver, filter)
+        }
         startLocalServer()
         updateDeviceStatus()
     }
