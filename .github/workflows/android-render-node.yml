@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.7.0 Android Render Node
+name: Build Zypher AI 1.6.1 Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # CI memory tuning is defined in android-render-node/gradle.properties.
 
