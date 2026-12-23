@@ -1,7 +1,7 @@
 # Persistent signing-key verification build trigger
 name: Build Zypher AI 1.9.0 Core 0.13 On-Device Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
-# Core 0.12 adds resumable ingestion tests; CI memory tuning is defined in android-render-node/gradle.properties.
+# Core 0.13 validates the on-device Android data pipeline; CI memory tuning is defined in android-render-node/gradle.properties.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
