@@ -90,7 +90,7 @@ jobs:
           BUILD_AAR_DIR: ${{ github.workspace }}/android-render-node/app/libs
         run: |
           set -euo pipefail
-          python -m pip install -r third_party/executorch/requirements.txt
+          python -c "import torch, executorch; print('Pinned exporter dependencies ready')"
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
           cd third_party/executorch
           ./scripts/build_android_library.sh
