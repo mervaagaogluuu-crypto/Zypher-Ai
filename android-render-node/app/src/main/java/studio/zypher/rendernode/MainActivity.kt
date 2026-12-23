@@ -509,7 +509,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.0")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.1")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -777,7 +777,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.3.0").put("coreVersion", "0.06")
+            .put("appVersion", "1.3.1").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
