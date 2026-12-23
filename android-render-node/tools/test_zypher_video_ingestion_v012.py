@@ -51,7 +51,6 @@ class Core012IngestionTests(unittest.TestCase):
             (frames / "frame_00002.jpg").write_bytes(b"frame2")
             import zypher_video_ingestion_v012 as module
             digest = module.sha256_file(clip / "animation.mp4")
-            out.mkdir(parents=True)
             atomic_json(out / "test_train_checkpoint.json", {
                 "pipeline": PIPELINE_VERSION, "source_id": "test", "split": "train",
                 "duplicate_count": 0, "clips": {"clip-a": {
