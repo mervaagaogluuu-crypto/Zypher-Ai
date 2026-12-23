@@ -45,7 +45,7 @@ class BenchmarkKeepAliveService : Service() {
                 updateProgress(this, "Core 0.06 Test gestartet", "Benchmark-Prozess aktiv · Initialisiere Test …", 1)
                 sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
                     .putExtra("phase", "Benchmark-Prozess gestartet · Initialisiere Test …")
-                    .putExtra("percent", 1))
+                    .putExtra("percent", 1).putExtra("pid", android.os.Process.myPid()))
                 worker.execute {
                     val report = try {
                         runCore006VulkanComparisonTest(applicationContext, { phase, percent ->
@@ -53,7 +53,7 @@ class BenchmarkKeepAliveService : Service() {
                             val detail = percent.toString() + " % · Laufzeit " + elapsed + " Sek."
                             updateProgress(this, phase, detail, percent)
                             sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
-                                .putExtra("phase", phase).putExtra("percent", percent))
+                                .putExtra("phase", phase).putExtra("percent", percent).putExtra("pid", android.os.Process.myPid()))
                         }, { BenchmarkControl.stopRequested })
                     } catch (error: Throwable) {
                         // Never leave the Activity with only its default "not executed" label
@@ -73,7 +73,7 @@ class BenchmarkKeepAliveService : Service() {
             } else {
                 sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
                     .putExtra("phase", "Core-0.06-Test läuft bereits.")
-                    .putExtra("percent", 1))
+                    .putExtra("percent", 1).putExtra("pid", android.os.Process.myPid()))
             }
         }
         return START_NOT_STICKY
