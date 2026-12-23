@@ -99,7 +99,8 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 "studio.zypher.rendernode.action.BENCHMARK_PROGRESS" -> {
-                    benchmarkPid = intent.getIntExtra("pid", benchmarkPid)\n                    val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
+                    benchmarkPid = intent.getIntExtra("pid", benchmarkPid)
+                    val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
                     val percent = intent.getIntExtra("percent", 0)
                     lastBenchmarkProgressAt = SystemClock.elapsedRealtime()
                     lastBenchmarkPhase = phase + " · " + percent + " %"
