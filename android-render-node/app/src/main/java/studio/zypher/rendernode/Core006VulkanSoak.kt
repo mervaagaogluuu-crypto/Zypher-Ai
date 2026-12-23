@@ -166,7 +166,7 @@ internal fun runCore006ModelSoakTest(context: Context, minutes: Int, progress: (
             .put("gpuConfirmationBasis", "Vulkan-partitioned Core 0.06 PTE loaded through executorch-android-vulkan; repeated forward calls matched CPU/reference outputs. Per-operator ETDump timing is not included.")
             .put("safetyStopReason", stopReason ?: JSONObject.NULL).put("samples", samples)
     } catch (e: Throwable) {
-        JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-soak").put("appVersion", "1.1.1")
+        return JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-soak").put("appVersion", "1.1.1")
             .put("status", "failed").put("benchmarkCycles", cycles).put("errorType", e.javaClass.simpleName)
             .put("error", e.message ?: "Unknown Core 0.06 soak-test error")
     }
