@@ -99,8 +99,7 @@ def prepare_dataset(source: dict[str, Any], source_root: Path, output: Path,
         "frames_are_latents":False,"training_ready":False,
         "blocked_reason":"Zypher-owned video encoder and conditioning encoder are not integrated yet.","clips":records}
     manifest_path = output / f"{source['id']}_{split}_manifest.json"
-    manifest_path.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"
-",encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
     return {"manifest":str(manifest_path),"clips":len(records),"duplicates":duplicates}
 
 def main() -> None:
