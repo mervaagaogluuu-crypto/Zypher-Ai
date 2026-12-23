@@ -219,6 +219,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runCore006VulkanComparison() {
+        resultText.text = "Core 0.06 CPU- gegen Vulkan-GPU-Inferenz läuft …"
+        worker.execute {
+            val result = runCore006VulkanComparisonTest(this@MainActivity)
+            runOnUiThread { resultText.text = result.toString(2) }
+        }
+    }
+
     private fun runCoreModelInference006() {
         resultText.text = "Zypher AI Core 0.06 lädt das größere neuronale Modell …"
         worker.execute {
@@ -837,7 +845,7 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
     }
 }
 
-private fun runCore006VulkanComparison(context: Context): JSONObject {
+private fun runCore006VulkanComparisonTest(context: Context): JSONObject {
     val cpuModelName = "zypher_core_mlp_v006.pte"
     val gpuModelName = "zypher_core_mlp_v006_vulkan.pte"
     val metadataName = "zypher_core_mlp_v006.json"
