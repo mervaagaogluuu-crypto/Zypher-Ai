@@ -1,0 +1,348 @@
+package studio.zypher.rendernode
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Core 0.13 on-device data preparation.
+ * Downloads one approved clip at a time, extracts a small frame sequence with
+ * Android MediaMetadataRetriever, and persists a resumable checkpoint locally.
+ * No PC, Python runtime, FFmpeg binary, or remote training server is required.
+ */
+class OnDeviceVideoTrainingService : Service() {
+    private val cancelled = AtomicBoolean(false)
+    @Volatile private var workerActive = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startForeground(NOTIFICATION_ID, notification("Core 0.13 wird vorbereitet", "Lokale Videoaufbereitung auf diesem Smartphone", 0))
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
+            setReferenceCounted(false)
+            acquire(4L * 60L * 60L * 1000L)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            if (workerActive) {
+                cancelled.set(true)
+                update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+            } else {
+                update("Import pausiert", "Kein aktiver Worker. Der nächste Start setzt am letzten Checkpoint fort.", prefs.getInt("progress", 0), "paused")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_START && !workerActive) {
+            cancelled.set(false)
+            workerActive = true
+            Thread({ runPipeline(startId) }, "ZypherOnDeviceData").start()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun runPipeline(startId: Int) {
+        try {
+            update("Datensatz wird geprüft", "Prüfe freigegebene Quelle und lokalen Speicher.", 1, "running")
+            checkStorage()
+            val checkpoint = loadCheckpoint()
+            val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
+            val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
+            val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
+            val tree = listDatasetFiles()
+            val allVideos = tree.filter { it.endsWith("/animation.mp4") && it.contains("/data/train/") }.sorted()
+            if (allVideos.isEmpty()) throw IllegalStateException("Keine passenden Trainingsclips im Datensatz gefunden.")
+            val videos = allVideos.filter { path ->
+                val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
+                !completedIds.contains(clipId)
+            }.take(MAX_CLIPS_PER_RUN)
+            if (videos.isEmpty()) {
+                update("Datensatz bereits vollständig aufbereitet", "${completedIds.size} Clips sind lokal gespeichert.", 100, "completed")
+                return
+            }
+            val total = videos.size
+            var processedThisRun = 0
+            for (videoPath in videos) {
+                if (cancelled.get()) break
+                val clipId = videoPath.substringAfterLast('/').let { videoPath.removeSuffix("/$it").substringAfterLast('/') }
+                if (completedIds.contains(clipId)) {
+                    processedThisRun++
+                    update("Checkpoint wird fortgesetzt", "$processedThisRun von $total Clips in diesem Durchlauf geprüft.", (processedThisRun * 100 / total), "running")
+                    continue
+                }
+                val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
+                val metadataFile = downloadFile(metadataPath, File(cacheDir, "$clipId.metadata.json"))
+                val metadata = JSONObject(metadataFile.readText())
+                validateRights(metadata)
+                val videoFile = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
+                val digest = sha256(videoFile)
+                if (index.has(digest)) {
+                    completedIds.add(clipId)
+                    completed.put(clipId)
+                    checkpoint.put("completed", completed)
+                    saveCheckpoint(checkpoint)
+                    videoFile.delete()
+                    processedThisRun++
+                    continue
+                }
+                val frameCount = extractFrames(videoFile, clipId)
+                index.put(digest, clipId)
+                completedIds.add(clipId)
+                completed.put(clipId)
+                checkpoint.put("completed", completed)
+                checkpoint.put("sha256", index)
+                checkpoint.put("source", SOURCE_ID)
+                checkpoint.put("pipeline", "zypher-on-device-v0.13")
+                val records = checkpoint.optJSONArray("records") ?: JSONArray()
+                records.put(JSONObject()
+                    .put("clip_id", clipId)
+                    .put("source_id", SOURCE_ID)
+                    .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
+                    .put("creator_url", metadata.getString("url"))
+                    .put("license", metadata.optString("license", "CC-BY-4.0"))
+                    .put("sha256", digest)
+                    .put("frame_count", frameCount)
+                    .put("frames_directory", "frames/$clipId")
+                    .put("split", "train"))
+                checkpoint.put("records", records)
+                saveCheckpoint(checkpoint)
+                videoFile.delete()
+                metadataFile.delete()
+                processedThisRun++
+                val percent = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
+                update("Video lokal verarbeitet", "${completedIds.size} von ${allVideos.size} Clips · $clipId", percent, "running")
+            }
+            val overallProgress = (completedIds.size * 100 / allVideos.size).coerceIn(0, 100)
+            if (cancelled.get()) {
+                update("Import pausiert", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Checkpoint gespeichert.", overallProgress, "paused")
+            } else if (completedIds.size < allVideos.size) {
+                update("Batch abgeschlossen", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Erneut starten setzt mit dem nächsten Batch fort.", overallProgress, "paused")
+            } else {
+                update("Datensatz vollständig aufbereitet", "${completedIds.size} Clips lokal gespeichert.", 100, "completed")
+            }
+        } catch (error: Throwable) {
+            if (cancelled.get() || error is InterruptedException) {
+                update("Import pausiert", "Checkpoint gespeichert. Beim nächsten Start wird hier fortgesetzt.", prefs.getInt("progress", 0), "paused")
+            } else {
+                update("Aufbereitung fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+            }
+        } finally {
+            workerActive = false
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        }
+    }
+
+    private fun checkStorage() {
+        val free = filesDir.usableSpace
+        if (free < 750L * 1024L * 1024L) throw IllegalStateException("Zu wenig freier Speicher. Mindestens 750 MB werden für diesen Durchlauf benötigt.")
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val network = connectivity.activeNetwork
+        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+        if (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+            throw IllegalStateException("Bitte mit einem WLAN verbinden. Der Video-Datensatz wird nicht über mobile Daten geladen.")
+        val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra("level", -1) ?: -1
+        val scale = battery?.getIntExtra("scale", 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
+        val batteryStatus = battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        if (percent in 0..24 && !charging) throw IllegalStateException("Akku unter 25 %. Bitte laden und den Import erneut starten.")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
+            throw IllegalStateException("Smartphone ist zu heiß. Abkühlen lassen und später erneut starten.")
+    }
+
+    private fun listDatasetFiles(): List<String> {
+        val result = mutableListOf<String>()
+        var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
+        var pages = 0
+        while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
+            val connection = (URL(next).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000; readTimeout = 30000
+                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+            }
+            try {
+                if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
+                val array = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    if (item.optString("type") == "file") result.add(item.optString("path"))
+                }
+                next = connection.getHeaderField("Link")?.split(",")
+                    ?.firstOrNull { it.contains("rel=\"next\"") }
+                    ?.substringAfter('<')?.substringBefore('>') ?: ""
+            } finally { connection.disconnect() }
+        }
+        return result
+    }
+
+    private fun downloadFile(path: String, destination: File): File {
+        destination.parentFile?.mkdirs()
+        val part = File(destination.absolutePath + ".part")
+        val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
+        var offset = if (part.exists()) part.length() else 0L
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20000; readTimeout = 60000
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+            if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
+            if (code == 200 && offset > 0) { part.delete(); offset = 0 }
+            connection.inputStream.use { input ->
+                FileOutputStream(part, offset > 0).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelled.get()) throw InterruptedException("Import pausiert")
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (!part.renameTo(destination)) throw IllegalStateException("Temporäre Datei konnte nicht übernommen werden.")
+            return destination
+        } finally { connection.disconnect() }
+    }
+
+    private fun validateRights(metadata: JSONObject) {
+        val creator = metadata.optString("url")
+        if (!creator.startsWith("https://")) throw IllegalStateException("Clip ohne HTTPS-Creator-Provenienz wird blockiert.")
+        val license = metadata.optString("license", "CC-BY-4.0")
+        if (license !in setOf("CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION"))
+            throw IllegalStateException("Nicht freigegebene Lizenz: $license")
+        if (metadata.has("ai_training_allowed") && !metadata.optBoolean("ai_training_allowed"))
+            throw IllegalStateException("KI-Training für diesen Clip nicht erlaubt.")
+        if (metadata.has("commercial_use_allowed") && !metadata.optBoolean("commercial_use_allowed"))
+            throw IllegalStateException("Kommerzielle Nutzung für diesen Clip nicht erlaubt.")
+    }
+
+    private fun extractFrames(video: File, clipId: String): Int {
+        val destination = File(filesDir, "zypher-training/frames/$clipId")
+        destination.mkdirs()
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(video.absolutePath)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            if (durationMs < 250L) throw IllegalStateException("Clip ist zu kurz: $clipId")
+            val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
+            for (i in 0 until count) {
+                if (cancelled.get()) throw InterruptedException("Import pausiert")
+                val timeUs = (i.toLong() * durationMs * 1000L / count)
+                val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1)
+                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 384, 384)
+                else retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (bitmap != null) {
+                    val target = File(destination, "frame_${i.toString().padStart(3, '0')}.jpg")
+                    FileOutputStream(target).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                    bitmap.recycle()
+                }
+            }
+            val extracted = destination.listFiles()?.count { it.extension == "jpg" } ?: 0
+            if (extracted < 2) throw IllegalStateException("Zu wenige Frames aus $clipId extrahiert.")
+            return extracted
+        } finally { retriever.release() }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun loadCheckpoint(): JSONObject {
+        val file = File(filesDir, "zypher-training/checkpoint.json")
+        return if (file.isFile) JSONObject(file.readText()) else JSONObject()
+    }
+
+    private fun saveCheckpoint(checkpoint: JSONObject) {
+        val file = File(filesDir, "zypher-training/checkpoint.json")
+        file.parentFile?.mkdirs()
+        val temp = File(file.absolutePath + ".tmp")
+        FileOutputStream(temp).use { out ->
+            out.write(checkpoint.toString().toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
+        try {
+            java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (error: Exception) {
+            temp.delete()
+            throw IllegalStateException("Checkpoint konnte nicht atomar gespeichert werden.", error)
+        }
+    }
+
+    private fun update(title: String, message: String, progress: Int, status: String) {
+        prefs.edit().putString("title", title).putString("message", message)
+            .putInt("progress", progress).putString("status", status).apply()
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, notification(title, message, progress))
+    }
+
+    private fun notification(title: String, detail: String, progress: Int): Notification {
+        val open = PendingIntent.getActivity(this, 130, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 131, Intent(this, OnDeviceVideoTrainingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Zypher AI · $title").setContentText(detail)
+            .setStyle(Notification.BigTextStyle().bigText(detail)).setContentIntent(open)
+            .setProgress(100, progress.coerceIn(0, 100), false).setOngoing(true)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, "Pausieren", stop).build()).build()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Zypher AI Datenaufbereitung", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START = "studio.zypher.rendernode.action.START_ON_DEVICE_TRAINING"
+        const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_ON_DEVICE_TRAINING"
+        private const val SOURCE_ID = "anim2code/dataset"
+        private const val MAX_CLIPS_PER_RUN = 25
+        private const val FRAMES_PER_CLIP = 12
+        private const val PREFS = "zypher_ondevice_training"
+        private const val CHANNEL_ID = "zypher_ondevice_training"
+        private const val NOTIFICATION_ID = 13013
+    }
+}
