@@ -119,12 +119,11 @@ jobs:
           if script.count(training_on) != 1:
               raise SystemExit('Expected exactly one upstream Android training flag; refusing an unsafe patch.')
           script = script.replace(training_on, training_off)
-          build_script.write_text(script)
-
           stl_anchor = '-DANDROID_PLATFORM=android-26 \\\n'
-  if script.count(stl_anchor) != 1:
-      raise SystemExit('Expected exactly one Android platform setting; refusing an unsafe STL patch.')
-  script = script.replace(stl_anchor, stl_anchor + '    -DANDROID_STL=c++_shared \\\n')
+          if script.count(stl_anchor) != 1:
+              raise SystemExit('Expected exactly one Android platform setting; refusing an unsafe STL patch.')
+          script = script.replace(stl_anchor, stl_anchor + '    -DANDROID_STL=c++_shared \\\n')
+          build_script.write_text(script)
   preset_path = Path('tools/cmake/preset/android.cmake')
           preset = preset_path.read_text()
           disable_options = [
