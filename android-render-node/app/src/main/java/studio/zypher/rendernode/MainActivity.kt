@@ -304,6 +304,7 @@ class MainActivity : Activity() {
         }
     }
     private var permissionRequestPending = false
+    private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
     private val permissionCode = 47008
@@ -381,6 +382,7 @@ class MainActivity : Activity() {
         content.addView(heading("Core-0.06-Test"))
         content.addView(body("Vergleicht dieselben fünf Testvektoren auf dem CPU-Modell und dem Vulkan-partitionierten Modell. Ergebnisgleichheit allein bestätigt noch keine vollständige GPU-Ausführung."))
         content.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
+        content.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0
         }
@@ -431,6 +433,41 @@ class MainActivity : Activity() {
             lastReport = report.toString(2)
             runOnUiThread { setStatus("Geräteprüfung abgeschlossen.", 100); resultText.text = lastReport }
         }
+    }
+
+    private fun requestNotificationPermissionThenRunSoak() {
+        if (testRunning) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            permissionRequestPending = true
+            permissionRequestSoak = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), permissionCode)
+            return
+        }
+        startCore006SoakTest()
+    }
+
+    private fun startCore006SoakTest() {
+        if (testRunning) return
+        val startIntent = Intent(this, BenchmarkKeepAliveService::class.java)
+            .setAction("studio.zypher.rendernode.action.START_SOAK_TEST")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(startIntent)
+            else startService(startIntent)
+        } catch (error: Exception) {
+            resultText.text = "Soak-Test nicht gestartet: " + error.message
+            return
+        }
+        testRunning = true
+        benchmarkStartedAt = SystemClock.elapsedRealtime()
+        lastBenchmarkProgressAt = benchmarkStartedAt
+        lastBenchmarkPhase = "GPU-Soak-Dienst wurde angefordert."
+        mainHandler.removeCallbacks(benchmarkWatchdog)
+        mainHandler.postDelayed(benchmarkWatchdog, 3000L)
+        stopButton.isEnabled = true
+        lastReport = "Core-0.06-GPU-Soak-Test läuft. Zielzeit: 5 Minuten."
+        profileShareButton.isEnabled = false
+        resultText.text = "GPU-SOAK-TEST GESTARTET\nDer Vulkan-Backend wird fünf Minuten lang wiederholt ausgeführt. Sicherheitsgrenzen und Abbruch bleiben aktiv."
     }
 
     private fun requestNotificationPermissionThenRun() {
@@ -540,7 +577,8 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == permissionCode && permissionRequestPending) {
             permissionRequestPending = false
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startCore006Comparison()
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) { if (permissionRequestSoak) startCore006SoakTest() else startCore006Comparison() }
+            permissionRequestSoak = false
             else resultText.text = "Benachrichtigungen wurden nicht freigegeben. Der Test wurde nicht gestartet, damit der gewünschte Fortschritt in der Statusleiste nicht fehlt."
         }
     }
@@ -577,7 +615,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.2")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.3")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -853,7 +891,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.3.2").put("coreVersion", "0.06")
+            .put("appVersion", "1.3.3").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -898,5 +936,176 @@ internal fun runCore006VulkanComparisonTest(
             .put("status", "failed").put("cpuInferencePassed", false).put("vulkanInferencePassed", false)
             .put("gpuDelegateExecutionConfirmed", false).put("errorType", error.javaClass.simpleName)
             .put("error", error.message ?: "Unknown Core 0.06 Vulkan inference error")
+    }
+}
+
+
+internal fun runCore006VulkanSoakTest(
+    context: Context,
+    onProgress: (String, Int) -> Unit,
+    shouldStop: () -> Boolean
+): JSONObject {
+    val started = SystemClock.elapsedRealtime()
+    val targetMs = 300000L
+    var module: Module? = null
+    var proofModule: Module? = null
+    var iterations = 0
+    var passed = 0
+    var failed = 0
+    var maxError = 0.0
+    var totalMs = 0.0
+    var minMs = Double.POSITIVE_INFINITY
+    var maxMs = 0.0
+    val samples = ArrayList<Double>()
+    fun safetyCheck() {
+        if (shouldStop()) throw BenchmarkCancelledException()
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
+            throw BenchmarkSafetyStop("Thermalstatus SEVERE oder höher. Test zum Geräteschutz beendet.")
+        val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val temp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        if (temp >= 450) throw BenchmarkSafetyStop("Akku-Temperatur mindestens 45,0 °C.")
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        if (memory.lowMemory || memory.availMem < 250L * 1024L * 1024L)
+            throw BenchmarkSafetyStop("Arbeitsspeicher kritisch: weniger als 250 MiB verfügbar.")
+        val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val state = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = state == BatteryManager.BATTERY_STATUS_CHARGING || state == BatteryManager.BATTERY_STATUS_FULL
+        if (level in 0..9 && !charging) throw BenchmarkSafetyStop("Akkustand unter 10 %.")
+    }
+    fun modelFile(): File {
+        val file = File(context.cacheDir, "zypher_core_mlp_v006_vulkan.pte")
+        if (!file.exists() || file.length() == 0L) {
+            context.assets.open("zypher_core_mlp_v006_vulkan.pte").use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        require(file.length() > 0L) { "Vulkan-Modell ist leer." }
+        return file
+    }
+    fun median(values: List<Double>): Double {
+        val sorted = values.sorted()
+        if (sorted.isEmpty()) return 0.0
+        return if (sorted.size % 2 == 0) (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0 else sorted[sorted.size / 2]
+    }
+    return try {
+        onProgress("GPU-Soak: Sicherheitsprüfung und Modellvorbereitung", 2)
+        safetyCheck()
+        val metadata = context.assets.open("zypher_core_mlp_v006.json").bufferedReader().use { JSONObject(it.readText()) }
+        val vectors = metadata.getJSONArray("testVectors")
+        require(vectors.length() == 5) { "Fünf Referenzvektoren fehlen." }
+        val inputs = (0 until vectors.length()).map { index ->
+            val vector = vectors.getJSONObject(index)
+            val input = vector.getJSONArray("input")
+            val expected = vector.getJSONArray("expectedOutput")
+            Pair(Tensor.fromBlob(FloatArray(input.length()) { input.getDouble(it).toFloat() }, longArrayOf(1, 8)),
+                FloatArray(expected.length()) { expected.getDouble(it).toFloat() })
+        }
+        val file = modelFile()
+        onProgress("GPU-Soak: bestätige Vulkan-Delegate", 8)
+        proofModule = Module.load(file.absolutePath)
+        val proofBackends = try { proofModule!!.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
+        require(proofBackends.any { it.contains("vulkan", ignoreCase = true) }) { "VulkanBackend nicht im Method-Metadatum vorhanden." }
+        inputs.forEach { pair -> repeat(3) { safetyCheck(); proofModule!!.forward(EValue.from(pair.first)) } }
+        val profileDir = File(context.cacheDir, "profiling").apply { mkdirs() }
+        val dump = File(profileDir, "core006-soak-proof-" + System.currentTimeMillis() + ".etdump")
+        val dumpWritten = runCatching { proofModule!!.etdump(dump.absolutePath) }.getOrDefault(false)
+        val dumpAnalysis = if (dumpWritten && dump.isFile && dump.length() > 0L) {
+            runCatching { analyzeVulkanEtdump(dump, 15) }
+                .getOrElse { JSONObject().put("status", "analysis_failed").put("error", it.message ?: "ETDump analysis failed").put("gpuDelegateExecutionConfirmed", false) }
+        } else JSONObject().put("status", "etdump_unavailable").put("gpuDelegateExecutionConfirmed", false)
+        val gpuConfirmed = dumpAnalysis.optBoolean("gpuDelegateExecutionConfirmed", false)
+        proofModule!!.close()
+        proofModule = null
+
+        onProgress("GPU-Soak läuft: fünf Minuten Vulkan-Inferenz", 12)
+        module = Module.load(file.absolutePath)
+        val backends = try { module!!.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
+        require(backends.any { it.contains("vulkan", ignoreCase = true) }) { "VulkanBackend fehlt im Soak-Modul." }
+        var vectorIndex = 0
+        var lastSafety = 0L
+        while (SystemClock.elapsedRealtime() - started < targetMs) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastSafety >= 1000L) { safetyCheck(); lastSafety = now }
+            val pair = inputs[vectorIndex]
+            val begin = SystemClock.elapsedRealtimeNanos()
+            val output = module!!.forward(EValue.from(pair.first))[0].toTensor().dataAsFloatArray
+            val elapsed = (SystemClock.elapsedRealtimeNanos() - begin) / 1000000.0
+            samples.add(elapsed)
+            totalMs += elapsed
+            minMs = minOf(minMs, elapsed)
+            maxMs = maxOf(maxMs, elapsed)
+            val error = if (output.size == pair.second.size) output.indices.maxOf { kotlin.math.abs(output[it] - pair.second[it]).toDouble() } else Double.POSITIVE_INFINITY
+            if (error.isFinite()) maxError = maxOf(maxError, error)
+            if (error <= 0.0001) passed++ else failed++
+            iterations++
+            vectorIndex = (vectorIndex + 1) % inputs.size
+            if (iterations % 25 == 0) {
+                val elapsedTotal = SystemClock.elapsedRealtime() - started
+                val pct = (12 + elapsedTotal.toDouble() / targetMs * 82.0).toInt().coerceIn(12, 94)
+                onProgress("GPU-Soak: " + iterations + " Inferenzen · " + (elapsedTotal / 1000) + " Sekunden", pct)
+            }
+        }
+        safetyCheck()
+        module!!.close()
+        module = null
+        val duration = SystemClock.elapsedRealtime() - started
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.currentThermalStatus else -1
+        val success = duration >= targetMs && iterations > 0 && failed == 0
+        onProgress("GPU-Soak abgeschlossen · Bericht wird erstellt", 98)
+        JSONObject()
+            .put("test", "zypher-core-006-vulkan-soak")
+            .put("appVersion", "1.3.3")
+            .put("coreVersion", "0.06")
+            .put("targetDurationMs", targetMs)
+            .put("actualDurationMs", duration)
+            .put("durationTargetReached", duration >= targetMs)
+            .put("iterations", iterations)
+            .put("inferencesPassed", passed)
+            .put("inferencesFailed", failed)
+            .put("maxAbsoluteError", maxError)
+            .put("medianInferenceTimeMs", median(samples))
+            .put("averageInferenceTimeMs", if (samples.isNotEmpty()) totalMs / samples.size else 0.0)
+            .put("minInferenceTimeMs", if (minMs.isFinite()) minMs else JSONObject.NULL)
+            .put("maxInferenceTimeMs", maxMs)
+            .put("inferencesPerSecond", if (duration > 0) iterations * 1000.0 / duration else 0.0)
+            .put("execuTorchForwardBackends", JSONArray(backends))
+            .put("vulkanBackendDeclared", true)
+            .put("gpuDelegateExecutionConfirmed", gpuConfirmed)
+            .put("gpuConfirmationStatus", dumpAnalysis.optString("status", "not_verified"))
+            .put("etdumpAnalysis", dumpAnalysis)
+            .put("etdumpBytes", if (dump.isFile) dump.length() else 0L)
+            .put("availableRamBytesAfterTest", memory.availMem)
+            .put("lowMemoryAfterTest", memory.lowMemory)
+            .put("batteryTemperatureC", if (batteryTemp >= 0) batteryTemp / 10.0 else JSONObject.NULL)
+            .put("thermalStatusAfterTest", thermal)
+            .put("status", if (success && gpuConfirmed) "soak_passed_gpu_confirmed" else if (success) "soak_passed_gpu_unverified" else if (failed > 0) "soak_failed_numerical_errors" else "soak_incomplete")
+            .put("note", "Der ETDump-Nachweis stammt aus einer separaten begrenzten Vulkan-Proof-Phase direkt vor dem Soak-Lauf. Die Dauerlast-Inferenzen selbst liefen über den VulkanBackend.")
+    } catch (stop: BenchmarkSafetyStop) {
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.3.3")
+            .put("status", "stopped_by_safety_guard").put("safetyStopReason", stop.message)
+            .put("iterations", iterations).put("inferencesPassed", passed).put("inferencesFailed", failed)
+            .put("gpuDelegateExecutionConfirmed", false)
+    } catch (cancelled: BenchmarkCancelledException) {
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.3.3")
+            .put("status", "cancelled_by_user").put("iterations", iterations)
+            .put("inferencesPassed", passed).put("inferencesFailed", failed)
+            .put("gpuDelegateExecutionConfirmed", false)
+    } catch (error: Throwable) {
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.3.3")
+            .put("status", "failed").put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown Vulkan soak error")
+            .put("iterations", iterations).put("inferencesPassed", passed).put("inferencesFailed", failed)
+            .put("gpuDelegateExecutionConfirmed", false)
+    } finally {
+        runCatching { proofModule?.close() }
+        runCatching { module?.close() }
     }
 }
