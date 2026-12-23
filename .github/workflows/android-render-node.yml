@@ -173,7 +173,7 @@ jobs:
           grep -Fq 'readLogBuffer()' "$TMP_DIR/module-api.txt"
           grep -Fq 'getMethodMetadata(java.lang.String)' "$TMP_DIR/module-api.txt"
           grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
-          find third_party/executorch/cmake-out-android-so -type f -iname '*vulkan_backend*' -print -quit | grep -q .
+          test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
         run: |
