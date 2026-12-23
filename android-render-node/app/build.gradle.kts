@@ -4,6 +4,10 @@ plugins {
 }
 
 android {
+    buildFeatures {
+        buildConfig = true
+    }
+
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("zypher-debug.keystore")
@@ -20,8 +24,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 41
-        versionName = "1.6.0"
+        versionCode = 51
+        versionName = "1.7.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
