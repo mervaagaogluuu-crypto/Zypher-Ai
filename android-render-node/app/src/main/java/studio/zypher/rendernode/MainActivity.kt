@@ -431,6 +431,7 @@ class MainActivity : Activity() {
         var studioJobsView: TextView? = null
         var projectJobsView: TextView? = null
         var renderJobsView: TextView? = null
+        var renderJobActions: LinearLayout? = null
         fun refreshJobViews() {
             val jobs = RenderJobStore.list(this)
             val summary = if (jobs.length() == 0) {
@@ -441,14 +442,38 @@ class MainActivity : Activity() {
                         val job = jobs.optJSONObject(index) ?: continue
                         append("• ").append(job.optString("prompt").take(100))
                         if (job.optString("prompt").length > 100) append("…")
-                        append('\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\n')
-                        append(job.optString("message")).append('\n').append("Fortschritt: ").append(job.optInt("progress")).append(" %").append('\n').append('\n')
+                        append('\\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\\n')
+                        append(job.optString("message")).append('\\n')
+                        append("Fortschritt: ").append(job.optInt("progress")).append(" %")
+                        if (job.optInt("retryCount", 0) > 0) append(" · Wiederholungen: ").append(job.optInt("retryCount"))
+                        append('\\n').append('\\n')
                     }
                 }.trim()
             }
-            studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\n$summary"
-            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\n$summary"
-            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\n$summary"
+            studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\\n$summary"
+            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\\n$summary"
+            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\\n$summary"
+
+            renderJobActions?.removeAllViews()
+            for (index in 0 until jobs.length()) {
+                val job = jobs.optJSONObject(index) ?: continue
+                val state = job.optString("status")
+                if (state != "failed" && state != "cancelled") continue
+                val preview = job.optString("prompt").take(48)
+                renderJobActions?.addView(text("${jobStatusLabel(state)} · $preview", 12f))
+                renderJobActions?.addView(action("DIESEN AUFTRAG ERNEUT EINREIHEN") {
+                    val retried = RenderJobStore.retry(this, job.optString("id"))
+                    refreshJobViews()
+                    Toast.makeText(
+                        this,
+                        if (retried) "Auftrag erneut eingereiht. Jetzt die Warteschlange verarbeiten." else "Auftrag kann nicht erneut eingereiht werden.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                })
+            }
+            if (renderJobActions?.childCount == 0) {
+                renderJobActions?.addView(text("Keine fehlgeschlagenen oder abgebrochenen Aufträge zum Wiederholen.", 12f))
+            }
         }
 
         // Studio: native landing surface. Generation stays unavailable until a real,
@@ -540,6 +565,11 @@ class MainActivity : Activity() {
         val renderJobsSummary = text("Lade Studio-Aufträge …", 12f)
         renderJobsView = renderJobsSummary
         diagnosticsContent.addView(renderJobsSummary)
+        diagnosticsContent.addView(title("FEHLGESCHLAGENE / ABBGEBROCHENE AUFTRÄGE"))
+        renderJobActions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        diagnosticsContent.addView(renderJobActions)
         diagnosticsContent.addView(action("AUFTRAGSSTATUS AKTUALISIEREN") { refreshJobViews() })
         diagnosticsContent.addView(action("GESPEICHERTE AUFTRÄGE EINREIHEN") {
             val count = RenderJobStore.enqueueAllSaved(this)
