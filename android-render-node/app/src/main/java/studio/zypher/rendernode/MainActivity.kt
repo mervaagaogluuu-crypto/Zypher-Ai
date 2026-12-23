@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -53,6 +55,31 @@ class MainActivity : Activity() {
     private lateinit var profileShareButton: Button
     private var profilingArtifactFile: File? = null
     private var testRunning = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var benchmarkStartedAt = 0L
+    private var lastBenchmarkProgressAt = 0L
+    private var lastBenchmarkPhase = "Noch keine Rückmeldung vom Benchmark-Prozess."
+    private val benchmarkWatchdog = object : Runnable {
+        override fun run() {
+            if (!testRunning) return
+            val now = SystemClock.elapsedRealtime()
+            val processes = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses
+            val benchmarkAlive = processes?.any { it.processName == packageName + ":benchmark" } == true
+            val startupAge = now - benchmarkStartedAt
+            if (!benchmarkAlive && startupAge > 12_000L) {
+                testRunning = false
+                stopButton.isEnabled = false
+                setStatus("Benchmark-Prozess unerwartet beendet.", progressBar.progress)
+                resultText.text = "TEST FEHLGESCHLAGEN\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\nBitte Ergebnis kopieren und den Fehlerbericht sichern."
+                lastReport = resultText.text.toString()
+                return
+            }
+            if (benchmarkAlive && now - lastBenchmarkProgressAt > 30_000L) {
+                resultText.text = "TEST LÄUFT, ABER OHNE FORTSCHRITT\nLetzter Schritt: " + lastBenchmarkPhase + "\nDer native Modell-Ladevorgang kann blockieren. Der Abbruch beendet weiterhin nur den isolierten Benchmark-Prozess."
+            }
+            mainHandler.postDelayed(this, 3_000L)
+        }
+    }
     private var permissionRequestPending = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
@@ -63,7 +90,9 @@ class MainActivity : Activity() {
                 "studio.zypher.rendernode.action.BENCHMARK_PROGRESS" -> {
                     val phase = intent.getStringExtra("phase") ?: "Core-0.06-Test läuft"
                     val percent = intent.getIntExtra("percent", 0)
-                    setStatus(phase + " · " + percent + " %", percent)
+                    lastBenchmarkProgressAt = SystemClock.elapsedRealtime()
+                    lastBenchmarkPhase = phase + " · " + percent + " %"
+                    setStatus(lastBenchmarkPhase, percent)
                     resultText.text = "TEST LÄUFT\n" + phase + "\nFortschritt: " + percent + " %\nDas endgültige Testergebnis erscheint nach Abschluss des CPU-/Vulkan-Vergleichs."
                 }
                 "studio.zypher.rendernode.action.BENCHMARK_RESULT" -> {
@@ -74,6 +103,7 @@ class MainActivity : Activity() {
                     profilingArtifactFile = dumpPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
                     lastProfilingReport = if (profilingArtifactFile != null) lastReport else ""
                     testRunning = false
+                    mainHandler.removeCallbacks(benchmarkWatchdog)
                     stopButton.isEnabled = false
                     profileShareButton.isEnabled = profilingArtifactFile != null
                     progressBar.progress = if (report.optString("status").startsWith("completed")) 100 else progressBar.progress
@@ -202,6 +232,11 @@ class MainActivity : Activity() {
             return
         }
         testRunning = true
+        benchmarkStartedAt = SystemClock.elapsedRealtime()
+        lastBenchmarkProgressAt = benchmarkStartedAt
+        lastBenchmarkPhase = "Benchmark-Dienst wurde angefordert."
+        mainHandler.removeCallbacks(benchmarkWatchdog)
+        mainHandler.postDelayed(benchmarkWatchdog, 3_000L)
         stopButton.isEnabled = true
         lastReport = "Core-0.06-Test läuft. Noch kein Abschlussbericht vorhanden."
         profileShareButton.isEnabled = false
@@ -290,6 +325,7 @@ class MainActivity : Activity() {
         // The foreground service keeps the process alive while a user-started test is running.
         // Do not interrupt its worker when the Activity is removed from Recents.
         if (!testRunning) worker.shutdownNow()
+        mainHandler.removeCallbacks(benchmarkWatchdog)
         try { unregisterReceiver(benchmarkReceiver) } catch (_: IllegalArgumentException) { }
         server?.stop()
         server = null
