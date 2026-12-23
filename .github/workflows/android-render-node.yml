@@ -1,5 +1,5 @@
 name: Build Zypher Android Render Node
-# Clean Core 0.05 branch validation run
+# Focused Core 0.06 CPU/Vulkan verification APK
 
 concurrency:
   group: android-render-node-${{ github.ref }}
