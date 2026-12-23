@@ -434,7 +434,7 @@ private fun runCore006VulkanComparisonTest(
         require(file.length() > 0L) { "Modell-Datei $name ist leer." }
         return file
     }
-    try {
+    return try {
         onProgress("Prüfe Gerätesicherheit …", 2)
         checkSafety()
         onProgress("Lese Core-0.06-Testvektoren …", 6)
