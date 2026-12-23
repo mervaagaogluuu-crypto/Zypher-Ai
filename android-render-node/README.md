@@ -29,6 +29,8 @@ The app records backend metadata and ETDump. The ETDump must be inspected for ac
 
 ## Build
 
+The APK workflow runs once per branch push (plus manual dispatch), avoiding duplicate push/PR builds.
+
 GitHub Actions exports only the Core 0.06 CPU and Vulkan model assets, builds a matching ExecuTorch 1.5.1 Android AAR with `EXECUTORCH_BUILD_VULKAN=ON` and `EXECUTORCH_ANDROID_PROFILING=ON`, then builds and uploads the debug APK.
 
 The app uses the profiling-enabled AAR produced during CI. The ordinary Maven AAR is not substituted in the release build because its profiling configuration is not guaranteed.
