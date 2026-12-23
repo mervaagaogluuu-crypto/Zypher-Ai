@@ -67,7 +67,11 @@ jobs:
           git submodule status --recursive
           test -f backends/xnnpack/third-party/cpuinfo/CMakeLists.txt
           test -f backends/xnnpack/third-party/pthreadpool/CMakeLists.txt
-          test -f backends/xnnpack/third-party/fxdiv/CMakeLists.txt
+          test -f backends/xnnpack/third-party/FXdiv/CMakeLists.txt
+                    test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
+                    test -f backends/vulkan/third-party/VulkanMemoryAllocator/include/vk_mem_alloc.h
+                    test -f backends/vulkan/third-party/volk/volk.c
+                    git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized or mismatched submodule: " $0; bad=1 } END { exit bad }'
       - name: Install pinned Vulkan shader compiler
         run: |
           set -euo pipefail
@@ -125,10 +129,27 @@ jobs:
       - name: Verify ETDump API and Vulkan runtime are packaged
         run: |
           set -euo pipefail
-          unzip -l android-render-node/app/libs/executorch.aar | grep -E "jni/arm64-v8a/.*\.so"
-          unzip -l android-render-node/app/libs/executorch.aar | grep -q "classes.jar"
+          AAR="android-render-node/app/libs/executorch.aar"
+          test -s "$AAR"
+          AAR_ENTRIES="$(unzip -Z1 "$AAR")"
+          printf '%s\\n' "$AAR_ENTRIES" | grep -Fxq "classes.jar"
+          printf '%s\\n' "$AAR_ENTRIES" | grep -Fxq "jni/arm64-v8a/libexecutorch.so"
+          TMP_DIR="$(mktemp -d)"
+          unzip -p "$AAR" classes.jar > "$TMP_DIR/classes.jar"
+          javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.Module > "$TMP_DIR/module-api.txt"
+          javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.MethodMetadata > "$TMP_DIR/metadata-api.txt"
+          grep -Fq 'etdump(java.lang.String)' "$TMP_DIR/module-api.txt"
+          grep -Fq 'readLogBuffer()' "$TMP_DIR/module-api.txt"
+          grep -Fq 'getMethodMetadata(java.lang.String)' "$TMP_DIR/module-api.txt"
+          grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
+          find third_party/executorch/cmake-out-android-arm64-v8a -type f -iname '*vulkan_backend*' -print -quit | grep -q .
+          echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
-        run: gradle -p android-render-node assembleDebug
+        run: |
+          set -euo pipefail
+          command -v glslc
+          glslc --version
+          gradle -p android-render-node assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
