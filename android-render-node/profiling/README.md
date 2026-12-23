@@ -27,13 +27,14 @@ enabled, transfer and run it from a host computer:
 ```bash
 adb push executor_runner /data/local/tmp/executor_runner
 adb push zypher_core_mlp_v006_vulkan.pte /data/local/tmp/zypher_core_mlp_v006_vulkan.pte
+adb push zypher_core_mlp_v006_input.bin /data/local/tmp/zypher_core_mlp_v006_input.bin
 adb shell chmod 755 /data/local/tmp/executor_runner
-adb shell 'cd /data/local/tmp && ./executor_runner --model_path=zypher_core_mlp_v006_vulkan.pte --etdump_path=zypher_core_mlp_v006_vulkan.etdp --num_executions=20 --print_output=none'
-adb pull /data/local/tmp/zypher_core_mlp_v006_vulkan.etdp .
+adb shell 'cd /data/local/tmp && ./executor_runner --model_path=zypher_core_mlp_v006_vulkan.pte --inputs=zypher_core_mlp_v006_input.bin --etdump_path=zypher_core_mlp_v006_vulkan.etdump --num_executions=20 --print_output=none'
+adb pull /data/local/tmp/zypher_core_mlp_v006_vulkan.etdump .
 ```
 
-The runner uses its default all-ones input unless an input file is supplied.
-The ETDump file is the runtime trace to inspect. A successful model load or
+The workflow also packages a raw float32 input tensor matching the first
+reference vector. The ETDump file is the runtime trace to inspect. A successful model load or
 ETDump creation alone does not prove Vulkan dispatch: inspect the trace and
 runtime logs for Vulkan delegate initialization and delegated operator events.
 If the Vulkan partitioner reports no supported subgraphs, the model has no
