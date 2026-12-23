@@ -61,7 +61,16 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "cmake;3.31.0"
       - name: Checkout matching ExecuTorch source
         run: |
-          git clone --depth 1 --shallow-submodules --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
+          git clone --depth 1 --branch v1.5.1 https://github.com/pytorch/executorch.git third_party/executorch
+cd third_party/executorch
+git submodule update --init --depth 1 \
+  backends/vulkan/third-party/Vulkan-Headers \
+  backends/vulkan/third-party/VulkanMemoryAllocator \
+  backends/vulkan/third-party/volk \
+  third-party/flatbuffers \
+  third-party/flatcc \
+  third-party/json \
+  third-party/gflags
       - name: Install pinned Vulkan shader compiler
         run: |
           set -euo pipefail
