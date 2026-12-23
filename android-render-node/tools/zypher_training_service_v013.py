@@ -59,6 +59,9 @@ def current_state() -> dict[str, Any] | None:
             ACTIVE["progress"] = 100 if process.returncode == 0 else ACTIVE.get("progress", 0)
             ACTIVE["exit_code"] = process.returncode
             ACTIVE["updated_at"] = int(time.time())
+            stream = ACTIVE.get("_log_stream")
+            if stream:
+                stream.close()
             save_state({k: v for k, v in ACTIVE.items() if not k.startswith("_")})
         return {k: v for k, v in ACTIVE.items() if not k.startswith("_")}
 
@@ -141,8 +144,9 @@ def progress_state() -> dict[str, Any] | None:
                 clips = payload.get("clips", {})
                 state["completed_clips"] = len(clips)
                 state["duplicate_clips"] = payload.get("duplicate_count", 0)
+                state["progress"] = min(99, int(len(clips) * 100 / 1069))
                 state["phase"] = "preparing_frames"
-                state["message"] = f"{len(clips)} clips durably checkpointed."
+                state["message"] = f"{len(clips)} of 1,069 clips durably checkpointed."
             except (OSError, ValueError):
                 pass
     log_path = Path(state["log_path"])
