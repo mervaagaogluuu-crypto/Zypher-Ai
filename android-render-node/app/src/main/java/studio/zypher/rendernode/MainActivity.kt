@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var testRunning = false
     private var permissionRequestPending = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
+    private var lastProfilingReport = ""
     private val permissionCode = 47008
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -184,6 +185,7 @@ class MainActivity : Activity() {
             lastReport = report.toString(2)
             val dumpPath = report.optString("etdumpPath").takeIf { it.isNotBlank() && it != "null" }
             profilingArtifactFile = dumpPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
+            lastProfilingReport = if (profilingArtifactFile != null) lastReport else ""
             runOnUiThread {
                 testRunning = false
                 stopButton.isEnabled = false
@@ -212,7 +214,7 @@ class MainActivity : Activity() {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, lastReport)
+                putExtra(Intent.EXTRA_TEXT, lastProfilingReport)
                 clipData = android.content.ClipData.newUri(contentResolver, "Zypher Core 0.06 ETDump", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -534,7 +536,7 @@ private fun runCore006VulkanComparisonTest(
                 .put("measuredRunsPerBackend", measured))
         }
         checkSafety()
-        onProgress("Erstelle Ergebnisbericht …", 96)
+        onProgress("Erstelle Ergebnisbericht …", 92)
         fun median(values: List<Double>): Double {
             val sorted = values.sorted()
             return if (sorted.isEmpty()) 0.0 else if (sorted.size % 2 == 0) (sorted[sorted.size/2-1] + sorted[sorted.size/2]) / 2.0 else sorted[sorted.size/2]
@@ -544,9 +546,12 @@ private fun runCore006VulkanComparisonTest(
         val backendNames = try { gpuModule.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
         val runtimeLogs = try { gpuModule.readLogBuffer()?.toList() ?: emptyList() } catch (_: Throwable) { emptyList() }
         val profileDirectory = File(context.cacheDir, "profiling").apply { mkdirs() }
+        profileDirectory.listFiles()?.filter { it.name.startsWith("core006-vulkan-") }?.forEach { it.delete() }
         val etdumpFile = File(profileDirectory, "core006-vulkan-" + System.currentTimeMillis() + ".etdump")
         val etdumpWritten = try { gpuModule.etdump(etdumpFile.absolutePath) } catch (_: Throwable) { false }
         val etdumpAvailable = etdumpWritten && etdumpFile.isFile && etdumpFile.length() > 0L
+        cpuModule.close()
+        gpuModule.close()
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
