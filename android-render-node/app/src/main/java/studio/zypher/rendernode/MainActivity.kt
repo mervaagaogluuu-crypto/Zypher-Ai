@@ -374,7 +374,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.06"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.10"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -419,6 +419,16 @@ class MainActivity : Activity() {
         var studioJobsView: TextView? = null
         var projectJobsView: TextView? = null
         var renderJobsView: TextView? = null
+        var renderJobActions: LinearLayout? = null
+        fun jobStatusLabel(status: String): String = when (status) {
+            "saved" -> "Gespeichert"
+            "queued" -> "Eingereiht"
+            "validating" -> "Wird geprüft"
+            "awaiting_generator" -> "Wartet auf Generator"
+            "failed" -> "Fehlgeschlagen"
+            "cancelled" -> "Abgebrochen"
+            else -> status
+        }
         fun refreshJobViews() {
             val jobs = RenderJobStore.list(this)
             val summary = if (jobs.length() == 0) {
@@ -429,13 +439,36 @@ class MainActivity : Activity() {
                         val job = jobs.optJSONObject(index) ?: continue
                         append("• ").append(job.optString("prompt").take(100))
                         if (job.optString("prompt").length > 100) append("…")
-                        append('\n').append("Status: Wartet auf Generator").append('\n').append('\n')
+                        append('\n').append("Status: ").append(jobStatusLabel(job.optString("status"))).append('\n')
+                        append(job.optString("message")).append('\n')
+                        append("Fortschritt: ").append(job.optInt("progress")).append(" %")
+                        if (job.optInt("retryCount", 0) > 0) append(" · Wiederholungen: ").append(job.optInt("retryCount"))
+                        append('\n').append('\n')
                     }
                 }.trim()
             }
             studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\n$summary"
             projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\n$summary"
             renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\n$summary"
+
+            renderJobActions?.removeAllViews()
+            for (index in 0 until jobs.length()) {
+                val job = jobs.optJSONObject(index) ?: continue
+                val state = job.optString("status")
+                if (state != "failed" && state != "cancelled") continue
+                val preview = job.optString("prompt").take(48)
+                renderJobActions?.addView(text("${jobStatusLabel(state)} · $preview", 12f))
+                renderJobActions?.addView(action("DIESEN AUFTRAG ERNEUT EINREIHEN") {
+                    val retried = RenderJobStore.retry(this, job.optString("id"))
+                    refreshJobViews()
+                    Toast.makeText(this,
+                        if (retried) "Auftrag erneut eingereiht. Jetzt die Warteschlange verarbeiten." else "Auftrag kann nicht erneut eingereiht werden.",
+                        Toast.LENGTH_LONG).show()
+                })
+            }
+            if (renderJobActions?.childCount == 0) {
+                renderJobActions?.addView(text("Keine fehlgeschlagenen oder abgebrochenen Aufträge zum Wiederholen.", 12f))
+            }
         }
 
         // Studio: native landing surface. Generation stays unavailable until a real,
@@ -481,24 +514,58 @@ class MainActivity : Activity() {
         studioTiles.addView(text("KI-TRAINING", 13f, 0xFFF4F7FB.toInt()))
         studioTiles.addView(text("Eigene Modellgewichte, Datensätze und Trainingsläufe. Die Trainingspipeline befindet sich im Aufbau.", 12f))
         studioTiles.addView(text("RENDER ENGINE", 13f, 0xFFF4F7FB.toInt()))
-        studioTiles.addView(text("Core 0.06 läuft bereits über den ExecuTorch Vulkan-Backend. Die Video-Renderpipeline folgt separat.", 12f))
+        studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Training page communicates the actual current capability without pretending
-        // that the untrained validation network is already an AI model.
+        // Core 0.10 is the single video-first training workspace. Legacy
+        // milestone cards are intentionally removed; verified device diagnostics
+        // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Eigenes KI-Training"))
-        val trainingCard = card()
-        trainingCard.addView(text("CORE 0.06 · TECHNISCHE BASIS", 11f, 0xFF9BAAC0.toInt()))
-        trainingCard.addView(text("1.008.592 Modellparameter", 19f, 0xFFF4F7FB.toInt()))
-        trainingCard.addView(text("CPU- und Vulkan-Inferenz sind auf dem Gerät validiert. Das aktuelle Testnetz ist noch nicht trainiert.", 13f))
-        trainingCard.addView(text("NÄCHSTE ENTWICKLUNGSSCHRITTE", 11f, 0xFF9BAAC0.toInt()))
-        trainingCard.addView(text("1. Trainingsdaten und Datenformat\n2. Trainingspipeline und Checkpoints\n3. Export trainierter Gewichte\n4. Validierung auf dem Android Render Node", 13f))
-        trainingContent.addView(trainingCard)
+        trainingContent.addView(title("Video-Datenpipeline"))
+        val core010Card = card()
+        core010Card.addView(text("CORE 0.10 · ZYPHER VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
+        core010Card.addView(text(
+            "Pipeline im Projekt: Download geprüfter Datensätze, Lizenz- und Rechteprüfung, Herkunftsnachweise, SHA-256-Deduplizierung, Video-Metadaten und Frame-Extraktion.",
+            13f
+        ))
+        core010Card.addView(text(
+            "Aktive Startquelle: Animation2Code · CC BY 4.0 · 1.069 Webanimations-Beispiele. Diese Quelle testet zeitliche Animation und Bewegungsaufbereitung, enthält aber kein Anime-Kampfmaterial.",
+            13f
+        ))
+        core010Card.addView(text(
+            "Anime-Daten: noch keine Quelle mit geklärten kommerziellen KI-Trainingsrechten freigegeben. Nicht-kommerzielle oder rechtlich ungeklärte Quellen werden automatisch blockiert.",
+            13f
+        ))
+        core010Card.addView(text(
+            "Pipeline-Tests: Lizenzfilter und Quellenregister werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
+            12f
+        ))
+        core010Card.addView(text(
+            "Noch offen: Zypher-eigener Video-Encoder und Conditioning-Encoder. Erst danach können echte Latents erzeugt und das eigene Diffusionsmodell sinnvoll trainiert werden.",
+            12f
+        ))
+        trainingContent.addView(core010Card)
+        val pipelineSteps = card()
+        pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
+        pipelineSteps.addView(text(
+            "1. Freigegebene Quelle auswählen und herunterladen\n" +
+            "2. Lizenz, kommerzielle Nutzung und KI-Training prüfen\n" +
+            "3. Clips per SHA-256 deduplizieren\n" +
+            "4. Dauer, Auflösung und Bildrate erfassen\n" +
+            "5. Frames normalisieren und Herkunftsmanifest schreiben\n" +
+            "6. Nach Integration der eigenen Encoder: Latents erzeugen und trainieren",
+            13f
+        ))
+        trainingContent.addView(pipelineSteps)
+        trainingContent.addView(text(
+            "Hinweis: Der Datenimport läuft auf dem Trainingssystem, nicht im Hintergrund auf diesem Smartphone. Diese App zeigt den echten Implementierungsstand und schaltet keine Videogenerierung vorzeitig frei.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
@@ -527,11 +594,40 @@ class MainActivity : Activity() {
         val renderJobsSummary = text("Lade Studio-Aufträge …", 12f)
         renderJobsView = renderJobsSummary
         diagnosticsContent.addView(renderJobsSummary)
+        diagnosticsContent.addView(title("FEHLGESCHLAGENE / ABBGEBROCHENE AUFTRÄGE"))
+        renderJobActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        diagnosticsContent.addView(renderJobActions)
         diagnosticsContent.addView(action("AUFTRAGSSTATUS AKTUALISIEREN") { refreshJobViews() })
+        diagnosticsContent.addView(action("GESPEICHERTE AUFTRÄGE EINREIHEN") {
+            val count = RenderJobStore.enqueueAllSaved(this)
+            refreshJobViews()
+            Toast.makeText(this, "$count Auftrag/Aufträge eingereiht.", Toast.LENGTH_LONG).show()
+        })
+        diagnosticsContent.addView(action("WARTESCHLANGE VERARBEITEN") {
+            try {
+                val result = RenderJobStore.processQueue(this)
+                refreshJobViews()
+                Toast.makeText(this,
+                    "Geprüft: ${result.optInt("examined")} · bereit: ${result.optInt("processed")} · fehlgeschlagen: ${result.optInt("failed")}",
+                    Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(this, error.message ?: "Warteschlange konnte nicht verarbeitet werden.", Toast.LENGTH_LONG).show()
+            }
+        })
+        diagnosticsContent.addView(action("OFFENE AUFTRÄGE ABBRECHEN") {
+            val jobs = RenderJobStore.list(this)
+            var cancelled = 0
+            for (index in 0 until jobs.length()) {
+                val job = jobs.optJSONObject(index) ?: continue
+                if (RenderJobStore.cancel(this, job.optString("id"))) cancelled++
+            }
+            refreshJobViews()
+            Toast.makeText(this, "$cancelled Auftrag/Aufträge abgebrochen.", Toast.LENGTH_LONG).show()
+        })
         statusText = text("Gerät wird geprüft …")
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
-        diagnosticsContent.addView(title("Core-0.06-Inferenz"))
+        diagnosticsContent.addView(title("GPU-/Vulkan-Validierung"))
         diagnosticsContent.addView(text("Vergleicht die fünf Testvektoren auf CPU und Vulkan und prüft die tatsächliche Delegate-Ausführung anhand des ETDump."))
         diagnosticsContent.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
         diagnosticsContent.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
@@ -1085,7 +1181,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.4.0").put("coreVersion", "0.06")
+            .put("appVersion", BuildConfig.VERSION_NAME).put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -1268,7 +1364,7 @@ internal fun runCore006VulkanSoakTest(
         onProgress("GPU-Soak abgeschlossen · Bericht wird erstellt", 98)
         JSONObject()
             .put("test", "zypher-core-006-vulkan-soak")
-            .put("appVersion", "1.4.0")
+            .put("appVersion", BuildConfig.VERSION_NAME)
             .put("coreVersion", "0.06")
             .put("targetDurationMs", targetMs)
             .put("actualDurationMs", duration)
@@ -1297,17 +1393,17 @@ internal fun runCore006VulkanSoakTest(
             .put("status", if (success && gpuConfirmed) "soak_passed_gpu_confirmed" else if (success) "soak_passed_gpu_unverified" else if (failed > 0) "soak_failed_numerical_errors" else "soak_incomplete")
             .put("note", "Der ETDump-Nachweis stammt aus einer separaten begrenzten Vulkan-Proof-Phase direkt vor dem Soak-Lauf. Die Dauerlast-Inferenzen selbst liefen über den VulkanBackend. Der Soak ist auf etwa 60 Inferenzaufrufe pro Sekunde begrenzt, um einen realistischen Dauerbetrieb statt maximaler ungedrosselter Microbenchmark-Last zu prüfen.")
     } catch (stop: BenchmarkSafetyStop) {
-        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.4.0")
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", BuildConfig.VERSION_NAME)
             .put("status", "stopped_by_safety_guard").put("safetyStopReason", stop.message)
             .put("iterations", iterations).put("inferencesPassed", passed).put("inferencesFailed", failed)
             .put("gpuDelegateExecutionConfirmed", false)
     } catch (cancelled: BenchmarkCancelledException) {
-        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.4.0")
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", BuildConfig.VERSION_NAME)
             .put("status", "cancelled_by_user").put("iterations", iterations)
             .put("inferencesPassed", passed).put("inferencesFailed", failed)
             .put("gpuDelegateExecutionConfirmed", false)
     } catch (error: Throwable) {
-        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", "1.4.0")
+        JSONObject().put("test", "zypher-core-006-vulkan-soak").put("appVersion", BuildConfig.VERSION_NAME)
             .put("status", "failed").put("errorType", error.javaClass.simpleName)
             .put("error", error.message ?: "Unknown Vulkan soak error")
             .put("iterations", iterations).put("inferencesPassed", passed).put("inferencesFailed", failed)
