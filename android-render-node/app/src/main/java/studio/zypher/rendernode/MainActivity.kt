@@ -292,10 +292,10 @@ class MainActivity : Activity() {
                     }.getOrNull()?.takeIf { it.isNotEmpty() }
                 } else null
                 val traceDetails = nativeTrace?.let { bytes ->
-                    "\\nNATIVE_TOMBSTONE_BYTES_CAPTURED: " + bytes.size +
-                        "\\nNATIVE_TOMBSTONE_DECODED:\\n" + decodeNativeTombstone(bytes)
-                } ?: "\\nNATIVE_TOMBSTONE: Android hat für diesen Absturz keinen Trace bereitgestellt."
-                resultText.text = "TEST FEHLGESCHLAGEN\\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\\n" + exitDetails + traceDetails + "\\nBitte diesen vollständigen Fehlerbericht kopieren."
+                    "\nNATIVE_TOMBSTONE_BYTES_CAPTURED: " + bytes.size +
+                        "\nNATIVE_TOMBSTONE_DECODED:\n" + decodeNativeTombstone(bytes)
+                } ?: "\nNATIVE_TOMBSTONE: Android hat für diesen Absturz keinen Trace bereitgestellt."
+                resultText.text = "TEST FEHLGESCHLAGEN\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\n" + exitDetails + traceDetails + "\nBitte diesen vollständigen Fehlerbericht kopieren."
                 lastReport = resultText.text.toString()
                 return
             }
@@ -434,8 +434,8 @@ class MainActivity : Activity() {
                 }.trim()
             }
             studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\n$summary"
-            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\\n$summary"
-            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\\n$summary"
+            projectJobsView?.text = "Gespeicherte Projektaufträge: ${jobs.length()}\n$summary"
+            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\n$summary"
         }
 
         // Studio: native landing surface. Generation stays unavailable until a real,
