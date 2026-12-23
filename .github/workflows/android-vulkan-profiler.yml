@@ -99,8 +99,10 @@ jobs:
           find third_party/executorch/cmake-out-android-vulkan -type f -name executor_runner -exec cp {} profiler-artifact/executor_runner \;
           cp android-render-node/profiling/zypher_core_mlp_v006_vulkan.pte profiler-artifact/
           cp android-render-node/profiling/zypher_core_mlp_v006_vulkan.json profiler-artifact/
+          cp android-render-node/profiling/zypher_core_mlp_v006_input.bin profiler-artifact/
           test -s profiler-artifact/executor_runner
           test -s profiler-artifact/zypher_core_mlp_v006_vulkan.pte
+          test -s profiler-artifact/zypher_core_mlp_v006_input.bin
           file profiler-artifact/executor_runner
           sha256sum profiler-artifact/executor_runner profiler-artifact/zypher_core_mlp_v006_vulkan.pte
 
