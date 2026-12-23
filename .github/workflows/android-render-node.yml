@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.8.0 Core 0.12 Android Render Node
+name: Build Zypher AI 1.9.0 Core 0.13 Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.12 adds resumable ingestion tests; CI memory tuning is defined in android-render-node/gradle.properties.
 
@@ -73,6 +73,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
+      - name: Validate Core 0.13 authenticated training control service
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile zypher_training_service_v013.py test_zypher_training_service_v013.py
+          python test_zypher_training_service_v013.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
