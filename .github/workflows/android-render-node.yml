@@ -108,6 +108,7 @@ jobs:
             -e 's/set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED ON)/set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)/' \
             -e 's/set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM ON)/set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)/' \
             -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_IMAGE ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_IMAGE OFF)/' \
+            -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR ON)/' \\
             -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP OFF)/' \
             -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM OFF)/' \
             -e 's/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER ON)/set_overridable_option(EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER OFF)/' \
@@ -116,6 +117,7 @@ jobs:
           grep -q 'EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF' scripts/build_android_library.sh
           grep -q 'set_overridable_option(EXECUTORCH_BUILD_XNNPACK OFF)' tools/cmake/preset/android.cmake
           grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED OFF)' tools/cmake/preset/android.cmake
+          grep -q 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR ON)' tools/cmake/preset/android.cmake
           grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)' tools/cmake/preset/android.cmake
           grep -q 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)' tools/cmake/preset/android.cmake
           mkdir -p "$BUILD_AAR_DIR"
