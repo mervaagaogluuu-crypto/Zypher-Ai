@@ -236,7 +236,7 @@ jobs:
           mkdir -p "$FBJNI_AAR_DIR"
           curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
             --output "$FBJNI_AAR" \
-            "https://repo.maven.apache.org/maven2/com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
+            "https://repo.maven.apache.org/maven2/com/facebook/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
           test -s "$FBJNI_AAR"
           unzip -tq "$FBJNI_AAR"
           echo "Validated fbjni $FBJNI_VERSION AAR from Maven Central before ExecuTorch CMake configuration."
