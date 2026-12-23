@@ -948,7 +948,6 @@ internal fun runCore006VulkanSoakTest(
     onProgress: (String, Int) -> Unit,
     shouldStop: () -> Boolean
 ): JSONObject {
-    val preparationStarted = SystemClock.elapsedRealtime()
     val targetMs = 300000L
     val targetInferenceIntervalMs = 16L // ~60 inferences/s: sustained device-relevant load, not an unbounded microbenchmark
     var module: Module? = null
