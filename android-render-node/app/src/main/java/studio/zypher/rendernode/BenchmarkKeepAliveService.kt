@@ -38,7 +38,7 @@ class BenchmarkKeepAliveService : Service() {
                 // This service runs in :benchmark, so killing this PID cannot terminate MainActivity.
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
-            ACTION_START -> if (!running) {
+            ACTION_START, ACTION_START_SOAK -> if (!running) {
                 running = true
                 BenchmarkControl.stopRequested = false
                 // Publish a positive start acknowledgement before native model loading.
@@ -46,15 +46,18 @@ class BenchmarkKeepAliveService : Service() {
                 sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
                     .putExtra("phase", "Benchmark-Prozess gestartet · Initialisiere Test …")
                     .putExtra("percent", 1).putExtra("pid", android.os.Process.myPid()))
+                val soakMode = intent.action == ACTION_START_SOAK
                 worker.execute {
-                    val report = try {
-                        runCore006VulkanComparisonTest(applicationContext, { phase, percent ->
+                    val progress: (String, Int) -> Unit = { phase, percent ->
                             val elapsed = SystemClock.elapsedRealtime() / 1000L
                             val detail = percent.toString() + " % · Laufzeit " + elapsed + " Sek."
                             updateProgress(this, phase, detail, percent)
                             sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
                                 .putExtra("phase", phase).putExtra("percent", percent).putExtra("pid", android.os.Process.myPid()))
-                        }, { BenchmarkControl.stopRequested })
+                        }
+                    val report = try {
+                        if (soakMode) runCore006VulkanSoakTest(applicationContext, progress) { BenchmarkControl.stopRequested }
+                        else runCore006VulkanComparisonTest(applicationContext, progress) { BenchmarkControl.stopRequested }
                     } catch (error: Throwable) {
                         // Never leave the Activity with only its default "not executed" label
                         // when the worker fails before the benchmark function can build a report.
@@ -94,6 +97,7 @@ class BenchmarkKeepAliveService : Service() {
         private const val NOTIFICATION_ID = 47007
         private const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_TEST"
         private const val ACTION_START = "studio.zypher.rendernode.action.START_TEST"
+        private const val ACTION_START_SOAK = "studio.zypher.rendernode.action.START_SOAK_TEST"
         private const val ACTION_PROGRESS = "studio.zypher.rendernode.action.BENCHMARK_PROGRESS"
         private const val ACTION_RESULT = "studio.zypher.rendernode.action.BENCHMARK_RESULT"
 
