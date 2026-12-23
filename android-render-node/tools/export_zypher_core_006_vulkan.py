@@ -56,6 +56,10 @@ def main():
     with model_path.open("wb") as file:
         lowered.write_to_file(file)
 
+    # executor_runner accepts raw tensor bytes through --inputs.
+    input_path = root / "zypher_core_mlp_v006_input.bin"
+    torch.tensor([test_inputs[0]], dtype=torch.float32).numpy().tofile(input_path)
+
     vectors = []
     with torch.inference_mode():
         for values in test_inputs:
@@ -83,16 +87,22 @@ def main():
             "unsupported operators may remain on the portable CPU path."
         ),
         "artifactBytes": model_path.stat().st_size,
+        "inputFile": input_path.name,
+        "inputFileBytes": input_path.stat().st_size,
+        "inputTensorShape": [1, 8],
+        "inputTensorDtype": "float32",
     }
     metadata_path = root / "zypher_core_mlp_v006_vulkan.json"
     metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
     assert model_path.stat().st_size > 0
+    assert input_path.stat().st_size == 8 * 4
     assert len(vectors) == 5
     print(f"Exported {model_path} ({model_path.stat().st_size} bytes)")
     print(f"Parameters: {parameter_count}")
     print(f"Vulkan partitioner: {VulkanPartitioner.__name__}")
     print(f"Validation vectors: {len(vectors)}")
+    print(f"Input tensor: {input_path} ({input_path.stat().st_size} bytes)")
     print(f"Metadata: {metadata_path}")
 
 
