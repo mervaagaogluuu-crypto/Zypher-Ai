@@ -545,6 +545,33 @@ class MainActivity : Activity() {
             refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
         })
         refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
+
+        // Core 0.09 is the first owned video-model architecture and training scaffold.
+        // Show its real implementation state, while explicitly separating it from a trained generator.
+        trainingContent.addView(title("CORE 0.09 · EIGENES VIDEOMODELL"))
+        val core009Card = card()
+        core009Card.addView(text("ZYPHER VIDEO DIFFUSION V0.01", 11f, 0xFF9BAAC0.toInt()))
+        core009Card.addView(text("Eigene 3D-Latent-Diffusion-Architektur", 18f, 0xFFF4F7FB.toInt()))
+        core009Card.addView(text(
+            "Status: Architektur und Trainingcode im Projekt vorhanden. Das Modell ist noch nicht trainiert.",
+            13f
+        ))
+        core009Card.addView(text(
+            "Trainingspipeline: vorhanden · Trainings-Smoke-Test: in CI geprüft",
+            12f
+        ))
+        core009Card.addView(text(
+            "Eigene Gewichte/Checkpoint: nicht vorhanden\n" +
+            "Video-Encoder und Decoder: noch nicht integriert\n" +
+            "Android-Inferenz: noch nicht integriert\n" +
+            "Videogenerierung: weiterhin gesperrt",
+            13f
+        ))
+        core009Card.addView(text(
+            "Nächster technischer Schritt: lizenzierte Videodaten vorbereiten, Encoder/Decoder ergänzen und ein echtes Trainings-Checkpoint erzeugen.",
+            12f
+        ))
+        trainingContent.addView(core009Card)
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
