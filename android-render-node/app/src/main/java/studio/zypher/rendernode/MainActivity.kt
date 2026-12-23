@@ -103,20 +103,20 @@ private fun TombstoneField.utf8(): String =
 private fun decodeNativeTombstone(data: ByteArray): String {
     val root = parseTombstoneFields(data)
     val report = StringBuilder()
-    val abortMessage = root.firstOrNull { it.number == 14 && it.wireType == 2 }?.utf8()
-    if (abortMessage.isNotBlank()) report.append("Abort message: ").append(abortMessage).append('\\n')
+    val abortMessage = root.firstOrNull { it.number == 14 && it.wireType == 2 }?.utf8() ?: ""
+    if (abortMessage.isNotBlank()) report.append("Abort message: ").append(abortMessage).append("\n")
 
     val signalBytes = root.firstOrNull { it.number == 10 && it.wireType == 2 }?.bytes
     if (signalBytes != null) {
         val signal = parseTombstoneFields(signalBytes)
-        val signalName = signal.firstOrNull { it.number == 2 }?.utf8()
-        val codeName = signal.firstOrNull { it.number == 4 }?.utf8()
+        val signalName = signal.firstOrNull { it.number == 2 }?.utf8() ?: ""
+        val codeName = signal.firstOrNull { it.number == 4 }?.utf8() ?: ""
         val signalNumber = signal.firstOrNull { it.number == 1 }?.varint
         val signalCode = signal.firstOrNull { it.number == 3 }?.varint
         report.append("Signal: ").append(signalName.ifBlank { signalNumber?.toString() ?: "unbekannt" })
         if (codeName.isNotBlank()) report.append(" / ").append(codeName)
         if (signalCode != null) report.append(" (code ").append(signalCode).append(')')
-        report.append('\\n')
+        report.append("\n")
     }
 
     var printedThreads = 0
@@ -125,11 +125,11 @@ private fun decodeNativeTombstone(data: ByteArray): String {
         val threadId = entry.firstOrNull { it.number == 1 }?.varint
         val threadBytes = entry.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes ?: continue
         val thread = parseTombstoneFields(threadBytes)
-        val threadName = thread.firstOrNull { it.number == 2 }?.utf8().ifBlank { "thread" }
+        val threadName = thread.firstOrNull { it.number == 2 }?.utf8()?.ifBlank { "thread" } ?: "thread"
         val frames = thread.filter { it.number == 4 && it.wireType == 2 }.mapNotNull { frameField ->
             val frame = parseTombstoneFields(frameField.bytes ?: return@mapNotNull null)
-            val function = frame.firstOrNull { it.number == 4 }?.utf8()
-            val file = frame.firstOrNull { it.number == 6 }?.utf8()
+            val function = frame.firstOrNull { it.number == 4 }?.utf8() ?: ""
+            val file = frame.firstOrNull { it.number == 6 }?.utf8() ?: ""
             val pc = frame.firstOrNull { it.number == 2 }?.varint
             when {
                 function.isNotBlank() && file.isNotBlank() -> "$function ($file)"
@@ -142,8 +142,8 @@ private fun decodeNativeTombstone(data: ByteArray): String {
         if (frames.isNotEmpty() || threadName.isNotBlank()) {
             report.append("Thread ").append(threadName)
             if (threadId != null) report.append(" (tid ").append(threadId).append(')')
-            report.append('\\n')
-            frames.take(12).forEach { report.append("  at ").append(it).append('\\n') }
+            report.append("\n")
+            frames.take(12).forEach { report.append("  at ").append(it).append("\n") }
             printedThreads++
         }
         if (printedThreads >= 8) break
