@@ -374,7 +374,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.07"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.10"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -514,64 +514,58 @@ class MainActivity : Activity() {
         studioTiles.addView(text("KI-TRAINING", 13f, 0xFFF4F7FB.toInt()))
         studioTiles.addView(text("Eigene Modellgewichte, Datensätze und Trainingsläufe. Die Trainingspipeline befindet sich im Aufbau.", 12f))
         studioTiles.addView(text("RENDER ENGINE", 13f, 0xFFF4F7FB.toInt()))
-        studioTiles.addView(text("Core 0.06 läuft bereits über den ExecuTorch Vulkan-Backend. Die Video-Renderpipeline folgt separat.", 12f))
+        studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Training page communicates the actual current capability without pretending
-        // that the untrained validation network is already an AI model.
+        // Core 0.10 is the single video-first training workspace. Legacy
+        // milestone cards are intentionally removed; verified device diagnostics
+        // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Eigenes KI-Training"))
-        val trainingCard = card()
-        trainingCard.addView(text("CORE 0.06 · TECHNISCHE BASIS", 11f, 0xFF9BAAC0.toInt()))
-        trainingCard.addView(text("1.008.592 Modellparameter", 19f, 0xFFF4F7FB.toInt()))
-        trainingCard.addView(text("CPU- und Vulkan-Inferenz sind auf dem Gerät validiert. Das aktuelle Testnetz ist noch nicht trainiert.", 13f))
-        trainingCard.addView(text("NÄCHSTE ENTWICKLUNGSSCHRITTE", 11f, 0xFF9BAAC0.toInt()))
-        trainingCard.addView(text("1. Trainingsdaten und Datenformat\n2. Trainingspipeline und Checkpoints\n3. Export trainierter Gewichte\n4. Validierung auf dem Android Render Node", 13f))
-        trainingContent.addView(trainingCard)
-
-        // Core 0.07 device runtime plus the visible Core 0.08 generator-package preflight.
-        // Package validity never enables generation without a task-specific, end-to-end pipeline.
-        trainingContent.addView(title("CORE 0.07 · ADAPTIVE RUNTIME"))
-        val adaptiveRuntimeText = text("Geräteprofil wird geprüft …", 12f)
-        trainingContent.addView(adaptiveRuntimeText)
-        trainingContent.addView(title("CORE 0.08 · GENERATORPAKET-PRÜFUNG"))
-        val generatorPackageText = text("Generatorpaket wird geprüft …", 12f)
-        trainingContent.addView(generatorPackageText)
-        trainingContent.addView(action("GERÄTEPROFIL & GENERATORPAKET AKTUALISIEREN") {
-            refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
-        })
-        refreshAdaptiveRuntime(adaptiveRuntimeText, generatorPackageText)
-
-        // Core 0.09 is the first owned video-model architecture and training scaffold.
-        // Show its real implementation state, while explicitly separating it from a trained generator.
-        trainingContent.addView(title("CORE 0.09 · EIGENES VIDEOMODELL"))
-        val core009Card = card()
-        core009Card.addView(text("ZYPHER VIDEO DIFFUSION V0.01", 11f, 0xFF9BAAC0.toInt()))
-        core009Card.addView(text("Eigene 3D-Latent-Diffusion-Architektur", 18f, 0xFFF4F7FB.toInt()))
-        core009Card.addView(text(
-            "Status: Architektur und Trainingcode im Projekt vorhanden. Das Modell ist noch nicht trainiert.",
+        trainingContent.addView(title("Video-Datenpipeline"))
+        val core010Card = card()
+        core010Card.addView(text("CORE 0.10 · ZYPHER VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
+        core010Card.addView(text(
+            "Pipeline im Projekt: Download geprüfter Datensätze, Lizenz- und Rechteprüfung, Herkunftsnachweise, SHA-256-Deduplizierung, Video-Metadaten und Frame-Extraktion.",
             13f
         ))
-        core009Card.addView(text(
-            "Trainingspipeline: vorhanden · Trainings-Smoke-Test: in CI geprüft",
-            12f
-        ))
-        core009Card.addView(text(
-            "Eigene Gewichte/Checkpoint: nicht vorhanden\n" +
-            "Video-Encoder und Decoder: noch nicht integriert\n" +
-            "Android-Inferenz: noch nicht integriert\n" +
-            "Videogenerierung: weiterhin gesperrt",
+        core010Card.addView(text(
+            "Aktive Startquelle: Animation2Code · CC BY 4.0 · 1.069 Webanimations-Beispiele. Diese Quelle testet zeitliche Animation und Bewegungsaufbereitung, enthält aber kein Anime-Kampfmaterial.",
             13f
         ))
-        core009Card.addView(text(
-            "Nächster technischer Schritt: lizenzierte Videodaten vorbereiten, Encoder/Decoder ergänzen und ein echtes Trainings-Checkpoint erzeugen.",
+        core010Card.addView(text(
+            "Anime-Daten: noch keine Quelle mit geklärten kommerziellen KI-Trainingsrechten freigegeben. Nicht-kommerzielle oder rechtlich ungeklärte Quellen werden automatisch blockiert.",
+            13f
+        ))
+        core010Card.addView(text(
+            "Pipeline-Tests: Lizenzfilter und Quellenregister werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
             12f
         ))
-        trainingContent.addView(core009Card)
+        core010Card.addView(text(
+            "Noch offen: Zypher-eigener Video-Encoder und Conditioning-Encoder. Erst danach können echte Latents erzeugt und das eigene Diffusionsmodell sinnvoll trainiert werden.",
+            12f
+        ))
+        trainingContent.addView(core010Card)
+        val pipelineSteps = card()
+        pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
+        pipelineSteps.addView(text(
+            "1. Freigegebene Quelle auswählen und herunterladen\n" +
+            "2. Lizenz, kommerzielle Nutzung und KI-Training prüfen\n" +
+            "3. Clips per SHA-256 deduplizieren\n" +
+            "4. Dauer, Auflösung und Bildrate erfassen\n" +
+            "5. Frames normalisieren und Herkunftsmanifest schreiben\n" +
+            "6. Nach Integration der eigenen Encoder: Latents erzeugen und trainieren",
+            13f
+        ))
+        trainingContent.addView(pipelineSteps)
+        trainingContent.addView(text(
+            "Hinweis: Der Datenimport läuft auf dem Trainingssystem, nicht im Hintergrund auf diesem Smartphone. Diese App zeigt den echten Implementierungsstand und schaltet keine Videogenerierung vorzeitig frei.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
@@ -633,7 +627,7 @@ class MainActivity : Activity() {
         statusText = text("Gerät wird geprüft …")
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
-        diagnosticsContent.addView(title("Core-0.06-Inferenz"))
+        diagnosticsContent.addView(title("GPU-/Vulkan-Validierung"))
         diagnosticsContent.addView(text("Vergleicht die fünf Testvektoren auf CPU und Vulkan und prüft die tatsächliche Delegate-Ausführung anhand des ETDump."))
         diagnosticsContent.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
         diagnosticsContent.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
@@ -698,42 +692,6 @@ class MainActivity : Activity() {
         setContentView(root)
         showPage("Studio")
         refreshJobViews()
-    }
-
-    private fun refreshAdaptiveRuntime(target: TextView, packageTarget: TextView) {
-        try {
-            val report = Core007Runtime.inspect(this)
-            val validationBackend = report.optString("validationBackendSelected", "unavailable").uppercase()
-            val videoStatus = if (report.optBoolean("videoGenerationReady")) {
-                "Modellpaket erkannt, Runtime-Prüfung noch offen"
-            } else {
-                "Gesperrt · kein trainiertes Videomodell installiert"
-            }
-            val packageReport = report.optJSONObject("generatorModelPackage") ?: JSONObject()
-            val packageValid = packageReport.optBoolean("packageValid", false)
-            val generationEnabled = packageReport.optBoolean("generationEnabled", false)
-            val packageStatus = packageReport.optString("status", "package_status_unavailable")
-            val packageReason = packageReport.optString("reason", "")
-            val selectedPackageBackend = packageReport.optString("selectedBackend", "keiner").uppercase()
-            target.text =
-                "Gerät: ${report.optString("device")} · Android ${report.optInt("androidSdk")}\n" +
-                "CPU-Kerne: ${report.optInt("cpuCoreCount")} · RAM verfügbar: ${report.optLong("availableRamBytes") / (1024L * 1024L)} MiB\n" +
-                "Vulkan-Hardware: ${if (report.optBoolean("vulkanHardwareSupported")) "erkannt" else "nicht erkannt"}\n" +
-                "Validierungsmodell-Backend: $validationBackend (Testmodell, nicht trainiert)\n" +
-                "Videogenerierung: $videoStatus\n" +
-                "Thermalstatus: ${report.optInt("thermalStatus")}"
-            packageTarget.text =
-                "Paketstatus: $packageStatus\n" +
-                "Paket strukturell gültig: ${if (packageValid) "ja" else "nein"}\n" +
-                "CPU-Artefakt SHA-256: ${if (packageReport.optBoolean("cpuArtifactVerified")) "bestätigt" else "nicht bestätigt"}\n" +
-                "Vulkan-Artefakt SHA-256: ${if (packageReport.optBoolean("vulkanArtifactVerified")) "bestätigt" else "nicht bestätigt"}\n" +
-                "Paket-Backend: $selectedPackageBackend\n" +
-                "Generierung freigegeben: ${if (generationEnabled) "ja" else "nein"}" +
-                if (packageReason.isNotBlank()) "\nSperrgrund: $packageReason" else ""
-        } catch (error: Throwable) {
-            target.text = "Adaptive Runtime-Prüfung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
-            packageTarget.text = "Generatorpaket-Prüfung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
-        }
     }
 
     private fun updateDeviceStatus() {
