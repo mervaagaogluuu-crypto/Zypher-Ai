@@ -1,6 +1,6 @@
 # Zypher AI Android App
 
-**App version:** 1.6.3 · **Version code:** 45  
+**App version:** 1.6.4 · **Version code:** 46  
 **Core:** 0.07 adaptive runtime foundation · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
@@ -50,3 +50,16 @@ No paid provider fallback is permitted. Provider quotas, credentials, licenses a
 ## Build
 
 GitHub Actions builds the arm64 Android APK. Device testing and profiling remain possible without a PC, ADB or USB debugging.
+
+
+## Core 0.08: generator model package foundation
+
+- Adds a generic local ExecuTorch generator-package preflight for image or video tasks.
+- Requires a trained model declaration, an explicitly reviewed license record, a matching ExecuTorch runtime version, at least one backend artifact and SHA-256 verification before a package can be considered structurally valid.
+- Chooses Vulkan only when the device supports it and a verified Vulkan artifact is present; otherwise it may choose a verified CPU artifact.
+- Applies package-declared minimum available RAM plus the existing low-memory and severe-thermal guards.
+- Reports package validation separately from generation readiness. A structurally valid package is not treated as a working generator until task-specific preprocessing, inference, decoding and end-to-end output validation are implemented.
+- No model weights are bundled in this milestone. No generation button is unlocked and no paid provider fallback is introduced.
+- Corrects all remaining Core 0.06 soak report version labels to use the installed BuildConfig.VERSION_NAME.
+
+See docs/GENERATOR_MODEL_PACKAGE.md for the package contract.
