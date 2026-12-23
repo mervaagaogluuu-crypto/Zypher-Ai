@@ -172,8 +172,9 @@ class MainActivity : Activity() {
                 val elapsed = (SystemClock.elapsedRealtime() - started) / 1000L
                 val remaining = if (percent >= 8) ((elapsed.toDouble() / (percent / 100.0)) - elapsed).toLong().coerceAtLeast(0L) else -1L
                 val eta = if (remaining >= 0) "Restzeit ca. ${formatDuration(remaining)}" else "Restzeit wird berechnet"
-                runOnUiThread { setStatus("$phase · $percent % · $eta", percent) }
-                BenchmarkKeepAliveService.updateProgress(this, phase, "$percent % · $eta", percent)
+                val timing = "Laufzeit ${formatDuration(elapsed)} · $eta"
+                runOnUiThread { setStatus("$phase · $percent % · $timing", percent) }
+                BenchmarkKeepAliveService.updateProgress(this, phase, "$percent % · $timing", percent)
             }, { BenchmarkControl.stopRequested })
             lastReport = report.toString(2)
             runOnUiThread {
