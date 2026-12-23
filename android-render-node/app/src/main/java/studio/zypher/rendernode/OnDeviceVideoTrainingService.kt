@@ -132,13 +132,16 @@ class OnDeviceVideoTrainingService : Service() {
                 videoFile.delete()
                 metadataFile.delete()
                 processedThisRun++
-                val percent = (processedThisRun * 100 / total).coerceIn(1, 99)
-                update("Video lokal verarbeitet", "$processedThisRun von $total Clips · $clipId", percent, "running")
+                val percent = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
+                update("Video lokal verarbeitet", "${completedIds.size} von ${allVideos.size} Clips · $clipId", percent, "running")
             }
+            val overallProgress = (completedIds.size * 100 / allVideos.size).coerceIn(0, 100)
             if (cancelled.get()) {
-                update("Import pausiert", "Checkpoint gespeichert. Beim nächsten Start wird hier fortgesetzt.", prefs.getInt("progress", 0), "paused")
+                update("Import pausiert", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Checkpoint gespeichert.", overallProgress, "paused")
+            } else if (completedIds.size < allVideos.size) {
+                update("Batch abgeschlossen", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Erneut starten setzt mit dem nächsten Batch fort.", overallProgress, "paused")
             } else {
-                update("Durchlauf abgeschlossen", "$processedThisRun Clips geprüft. Daten und Checkpoints liegen auf diesem Smartphone.", 100, "completed")
+                update("Datensatz vollständig aufbereitet", "${completedIds.size} Clips lokal gespeichert.", 100, "completed")
             }
         } catch (error: Throwable) {
             if (cancelled.get() || error is InterruptedException) {
@@ -158,6 +161,11 @@ class OnDeviceVideoTrainingService : Service() {
     private fun checkStorage() {
         val free = filesDir.usableSpace
         if (free < 750L * 1024L * 1024L) throw IllegalStateException("Zu wenig freier Speicher. Mindestens 750 MB werden für diesen Durchlauf benötigt.")
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val network = connectivity.activeNetwork
+        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+        if (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+            throw IllegalStateException("Bitte mit einem WLAN verbinden. Der Video-Datensatz wird nicht über mobile Daten geladen.")
         val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra("level", -1) ?: -1
         val scale = battery?.getIntExtra("scale", 100) ?: 100
