@@ -93,6 +93,8 @@ jobs:
           python -c "import torch, executorch; print('Pinned exporter dependencies ready')"
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
           cd third_party/executorch
+          sed -i 's/-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON/-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF/' scripts/build_android_library.sh
+          grep -q 'EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF' scripts/build_android_library.sh
           ./scripts/build_android_library.sh
           test -s "$BUILD_AAR_DIR/executorch.aar"
           test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
