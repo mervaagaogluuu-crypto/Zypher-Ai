@@ -41,4 +41,5 @@ dependencies {
     implementation("com.facebook.fbjni:fbjni:0.7.0")
     implementation("com.facebook.soloader:nativeloader:0.10.5")
     implementation("androidx.core:core:1.15.0")
+    implementation("androidx.core:core-ktx:1.15.0")
 }
