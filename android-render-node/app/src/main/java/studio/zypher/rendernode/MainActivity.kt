@@ -416,6 +416,25 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(content)
         }
+        var studioJobsView: TextView? = null
+        var renderJobsView: TextView? = null
+        fun refreshJobViews() {
+            val jobs = RenderJobStore.list(this)
+            val summary = if (jobs.length() == 0) {
+                "Noch keine vorgemerkten Aufträge."
+            } else {
+                buildString {
+                    for (index in 0 until jobs.length()) {
+                        val job = jobs.optJSONObject(index) ?: continue
+                        append("• ").append(job.optString("prompt").take(100))
+                        if (job.optString("prompt").length > 100) append("…")
+                        append("\\nStatus: Wartet auf Generator\\n\\n")
+                    }
+                }.trim()
+            }
+            studioJobsView?.text = "Lokal gespeicherte Aufträge: ${jobs.length()}\\n$summary"
+            renderJobsView?.text = "Eingegangene Studio-Aufträge: ${jobs.length()}\\n$summary"
+        }
 
         // Studio: native landing surface. Generation stays unavailable until a real,
         // authenticated and cost-safe generation pipeline is connected.
@@ -440,11 +459,19 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF0D1420.toInt())
         }
         promptCard.addView(promptInput)
-        promptCard.addView(text("Die Generierung wird freigeschaltet, sobald der native Generator-Workflow samt sicherer Backend-Anbindung integriert und getestet ist.", 12f, 0xFF9BAAC0.toInt()))
-        val generateButton = action("GENERIERUNG NOCH NICHT VERFÜGBAR") {
-            Toast.makeText(this, "Der native Generator wird in einem folgenden Entwicklungsschritt angebunden.", Toast.LENGTH_LONG).show()
-        }.apply { isEnabled = false }
-        promptCard.addView(generateButton)
+        promptCard.addView(text("Du kannst deinen Auftrag bereits lokal speichern und an den Render Node übergeben. Die eigentliche Generierung bleibt gesperrt, bis die sichere Generator-Pipeline integriert ist.", 12f, 0xFF9BAAC0.toInt()))
+        promptCard.addView(action("AUFTRAG VORMERKEN") {
+            try {
+                val job = RenderJobStore.createDraft(this, promptInput.text.toString())
+                promptInput.setText("")
+                refreshJobViews()
+                Toast.makeText(this, "Auftrag lokal gespeichert und an den Render Node übergeben.", Toast.LENGTH_LONG).show()
+            } catch (error: IllegalArgumentException) {
+                Toast.makeText(this, error.message ?: "Auftrag konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show()
+            }
+        })
+        studioJobsView = text("Lade Auftragsübersicht …", 12f)
+        promptCard.addView(studioJobsView)
         studioContent.addView(promptCard)
         studioContent.addView(title("Deine Werkzeuge"))
         val studioTiles = card()
@@ -480,7 +507,10 @@ class MainActivity : Activity() {
         projectsContent.addView(title("Meine Projekte"))
         val projectsCard = card()
         projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
-        projectsCard.addView(text("Hier erscheinen künftig deine Projekte, fertigen Videos, Vorschaubilder und exportierten Dateien. Die Projektverwaltung wird mit dem nativen Job- und Speichersystem verbunden.", 13f))
+        projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
+        val projectJobsView = text("Lade Aufträge …", 12f)
+        studioJobsView = projectJobsView
+        projectsCard.addView(projectJobsView)
         projectsContent.addView(projectsCard)
         val projectsPage = scrollPage(projectsContent)
 
@@ -490,7 +520,10 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         diagnosticsContent.addView(title("Render Node"))
-        diagnosticsContent.addView(text("Gerätestatus und technische Validierung der CPU-/Vulkan-Inferenz."))
+        diagnosticsContent.addView(text("Gerätestatus, technische Validierung und lokal übergebene Studio-Aufträge."))
+        renderJobsView = text("Lade Studio-Aufträge …", 12f)
+        diagnosticsContent.addView(renderJobsView)
+        diagnosticsContent.addView(action("AUFTRAGSSTATUS AKTUALISIEREN") { refreshJobViews() })
         statusText = text("Gerät wird geprüft …")
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
@@ -558,6 +591,7 @@ class MainActivity : Activity() {
         ))
         setContentView(root)
         showPage("Studio")
+        refreshJobViews()
     }
 
     private fun updateDeviceStatus() {
@@ -766,13 +800,15 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
             "Access-Control-Allow-Methods" to "GET, OPTIONS", "Access-Control-Allow-Headers" to "content-type",
             "Cache-Control" to "no-store", "Vary" to "Origin")
         if (session.method == Method.OPTIONS) return newFixedLengthResponse(Response.Status.OK, "text/plain", "").apply { headers.forEach { (k,v) -> addHeader(k,v) } }
-        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
+        if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test", "/jobs"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.4.0")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.5.0")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
-            else -> nativeComputeTest()
+            "/vulkan-compute-test" -> nativeComputeTest()
+            else -> JSONObject().put("jobs", RenderJobStore.list(context)).put("count", RenderJobStore.count(context))
+                .put("note", "Local job handoff only. Jobs remain awaiting_generator until a secure generator pipeline is connected.")
         }
         return newFixedLengthResponse(Response.Status.OK, "application/json", payload.toString()).apply { headers.forEach { (k,v) -> addHeader(k,v) } }
     }
