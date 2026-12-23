@@ -11,8 +11,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.2.6"
+        versionCode = 30
+        versionName = "1.2.7"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -20,6 +20,7 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+            arguments += listOf("-DANDROID_STL=c++_shared")
         }
     }
 
