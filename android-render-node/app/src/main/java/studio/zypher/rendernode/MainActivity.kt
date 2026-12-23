@@ -250,9 +250,18 @@ class MainActivity : Activity() {
                 .setMessage("Der laufende Test wird beendet. Der bisherige Zwischenstand bleibt als Abbruchbericht erhalten.")
                 .setNegativeButton("Weiter testen", null)
                 .setPositiveButton("Abbrechen & schließen") { _, _ ->
+                    // Cooperative cancellation cannot interrupt a native Module.load().
+                    // Explicitly send ACTION_STOP to the isolated :benchmark service so it
+                    // terminates its own process before the Activity closes.
                     BenchmarkControl.stopRequested = true
-                    BenchmarkKeepAliveService.updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", progressBar.progress)
+                    try {
+                        startService(Intent(this, BenchmarkKeepAliveService::class.java)
+                            .setAction("studio.zypher.rendernode.action.STOP_TEST"))
+                    } catch (error: Exception) {
+                        Toast.makeText(this, "Benchmark-Stopp konnte nicht ausgelöst werden: " + error.message, Toast.LENGTH_LONG).show()
+                    }
                     server?.stop()
+                    testRunning = false
                     finishAndRemoveTask()
                 }.show()
         } else {
