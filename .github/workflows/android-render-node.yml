@@ -1,5 +1,6 @@
 name: Build Zypher AI 1.2.1 Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
+# CI memory tuning is defined in android-render-node/gradle.properties.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
