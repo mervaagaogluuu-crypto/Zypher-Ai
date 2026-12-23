@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
+    @Volatile private var workerActive = false
     private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
@@ -45,13 +46,19 @@ class OnDeviceVideoTrainingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            cancelled.set(true)
-            update("Abbruch angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+            if (workerActive) {
+                cancelled.set(true)
+                update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+            } else {
+                update("Import pausiert", "Kein aktiver Worker. Der nächste Start setzt am letzten Checkpoint fort.", prefs.getInt("progress", 0), "paused")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_START) {
-            if (prefs.getString("status", "") == "running") return START_NOT_STICKY
+        if (intent?.action == ACTION_START && !workerActive) {
             cancelled.set(false)
+            workerActive = true
             Thread({ runPipeline(startId) }, "ZypherOnDeviceData").start()
         }
         return START_NOT_STICKY
@@ -66,12 +73,16 @@ class OnDeviceVideoTrainingService : Service() {
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
             val tree = listDatasetFiles()
-            val videos = tree.filter { it.endsWith("/animation.mp4") && it.contains("/data/train/") }
-                .sorted().filter { path ->
-                    val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
-                    !completedIds.contains(clipId)
-                }.take(MAX_CLIPS_PER_RUN)
-            if (videos.isEmpty()) throw IllegalStateException("Keine passenden Trainingsclips im Datensatz gefunden.")
+            val allVideos = tree.filter { it.endsWith("/animation.mp4") && it.contains("/data/train/") }.sorted()
+            if (allVideos.isEmpty()) throw IllegalStateException("Keine passenden Trainingsclips im Datensatz gefunden.")
+            val videos = allVideos.filter { path ->
+                val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
+                !completedIds.contains(clipId)
+            }.take(MAX_CLIPS_PER_RUN)
+            if (videos.isEmpty()) {
+                update("Datensatz bereits vollständig aufbereitet", "${completedIds.size} Clips sind lokal gespeichert.", 100, "completed")
+                return
+            }
             val total = videos.size
             var processedThisRun = 0
             for (videoPath in videos) {
@@ -124,6 +135,7 @@ class OnDeviceVideoTrainingService : Service() {
                 update("Aufbereitung fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
             }
         } finally {
+            workerActive = false
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -260,8 +272,14 @@ class OnDeviceVideoTrainingService : Service() {
             out.write(checkpoint.toString().toByteArray(Charsets.UTF_8))
             out.fd.sync()
         }
-        if (file.exists() && !file.delete()) throw IllegalStateException("Alte Checkpoint-Datei konnte nicht ersetzt werden.")
-        if (!temp.renameTo(file)) throw IllegalStateException("Checkpoint konnte nicht atomar gespeichert werden.")
+        try {
+            java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (error: Exception) {
+            temp.delete()
+            throw IllegalStateException("Checkpoint konnte nicht atomar gespeichert werden.", error)
+        }
     }
 
     private fun update(title: String, message: String, progress: Int, status: String) {
