@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, feature/zypher-ai-core-0.07-unified]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
