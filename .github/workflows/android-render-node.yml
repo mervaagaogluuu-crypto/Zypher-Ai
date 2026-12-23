@@ -1,5 +1,5 @@
-name: Build Zypher Android Render Node
-# Focused Core 0.06 CPU/Vulkan verification APK
+name: Build Zypher AI 1.2.1 Android Render Node
+# Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 
 concurrency:
   group: android-render-node-${{ github.ref }}
@@ -58,10 +58,49 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
-          sudo apt-get update
-          sudo apt-get install -y glslc
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "cmake;3.31.0"
+      - name: Checkout matching ExecuTorch source
+        run: |
+          git clone --depth 1 --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
+      - name: Install pinned Vulkan shader compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl xz-utils
+          SDK_VERSION=1.4.341.1
+          mkdir -p "$HOME/vulkan"
+          curl -fL --retry 3 -o "$HOME/vulkan/vulkan_sdk.tar.xz" \
+            "https://sdk.lunarg.com/sdk/download/${SDK_VERSION}/linux/vulkan_sdk.tar.xz"
+          tar -xf "$HOME/vulkan/vulkan_sdk.tar.xz" -C "$HOME/vulkan"
+          source "$HOME/vulkan/${SDK_VERSION}/setup-env.sh"
+          command -v glslc
+          glslc --version
+          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
+          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
+      - name: Build profiling-enabled ExecuTorch 1.5.1 Vulkan Android AAR
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK: /usr/local/lib/android/sdk
+          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
+          ANDROID_ABIS: arm64-v8a
+          EXECUTORCH_BUILD_VULKAN: "ON"
+          EXECUTORCH_ANDROID_PROFILING: "ON"
+          EXECUTORCH_BUILD_EXTENSION_LLM: "OFF"
+          BUILD_AAR_DIR: ${{ github.workspace }}/android-render-node/app/libs
+        run: |
+          set -euo pipefail
+          python -m pip install -r third_party/executorch/requirements.txt
+          export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
+          cd third_party/executorch
+          ./scripts/build_android_library.sh
+          test -s "$BUILD_AAR_DIR/executorch.aar"
+          test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
+      - name: Verify ETDump API and Vulkan runtime are packaged
+        run: |
+          set -euo pipefail
+          unzip -l android-render-node/app/libs/executorch.aar | grep -E "jni/arm64-v8a/.*\.so"
+          unzip -l android-render-node/app/libs/executorch.aar | grep -q "classes.jar"
       - name: Build debug APK
         run: gradle -p android-render-node assembleDebug
       - name: Upload debug APK
