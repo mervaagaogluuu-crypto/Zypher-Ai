@@ -33,7 +33,7 @@ class ZypherCoreMLPV006(nn.Module):
 
 
 def main():
-    root = Path("android-render-node/profiling")
+    root = Path("android-render-node/app/src/main/assets")
     root.mkdir(parents=True, exist_ok=True)
 
     model = ZypherCoreMLPV006().eval()
