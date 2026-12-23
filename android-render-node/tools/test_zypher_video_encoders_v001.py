@@ -14,7 +14,7 @@ def main():
     decoder = ZypherVideoDecoderV001()
     video = torch.randn(2, 3, 8, 32, 32)
     mean, log_variance = encoder(video)
-    assert mean.shape == log_variance.shape == (2, 4, 4, 4, 4)
+    assert mean.shape == log_variance.shape == (2, 4, 4, 8, 8)
     latents = encoder.sample(mean, log_variance)
     reconstructed = decoder(latents)
     assert reconstructed.shape == video.shape
