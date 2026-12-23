@@ -527,25 +527,25 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Video-Datenpipeline"))
         val core013Card = card()
-        core013Card.addView(text("CORE 0.12 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
-        core010Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
-        core010Card.addView(text(
-            "Core 0.12 ergänzt resumierbare Dataset-Downloads über den Hugging-Face-Cache, dauerhafte Clip-Checkpoints, atomare Statusdateien, SHA-256-Prüfung und erneute Verarbeitung unvollständiger Clips. Die Pipeline läuft derzeit auf dem Trainingssystem, nicht als Android-Hintergrunddienst.",
+        core013Card.addView(text("CORE 0.13 · VIDEO DATA PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core013Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
+        core013Card.addView(text(
+            "Core 0.12 liefert resumierbare Dataset-Downloads über den Hugging-Face-Cache, dauerhafte Clip-Checkpoints, atomare Statusdateien, SHA-256-Prüfung und erneute Verarbeitung unvollständiger Clips. Die Pipeline läuft derzeit auf dem Trainingssystem, nicht als Android-Hintergrunddienst.",
             13f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Aktive Startquelle: Animation2Code · CC BY 4.0 · 1.069 Webanimations-Beispiele. Diese Quelle testet zeitliche Animation und Bewegungsaufbereitung, enthält aber kein Anime-Kampfmaterial.",
             13f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Anime-Daten: noch keine Quelle mit geklärten kommerziellen KI-Trainingsrechten freigegeben. Nicht-kommerzielle oder rechtlich ungeklärte Quellen werden automatisch blockiert.",
             13f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Pipeline-Tests: Lizenzfilter, Item-Rechte, Creator-Provenienz und Checkpoint-Wiederaufnahme werden in CI geprüft. Frame-Sequenzen sind noch keine Modell-Latents.",
             12f
         ))
-        core010Card.addView(text(
+        core013Card.addView(text(
             "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte, Android-Inferenz und Videogenerierung.",
             12f
         ))
