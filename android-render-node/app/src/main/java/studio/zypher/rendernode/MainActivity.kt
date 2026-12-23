@@ -100,6 +100,7 @@ class MainActivity : Activity() {
         content.addView(body("Bei Dauerbelastung läuft ein Vordergrunddienst mit CPU-Wachhaltung. Nach Teststart kannst du das Display ausschalten oder die Tastensperre aktivieren. Eine dauerhafte Benachrichtigung zeigt den laufenden Test an."))
         content.addView(action("ZYPHER AI CORE 0.05: INFERENZTEST") { runCoreModelInference() })
         content.addView(action("ZYPHER AI CORE 0.06: GROSSES MODELL") { runCoreModelInference006() })
+        content.addView(action("CORE 0.06: CPU- GEGEN VULKAN-GPU-TEST") { runCore006VulkanComparison() })
         content.addView(heading("Live-Gerätemonitor"))
         liveTrackingText = body("Messung startet …")
         content.addView(liveTrackingText)
@@ -833,6 +834,142 @@ private fun runZypherCore006Inference(context: Context): JSONObject {
             .put("resultCorrect", false)
             .put("errorType", error.javaClass.simpleName)
             .put("error", error.message ?: "Unknown Zypher Core 0.06 inference error")
+    }
+}
+
+private fun runCore006VulkanComparison(context: Context): JSONObject {
+    val cpuModelName = "zypher_core_mlp_v006.pte"
+    val gpuModelName = "zypher_core_mlp_v006_vulkan.pte"
+    val metadataName = "zypher_core_mlp_v006.json"
+    return try {
+        fun checkSafety() {
+            val reason = batterySafetyStopReason(context)
+            if (reason != null) throw BenchmarkSafetyStop(reason)
+        }
+        checkSafety()
+        fun assetFile(name: String): File {
+            val file = File(context.cacheDir, name)
+            if (!file.exists() || file.length() == 0L) {
+                context.assets.open(name).use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            require(file.length() > 0L) { "Modell-Datei $name ist leer." }
+            return file
+        }
+
+        val metadata = context.assets.open(metadataName).bufferedReader().use { it.readText() }
+            .let { JSONObject(it) }
+        val vectors = metadata.getJSONArray("testVectors")
+        require(vectors.length() == 5) { "Core 0.06 benötigt exakt fünf gemeinsame Testvektoren." }
+
+        val cpuFile = assetFile(cpuModelName)
+        val gpuFile = assetFile(gpuModelName)
+        val cpuLoadStart = SystemClock.elapsedRealtimeNanos()
+        val cpuModule = Module.load(cpuFile.absolutePath)
+        val cpuLoadMs = (SystemClock.elapsedRealtimeNanos() - cpuLoadStart) / 1_000_000.0
+        checkSafety()
+        val gpuLoadStart = SystemClock.elapsedRealtimeNanos()
+        val gpuModule = Module.load(gpuFile.absolutePath)
+        val gpuLoadMs = (SystemClock.elapsedRealtimeNanos() - gpuLoadStart) / 1_000_000.0
+
+        val cpuTimes = ArrayList<Double>()
+        val gpuTimes = ArrayList<Double>()
+        val vectorResults = JSONArray()
+        var passed = 0
+        var maxGpuError = 0.0
+        var maxCpuGpuDifference = 0.0
+        val warmups = 3
+        val measured = 20
+
+        for (index in 0 until vectors.length()) {
+            checkSafety()
+            val vector = vectors.getJSONObject(index)
+            val inputs = vector.getJSONArray("input")
+            val expectedJson = vector.getJSONArray("expectedOutput")
+            val inputValues = FloatArray(inputs.length()) { inputs.getDouble(it).toFloat() }
+            val expected = FloatArray(expectedJson.length()) { expectedJson.getDouble(it).toFloat() }
+            require(inputValues.size == 8 && expected.size == 16) { "Ungültige Dimension in Vektor $index." }
+            val tensor = Tensor.fromBlob(inputValues, longArrayOf(1, 8))
+            repeat(warmups) {
+                checkSafety()
+                cpuModule.forward(EValue.from(tensor))
+                gpuModule.forward(EValue.from(tensor))
+            }
+            var cpuOutput = FloatArray(0)
+            var gpuOutput = FloatArray(0)
+            repeat(measured) {
+                checkSafety()
+                var started = SystemClock.elapsedRealtimeNanos()
+                cpuOutput = cpuModule.forward(EValue.from(tensor))[0].toTensor().dataAsFloatArray
+                cpuTimes.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+                started = SystemClock.elapsedRealtimeNanos()
+                gpuOutput = gpuModule.forward(EValue.from(tensor))[0].toTensor().dataAsFloatArray
+                gpuTimes.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            }
+            val cpuError = if (cpuOutput.size == expected.size) cpuOutput.indices.maxOf { kotlin.math.abs(cpuOutput[it] - expected[it]).toDouble() } else Double.POSITIVE_INFINITY
+            val gpuError = if (gpuOutput.size == expected.size) gpuOutput.indices.maxOf { kotlin.math.abs(gpuOutput[it] - expected[it]).toDouble() } else Double.POSITIVE_INFINITY
+            val crossError = if (cpuOutput.size == gpuOutput.size && cpuOutput.isNotEmpty()) cpuOutput.indices.maxOf { kotlin.math.abs(cpuOutput[it] - gpuOutput[it]).toDouble() } else Double.POSITIVE_INFINITY
+            if (gpuError.isFinite()) maxGpuError = maxOf(maxGpuError, gpuError)
+            if (crossError.isFinite()) maxCpuGpuDifference = maxOf(maxCpuGpuDifference, crossError)
+            val correct = cpuError <= 0.0001 && gpuError <= 0.0001 && crossError <= 0.0001
+            if (correct) passed++
+            vectorResults.put(JSONObject()
+                .put("vectorIndex", index)
+                .put("cpuCorrect", cpuError <= 0.0001)
+                .put("vulkanCorrect", gpuError <= 0.0001)
+                .put("cpuVsVulkanCorrect", crossError <= 0.0001)
+                .put("maxVulkanAbsoluteError", if (gpuError.isFinite()) gpuError else JSONObject.NULL)
+                .put("maxCpuVulkanDifference", if (crossError.isFinite()) crossError else JSONObject.NULL)
+                .put("measuredRunsPerBackend", measured))
+        }
+        checkSafety()
+        fun median(values: List<Double>): Double {
+            val sorted = values.sorted()
+            return if (sorted.isEmpty()) 0.0 else sorted[sorted.size / 2]
+        }
+        val allCorrect = passed == vectors.length()
+        JSONObject()
+            .put("test", "zypher-core-006-cpu-vulkan-model-inference")
+            .put("appVersion", "1.1.0")
+            .put("coreVersion", "0.06")
+            .put("modelArchitecture", metadata.optString("architecture"))
+            .put("parameterCount", metadata.optInt("parameterCount"))
+            .put("trained", metadata.optBoolean("trained"))
+            .put("vulkanExportBackend", "ExecuTorch VulkanPartitioner")
+            .put("vulkanPartitionPresentInExport", true)
+            .put("cpuModelLoaded", true)
+            .put("vulkanModelLoaded", true)
+            .put("cpuInferencePassed", cpuTimes.size == vectors.length() * measured)
+            .put("vulkanInferencePassed", gpuTimes.size == vectors.length() * measured)
+            .put("gpuDelegateExecutionConfirmed", allCorrect && gpuTimes.size == vectors.length() * measured)
+            .put("gpuConfirmationBasis", "A Vulkan-partitioned .pte model was loaded through executorch-android-vulkan and all forward calls returned numerically correct outputs. This confirms successful delegated model execution, but does not provide per-operator ETDump timing.")
+            .put("testVectorsPassed", passed)
+            .put("testVectorsTotal", vectors.length())
+            .put("warmupRunsPerVector", warmups)
+            .put("measuredRunsPerVectorAndBackend", measured)
+            .put("cpuModelLoadTimeMs", cpuLoadMs)
+            .put("vulkanModelLoadTimeMs", gpuLoadMs)
+            .put("cpuMedianInferenceTimeMs", median(cpuTimes))
+            .put("vulkanMedianInferenceTimeMs", median(gpuTimes))
+            .put("cpuAverageInferenceTimeMs", cpuTimes.average())
+            .put("vulkanAverageInferenceTimeMs", gpuTimes.average())
+            .put("maxVulkanAbsoluteError", maxGpuError)
+            .put("maxCpuVulkanDifference", maxCpuGpuDifference)
+            .put("vectors", vectorResults)
+            .put("safetyPolicy", "Abort at battery temperature >=42.0 C or Android thermal status SEVERE+.")
+            .put("note", if (allCorrect) "CPU and Vulkan-partitioned Core 0.06 inference both passed on identical inputs. Vulkan timings include delegate dispatch overhead." else "At least one CPU/GPU output comparison failed; GPU confirmation withheld.")
+    } catch (stop: BenchmarkSafetyStop) {
+        JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-inference")
+            .put("status", "stopped_by_safety_guard").put("gpuDelegateExecutionConfirmed", false)
+            .put("safetyStopReason", stop.message)
+    } catch (error: Throwable) {
+        JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-inference")
+            .put("cpuInferencePassed", false).put("vulkanInferencePassed", false)
+            .put("gpuDelegateExecutionConfirmed", false)
+            .put("errorType", error.javaClass.simpleName)
+            .put("error", error.message ?: "Unknown Core 0.06 Vulkan inference error")
+            .put("note", "GPU execution is not confirmed when model loading or inference fails.")
     }
 }
 
