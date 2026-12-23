@@ -11,8 +11,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.2.0"
+        versionCode = 24
+        versionName = "1.2.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -36,6 +36,9 @@ android {
 dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // Keep the core runtime and GPU delegate on exactly the same ExecuTorch release.
-    implementation("org.pytorch:executorch-android-vulkan:1.5.1")
+    // CI builds this exact ExecuTorch 1.5.1 AAR with Vulkan + ETDump enabled.
+    implementation(files("libs/executorch.aar"))
+    implementation("com.facebook.fbjni:fbjni:0.7.0")
+    implementation("com.facebook.soloader:nativeloader:0.10.5")
+    implementation("androidx.core:core:1.15.0")
 }
