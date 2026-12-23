@@ -34,3 +34,13 @@ latents, or generate videos. A large video model cannot be trained merely by
 downloading frames; the model architecture, memory footprint, training loop,
 checkpoint format and thermal/battery budget must first be made suitable for
 on-device execution. No external compute is silently used.
+
+
+## 1.9.1 correction
+
+Fixes Hugging Face repository-relative path matching for `data/train/<example>/animation.mp4`; valid training examples are no longer discarded because their paths do not begin with a slash.
+
+
+## 1.9.2 correction
+
+Improves Android frame decoding by trying sync-frame and closest-frame retrieval modes, samples timestamps across the clip duration, records codec/duration/resolution diagnostics when decoding fails, and stages frames before committing them so partial output cannot be mistaken for a successful extraction.
