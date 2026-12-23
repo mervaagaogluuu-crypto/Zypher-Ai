@@ -472,8 +472,9 @@ class MainActivity : Activity() {
                 Toast.makeText(this, error.message ?: "Auftrag konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show()
             }
         })
-        studioJobsView = text("Lade Auftragsübersicht …", 12f)
-        promptCard.addView(studioJobsView)
+        val studioJobsSummary = text("Lade Auftragsübersicht …", 12f)
+        studioJobsView = studioJobsSummary
+        promptCard.addView(studioJobsSummary)
         studioContent.addView(promptCard)
         studioContent.addView(title("Deine Werkzeuge"))
         val studioTiles = card()
@@ -510,8 +511,9 @@ class MainActivity : Activity() {
         val projectsCard = card()
         projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
         projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
-        projectJobsView = text("Lade Aufträge …", 12f)
-        projectsCard.addView(projectJobsView)
+        val projectJobsSummary = text("Lade Aufträge …", 12f)
+        projectJobsView = projectJobsSummary
+        projectsCard.addView(projectJobsSummary)
         projectsContent.addView(projectsCard)
         val projectsPage = scrollPage(projectsContent)
 
@@ -522,8 +524,9 @@ class MainActivity : Activity() {
         }
         diagnosticsContent.addView(title("Render Node"))
         diagnosticsContent.addView(text("Gerätestatus, technische Validierung und lokal übergebene Studio-Aufträge."))
-        renderJobsView = text("Lade Studio-Aufträge …", 12f)
-        diagnosticsContent.addView(renderJobsView)
+        val renderJobsSummary = text("Lade Studio-Aufträge …", 12f)
+        renderJobsView = renderJobsSummary
+        diagnosticsContent.addView(renderJobsSummary)
         diagnosticsContent.addView(action("AUFTRAGSSTATUS AKTUALISIEREN") { refreshJobViews() })
         statusText = text("Gerät wird geprüft …")
         diagnosticsContent.addView(statusText)
