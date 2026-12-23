@@ -3,7 +3,7 @@ name: Build ExecuTorch Vulkan Profiler
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak]
     paths:
       - "android-render-node/tools/**"
       - "android-render-node/profiling/**"
@@ -42,20 +42,29 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Install Vulkan shader compiler
+      - name: Install pinned LunarG Vulkan SDK
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y glslc
+          sudo apt-get install -y curl xz-utils
+          SDK_VERSION=1.4.341.1
+          mkdir -p "$HOME/vulkan"
+          curl -fL --retry 3 -o "$HOME/vulkan/vulkan_sdk.tar.xz" \
+            "https://sdk.lunarg.com/sdk/download/${SDK_VERSION}/linux/vulkan_sdk.tar.xz"
+          tar -xf "$HOME/vulkan/vulkan_sdk.tar.xz" -C "$HOME/vulkan"
+          # The host SDK compiler is required; the Android NDK glslc is not compatible.
+          source "$HOME/vulkan/${SDK_VERSION}/setup-env.sh"
           command -v glslc
           glslc --version
+          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
+          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
           echo "GLSLC_PATH=$(command -v glslc)" >> "$GITHUB_ENV"
 
       - name: Fetch matching ExecuTorch source
         run: |
+          set -euo pipefail
           git clone --depth 1 --branch v1.5.1 --recurse-submodules https://github.com/pytorch/executorch.git third_party/executorch
           python -m pip install --upgrade pip
-          # ExecuTorch's CMake configuration probes the installed PyTorch package.
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install "executorch==1.5.1"
           python -c "import torch, executorch; print('PyTorch', torch.__version__); print('ExecuTorch import OK')"
@@ -64,14 +73,20 @@ jobs:
         run: |
           set -euo pipefail
           python android-render-node/tools/export_zypher_core_006_vulkan.py
+          mkdir -p android-render-node/profiling
+          cp android-render-node/app/src/main/assets/zypher_core_mlp_v006_vulkan.pte android-render-node/profiling/
+          cp android-render-node/app/src/main/assets/zypher_core_mlp_v006_vulkan.json android-render-node/profiling/
+          cp android-render-node/app/src/main/assets/zypher_core_mlp_v006_input.bin android-render-node/profiling/
           test -s android-render-node/profiling/zypher_core_mlp_v006_vulkan.pte
           test -s android-render-node/profiling/zypher_core_mlp_v006_vulkan.json
+          test -s android-render-node/profiling/zypher_core_mlp_v006_input.bin
 
       - name: Build Android arm64 Vulkan executor_runner with event tracing
         env:
           ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
         working-directory: third_party/executorch
         run: |
+          set -euo pipefail
           cmake . \
             -DCMAKE_INSTALL_PREFIX=cmake-out-android-vulkan \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
