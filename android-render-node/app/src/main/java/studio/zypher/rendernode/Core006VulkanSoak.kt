@@ -162,8 +162,11 @@ internal fun runCore006ModelSoakTest(context: Context, minutes: Int, progress: (
             .put("peakBatteryTemperatureC", if (peakTemp.isFinite()) peakTemp else JSONObject.NULL)
             .put("peakAndroidThermalStatus", peakThermal).put("peakProcessPssKb", peakPss)
             .put("minimumAvailableRamBytes", if (minRam == Long.MAX_VALUE) JSONObject.NULL else minRam)
-            .put("gpuDelegateExecutionConfirmed", true)
-            .put("gpuConfirmationBasis", "Vulkan-partitioned Core 0.06 PTE loaded through executorch-android-vulkan; repeated forward calls matched CPU/reference outputs. Per-operator ETDump timing is not included.")
+            .put("gpuDelegateExecutionConfirmed", false)
+            .put("gpuConfirmationStatus", "not_independently_verified")
+            .put("vulkanPartitionedModelLoaded", true)
+            .put("backendDispatchTraceAvailable", false)
+            .put("gpuConfirmationBasis", "The Vulkan-partitioned Core 0.06 PTE was loaded through executorch-android-vulkan and repeated forward calls matched CPU/reference outputs. This confirms successful model execution and numerical agreement, but without an operator-level backend trace it does not independently prove that every operator ran on the GPU or that no CPU fallback occurred.")
             .put("safetyStopReason", stopReason ?: JSONObject.NULL).put("samples", samples)
     } catch (e: Throwable) {
         return JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-soak").put("appVersion", "1.1.1")
