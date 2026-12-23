@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "policy": {
+    "require_ai_training_permission": true,
+    "require_commercial_use_permission": true,
+    "accepted_licenses": [
+      "CC0-1.0",
+      "CC-BY-4.0",
+      "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION"
+    ],
+    "reject": [
+      "NC",
+      "ND",
+      "unknown",
+      "third-party-rights-unverified"
+    ]
+  },
+  "sources": [
+    {
+      "id": "animation2code",
+      "kind": "huggingface_dataset",
+      "repository": "anim2code/dataset",
+      "revision": "main",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://huggingface.co/datasets/anim2code/dataset",
+      "attribution": "Animation2Code dataset authors and original CodePen creators; per-example metadata contains canonical creator URLs.",
+      "ai_training_allowed": true,
+      "commercial_use_allowed": true,
+      "reviewed": true,
+      "content_profile": "web-animation",
+      "notes": "1,069 short rendered web-animation videos. Useful for temporal motion and looping animation pipeline validation, not anime character/fight footage. Re-check source terms and per-item attribution before each production training run."
+    },
+    {
+      "id": "sakuga-42m",
+      "kind": "research_candidate",
+      "repository": "KytraScript/SakugaDataset",
+      "license": "CC-BY-NC-SA-4.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "source_url": "https://github.com/KytraScript/SakugaDataset",
+      "reviewed": true,
+      "ai_training_allowed": false,
+      "commercial_use_allowed": false,
+      "content_profile": "anime-animation",
+      "notes": "Non-commercial research license and underlying creator rights remain; deliberately blocked for product training."
+    },
+    {
+      "id": "re-anime600",
+      "kind": "research_candidate",
+      "repository": "ainime-challenge/re-anime600-train",
+      "license": "re-anime600-non-commercial-research-license-v1.0",
+      "source_url": "https://huggingface.co/datasets/ainime-challenge/re-anime600-train",
+      "reviewed": true,
+      "ai_training_allowed": false,
+      "commercial_use_allowed": false,
+      "content_profile": "anime-animation",
+      "notes": "Access is restricted to non-commercial research and underlying third-party rights are not transferred; deliberately blocked."
+    }
+  ]
+}
