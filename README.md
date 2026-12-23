@@ -1,45 +1,56 @@
 # Zypher AI
 
-Ein modernes KI-Video-Studio für die Erstellung und Verwaltung kreativer Videoideen.
+Zypher AI is being developed as an independent, video-first AI workspace. The
+long-term product target is an own video model, followed by image generation
+and chat. External model weights are not silently substituted for Zypher's
+own model.
 
-## Entwicklungsstand
+## Current Android build
 
-Die erste Oberfläche ist ein Frontend-Prototyp. Die Anbindung eines echten Video-Generierungsdienstes, Authentifizierung, Speicherung und Abrechnung sind noch nicht implementiert.
+- App: **1.6.8** · versionCode **50**
+- Core: **0.10 — Video Data Pipeline**
+- Target: Android arm64, including Samsung Galaxy S26 Ultra class hardware.
+- Verified device-side foundation: native Vulkan compute and the separate
+  ExecuTorch CPU/Vulkan diagnostic model.
+- Video generation is **not yet available**. The own Core 0.09 diffusion
+  architecture remains untrained and has no integrated video encoder/decoder
+  or Android inference path.
 
-## Lokal starten
+## Core 0.10
+
+The Android Training page now has one focused video-data pipeline view. The
+pipeline registry and preparation tool provide:
+
+- reviewed source records and commercial AI-training license gates;
+- Hugging Face dataset retrieval;
+- creator/source attribution and per-clip provenance;
+- SHA-256 deduplication;
+- video metadata inspection with ffprobe;
+- normalized frame extraction with FFmpeg.
+
+The initial enabled source is Animation2Code (CC BY 4.0), which contains web
+animations, not anime fight footage. Anime sources with non-commercial-only
+terms or unclear underlying rights are blocked. The final anime-focused
+training corpus still requires a source with explicit commercial AI-training
+rights.
+
+See [Core 0.10 pipeline documentation](android-render-node/docs/CORE_010_VIDEO_DATA_PIPELINE.md).
+
+## Run the Android project
+
+GitHub Actions builds the arm64 debug APK:
+
+[Open the latest Android build](https://github.com/mervaagaogluuu-crypto/Zypher-Ai/actions)
+
+## Run the data pipeline
+
+Install Python dependencies and FFmpeg:
 
 ```bash
-npm install
-npm run dev
+python -m pip install huggingface_hub
+python android-render-node/tools/prepare_zypher_video_data.py --source animation2code --split train
 ```
 
-## Build prüfen
-
-```bash
-npm run build
-```
-
-## Geplante nächste Schritte
-
-1. Anbieter für die Video-Generierung auswählen und API sicher anbinden.
-2. Backend für Jobs, Status und Ergebnisdateien ergänzen.
-3. Nutzerkonten und sichere Speicherung implementieren.
-4. Generierte Videos in einer Projektbibliothek verwalten.
-
-## Zypher AI Core 0.05
-
-Core 0.05 erweitert den lokalen ExecuTorch-MLP-Test um fünf deterministische Eingabevektoren. Die Android-App prüft jeden Vektor numerisch, misst pro Vektor 25 Inferenzläufe und erstellt aggregierte Latenzwerte (Minimum, Median, p90, Maximum und Durchschnitt). Der Test überwacht vor und während der Inferenz die vorhandene Temperatur-/Thermal-Sicherheitsgrenze.
-
-**Wichtige Einordnung:** Das Modell ist weiterhin untrainiert und dient ausschließlich der Runtime-, Korrektheits- und Performancevalidierung. Core 0.05 erzeugt noch keine Bilder oder Videos und ist kein Vergleichssieger gegen externe Videomodelle.
-
-
-Der Core-0.05-Test ist über die Schaltfläche **ZYPHER AI CORE 0.05: INFERENZTEST** im Android-Dashboard erreichbar. Der lokale HTTP-Endpunkt `/core-inference` liefert denselben JSON-Testbericht.
-
-
-## Studio Core 1.6.2: robuster lokaler Auftragslebenszyklus
-
-- Gespeicherte Aufträge können explizit in die lokale Warteschlange eingereiht werden.
-- Der Render Node validiert lokale Eingaben und speichert Status, Fortschritt, Zeitstempel und Meldung dauerhaft.
-- Fehlerhafte oder abgebrochene Aufträge können einzeln erneut eingereiht werden; Wiederholungszähler bleiben erhalten.
-- Die lokale Verarbeitung endet bei `awaiting_generator`. Sie startet keine Modellinferenz und erzeugt kein Video.
-- App-Version 1.6.2 (versionCode 44).
+Core 0.10 produces provenance-tracked frame sequences. It does not yet create
+latent tensors, train a useful diffusion model, or generate videos. Zypher-owned
+video and conditioning encoders are still required.
