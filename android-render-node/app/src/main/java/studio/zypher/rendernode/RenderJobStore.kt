@@ -28,6 +28,7 @@ internal object RenderJobStore {
             .put("createdAt", now)
             .put("updatedAt", now)
             .put("progress", 0)
+            .put("retryCount", 0)
             .put("message", "Lokal gespeichert. Noch nicht in die Warteschlange eingereiht.")
         val jobs = read(context)
         jobs.put(0, job)
@@ -36,14 +37,14 @@ internal object RenderJobStore {
         return JSONObject(job.toString())
     }
 
+    /** Only untouched drafts are bulk-enqueued. Failed/cancelled jobs require explicit retry. */
     @Synchronized
     fun enqueueAllSaved(context: Context): Int {
         val jobs = read(context)
         var changed = 0
         for (i in 0 until jobs.length()) {
             val job = jobs.optJSONObject(i) ?: continue
-            val status = job.optString("status")
-            if (status == "saved" || status == "awaiting_generator" || status == "failed") {
+            if (job.optString("status") == "saved") {
                 update(job, "queued", "queued", 0, "In die lokale Render-Warteschlange eingereiht.")
                 changed++
             }
@@ -61,15 +62,16 @@ internal object RenderJobStore {
         val jobs = read(context)
         var processed = 0
         var failed = 0
+        var examined = 0
         for (i in 0 until jobs.length()) {
             val job = jobs.optJSONObject(i) ?: continue
             if (job.optString("status") != "queued") continue
-            update(job, "validating", "validating_prompt", 5, "Prüfe Auftrag und Eingabedaten.")
-            val prompt = job.optString("prompt").trim()
-            if (prompt.isEmpty() || prompt.length > 4000) {
-                update(job, "failed", "validation_failed", 0, "Validierung fehlgeschlagen: Prompt fehlt oder ist zu lang.")
-                failed++
-            } else {
+            examined++
+            try {
+                update(job, "validating", "validating_prompt", 5, "Prüfe Auftrag und Eingabedaten.")
+                val prompt = job.optString("prompt").trim()
+                require(prompt.isNotEmpty()) { "Prompt fehlt." }
+                require(prompt.length <= 4000) { "Prompt überschreitet 4.000 Zeichen." }
                 update(
                     job,
                     "awaiting_generator",
@@ -78,10 +80,20 @@ internal object RenderJobStore {
                     "Validierung erfolgreich. Wartet auf die noch nicht integrierte Generator-Pipeline."
                 )
                 processed++
+            } catch (error: Exception) {
+                update(
+                    job,
+                    "failed",
+                    "validation_failed",
+                    0,
+                    "Auftrag konnte nicht validiert werden: ${error.message ?: error.javaClass.simpleName}"
+                )
+                failed++
             }
         }
         persist(context, jobs)
         return JSONObject()
+            .put("examined", examined)
             .put("processed", processed)
             .put("failed", failed)
             .put("remaining", jobs.countStatus("queued"))
@@ -93,18 +105,22 @@ internal object RenderJobStore {
         val jobs = read(context)
         val job = find(jobs, jobId) ?: return false
         val status = job.optString("status")
-        if (status !in setOf("saved", "queued", "validating", "awaiting_generator", "failed")) return false
+        if (status !in setOf("saved", "queued", "validating", "awaiting_generator")) return false
         update(job, "cancelled", "cancelled_by_user", 0, "Vom Nutzer abgebrochen.")
         persist(context, jobs)
         return true
     }
 
+    /** Explicit single-job retry. Only failed/cancelled jobs may be retried. */
     @Synchronized
     fun retry(context: Context, jobId: String): Boolean {
         val jobs = read(context)
         val job = find(jobs, jobId) ?: return false
         if (job.optString("status") !in setOf("failed", "cancelled")) return false
-        update(job, "queued", "queued", 0, "Auftrag erneut in die Warteschlange eingereiht.")
+        val retries = job.optInt("retryCount", 0) + 1
+        update(job, "queued", "queued", 0, "Erneut eingereiht (Versuch $retries).")
+        job.put("retryCount", retries)
+            .put("lastRetryAt", System.currentTimeMillis())
         persist(context, jobs)
         return true
     }
@@ -132,7 +148,7 @@ internal object RenderJobStore {
     private fun update(job: JSONObject, status: String, stage: String, progress: Int, message: String) {
         job.put("status", status)
             .put("stage", stage)
-            .put("progress", progress)
+            .put("progress", progress.coerceIn(0, 100))
             .put("message", message)
             .put("updatedAt", System.currentTimeMillis())
     }
@@ -143,10 +159,12 @@ internal object RenderJobStore {
         return runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
     }
 
+    /** Synchronous commit makes a reported successful transition durable before returning. */
     private fun persist(context: Context, jobs: JSONArray) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val committed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_JOBS, jobs.toString())
-            .apply()
+            .commit()
+        check(committed) { "Auftragsstatus konnte nicht dauerhaft gespeichert werden." }
     }
 }
