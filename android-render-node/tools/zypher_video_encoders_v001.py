@@ -73,8 +73,6 @@ class ZypherVideoDecoderV001(nn.Module):
             nn.ConvTranspose3d(hidden_channels, hidden_channels, 4,
                                stride=(1, 2, 2), padding=1),
             nn.GroupNorm(8, hidden_channels), nn.SiLU(),
-            nn.ConvTranspose3d(hidden_channels, out_channels, 4,
-                               stride=(1, 2, 2), padding=1),
             nn.Tanh(),
         )
 
