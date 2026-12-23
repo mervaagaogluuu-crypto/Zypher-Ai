@@ -156,6 +156,74 @@ private fun decodeNativeTombstone(data: ByteArray): String {
     return report.toString().take(12000)
 }
 
+
+private fun countAsciiToken(data: ByteArray, token: String): Int {
+    val needle = token.toByteArray(Charsets.UTF_8)
+    if (needle.isEmpty() || needle.size > data.size) return 0
+    var count = 0
+    var start = 0
+    while (start <= data.size - needle.size) {
+        var matched = true
+        for (offset in needle.indices) {
+            if (data[start + offset] != needle[offset]) {
+                matched = false
+                break
+            }
+        }
+        if (matched) {
+            count++
+            start += needle.size
+        } else {
+            start++
+        }
+    }
+    return count
+}
+
+private fun analyzeVulkanEtdump(file: File, expectedInvocations: Int): JSONObject {
+    val bytes = file.readBytes()
+    val text = bytes.toString(Charsets.UTF_8)
+    val kernelNames = Regex("\"kernel_name\"\\s*:\\s*\"([^\"]+)\"")
+        .findAll(text).map { it.groupValues[1] }.toList()
+    val dispatchIds = Regex("\"dispatch_id\"\\s*:\\s*(\\d+)")
+        .findAll(text).map { it.groupValues[1].toIntOrNull() ?: -1 }.filter { it >= 0 }.toList()
+    val kernelCounts = JSONObject()
+    kernelNames.groupingBy { it }.eachCount().forEach { (name, count) -> kernelCounts.put(name, count) }
+    val dispatchCounts = JSONObject()
+    dispatchIds.groupingBy { it.toString() }.eachCount().forEach { (id, count) -> dispatchCounts.put(id, count) }
+
+    val delegateCalls = countAsciiToken(bytes, "DELEGATE_CALL")
+    val graphExecutions = countAsciiToken(bytes, "ETVK_COMPUTE_GRAPH_EXECUTE")
+    val backendExecutions = countAsciiToken(bytes, "ETVK_EXECUTE")
+    val inputCopies = countAsciiToken(bytes, "ETVK_COPY_INPUTS")
+    val outputCopies = countAsciiToken(bytes, "ETVK_COPY_OUTPUTS")
+    val dispatchRecords = minOf(kernelNames.size, dispatchIds.size)
+    val countsMatch = expectedInvocations > 0 &&
+        delegateCalls == expectedInvocations &&
+        graphExecutions == expectedInvocations &&
+        backendExecutions == expectedInvocations &&
+        inputCopies == expectedInvocations &&
+        outputCopies == expectedInvocations
+    val confirmed = countsMatch && dispatchRecords >= expectedInvocations
+
+    return JSONObject()
+        .put("fileBytes", bytes.size)
+        .put("expectedDelegateInvocations", expectedInvocations)
+        .put("delegateCallEvents", delegateCalls)
+        .put("vulkanComputeGraphExecuteEvents", graphExecutions)
+        .put("vulkanExecuteEvents", backendExecutions)
+        .put("vulkanCopyInputEvents", inputCopies)
+        .put("vulkanCopyOutputEvents", outputCopies)
+        .put("kernelDispatchRecords", dispatchRecords)
+        .put("kernelNameRecords", kernelNames.size)
+        .put("dispatchIdRecords", dispatchIds.size)
+        .put("kernelCounts", kernelCounts)
+        .put("dispatchIdCounts", dispatchCounts)
+        .put("eventCountsMatchExpectedInvocations", countsMatch)
+        .put("gpuDelegateExecutionConfirmed", confirmed)
+        .put("status", if (confirmed) "confirmed_by_etdump_vulkan_execution_events" else "incomplete_or_missing_vulkan_execution_events")
+}
+
 object VulkanNative {
     init { System.loadLibrary("zypher_vulkan_probe") }
     external fun inspect(): String
@@ -509,7 +577,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.1")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.2")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -772,12 +840,20 @@ internal fun runCore006VulkanComparisonTest(
         val etdumpFile = File(profileDirectory, "core006-vulkan-" + System.currentTimeMillis() + ".etdump")
         val etdumpWritten = try { gpuModule.etdump(etdumpFile.absolutePath) } catch (_: Throwable) { false }
         val etdumpAvailable = etdumpWritten && etdumpFile.isFile && etdumpFile.length() > 0L
+        val expectedDelegateInvocations = vectors.length() * (warmups + measured)
+        val etdumpAnalysis = if (etdumpAvailable) {
+            runCatching { analyzeVulkanEtdump(etdumpFile, expectedDelegateInvocations) }
+                .getOrElse { JSONObject().put("status", "analysis_failed").put("error", it.message ?: it.javaClass.simpleName).put("gpuDelegateExecutionConfirmed", false) }
+        } else {
+            JSONObject().put("status", "etdump_unavailable").put("gpuDelegateExecutionConfirmed", false)
+        }
+        val gpuDelegateConfirmed = etdumpAnalysis.optBoolean("gpuDelegateExecutionConfirmed", false)
         cpuModule.close()
         gpuModule.close()
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.3.1").put("coreVersion", "0.06")
+            .put("appVersion", "1.3.2").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -788,15 +864,16 @@ internal fun runCore006VulkanComparisonTest(
             .put("cpuInferencePassed", cpuTimes.size == vectors.length() * measured)
             .put("vulkanInferencePassed", gpuTimes.size == vectors.length() * measured)
             .put("numericalComparisonsValid", allCorrect)
-            .put("gpuDelegateExecutionConfirmed", false)
-            .put("gpuConfirmationStatus", if (etdumpAvailable && vulkanBackendDeclared) "trace_captured_pending_event_analysis" else "not_independently_verified")
+            .put("gpuDelegateExecutionConfirmed", gpuDelegateConfirmed)
+            .put("gpuConfirmationStatus", etdumpAnalysis.optString("status", "not_independently_verified"))
+            .put("etdumpAnalysis", etdumpAnalysis)
             .put("backendDispatchTraceAvailable", etdumpAvailable)
             .put("execuTorchForwardBackends", JSONArray(backendNames))
             .put("execuTorchRuntimeLogEntries", JSONArray(runtimeLogs))
             .put("etdumpGenerated", etdumpAvailable)
             .put("etdumpBytes", if (etdumpAvailable) etdumpFile.length() else 0L)
             .put("etdumpPath", if (etdumpAvailable) etdumpFile.absolutePath else JSONObject.NULL)
-            .put("gpuConfirmationBasis", "ETDump und ExecuTorch-Backend-Metadaten wurden erfasst, sofern vom Runtime-Build unterstützt. Die tatsächlichen DELEGATE_CALL-/Vulkan-Ereignisse müssen noch aus dem ETDump ausgewertet werden; GPU-Ausführung bleibt bis dahin unbestätigt.")
+            .put("gpuConfirmationBasis", if (gpuDelegateConfirmed) "ETDump enthält passend zu allen erwarteten Inferenzaufrufen DELEGATE_CALL-, ETVK_COMPUTE_GRAPH_EXECUTE-, ETVK_EXECUTE-, COPY_INPUTS-/COPY_OUTPUTS-Ereignisse sowie Kernel-Dispatch-Datensätze." else "ETDump wurde automatisch geprüft; die erwartete Folge aus Delegate-, Vulkan-Ausführungs- und Kernel-Dispatch-Ereignissen war nicht vollständig nachweisbar.")
             .put("testVectorsPassed", passed).put("testVectorsTotal", vectors.length())
             .put("warmupRunsPerVector", warmups).put("measuredRunsPerVectorAndBackend", measured)
             .put("cpuModelLoadTimeMs", cpuLoadMs).put("vulkanModelLoadTimeMs", gpuLoadMs)
@@ -806,8 +883,8 @@ internal fun runCore006VulkanComparisonTest(
             .put("maxVulkanAbsoluteError", maxGpuError).put("maxCpuVulkanDifference", maxCpuGpuDifference)
             .put("durationMs", SystemClock.elapsedRealtime() - started)
             .put("vectors", vectorResults)
-            .put("status", if (allCorrect) "completed_numerically_valid_gpu_unverified" else "completed_with_numerical_errors")
-            .put("note", "ETDump-Datei kann über die App geteilt und anschließend auf DELEGATE_CALL-/Vulkan-Ereignisse ausgewertet werden. Native Vulkan-Compute und Modell-Laufzeit allein sind kein GPU-Delegate-Nachweis.")
+            .put("status", when { !allCorrect -> "completed_with_numerical_errors"; gpuDelegateConfirmed -> "completed_numerically_valid_gpu_confirmed"; else -> "completed_numerically_valid_gpu_unverified" })
+            .put("note", if (gpuDelegateConfirmed) "GPU-Delegate-Ausführung wurde anhand der ETDump-Delegate-, Vulkan-Compute-Graph-, Backend-Execute- und Kernel-Dispatch-Ereignisse automatisch bestätigt." else "ETDump-Datei wurde automatisch geprüft. Bei unvollständigen Ereignissen bleibt die GPU-Delegate-Ausführung unbestätigt.")
     } catch (stop: BenchmarkSafetyStop) {
         JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-inference")
             .put("status", "stopped_by_safety_guard").put("gpuDelegateExecutionConfirmed", false)
