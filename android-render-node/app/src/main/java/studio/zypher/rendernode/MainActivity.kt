@@ -510,8 +510,7 @@ class MainActivity : Activity() {
         val projectsCard = card()
         projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
         projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
-        val projectJobsView = text("Lade Aufträge …", 12f)
-        this.projectJobsView = projectJobsView
+        projectJobsView = text("Lade Aufträge …", 12f)
         projectsCard.addView(projectJobsView)
         projectsContent.addView(projectsCard)
         val projectsPage = scrollPage(projectsContent)
