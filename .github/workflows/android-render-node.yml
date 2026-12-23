@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.6.4 Android Render Node
+name: Build Zypher AI 1.6.8 Core 0.10 Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # CI memory tuning is defined in android-render-node/gradle.properties.
 
@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -55,6 +55,12 @@ jobs:
           python test_zypher_video_v001.py
           python train_zypher_video_v001.py --dataset unused.pt --smoke-test --steps 2 --output /tmp/zypher_video_v001_smoke.pt
           test -s /tmp/zypher_video_v001_smoke.pt
+      - name: Validate Core 0.10 licensed video data pipeline
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile prepare_zypher_video_data.py test_zypher_video_data_v010.py
+          python test_zypher_video_data_v010.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
