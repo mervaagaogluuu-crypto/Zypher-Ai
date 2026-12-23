@@ -32,8 +32,10 @@ class BenchmarkKeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                BenchmarkControl.stopRequested = true
-                updateProgress(this, "Abbruch angefordert", "Der Test wird sicher beendet …", 0)
+                updateProgress(this, "Benchmark wird beendet", "Der isolierte native Testprozess wird hart beendet …", 0)
+                // Module.load() may block inside native code and ignore cooperative cancellation.
+                // This service runs in :benchmark, so killing this PID cannot terminate MainActivity.
+                android.os.Process.killProcess(android.os.Process.myPid())
             }
             ACTION_START -> if (!running) {
                 running = true
