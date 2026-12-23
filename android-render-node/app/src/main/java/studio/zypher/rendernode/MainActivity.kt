@@ -541,6 +541,7 @@ private fun runCore006VulkanComparisonTest(
         onProgress("Erfasse ExecuTorch-Backend und ETDump …", 94)
         val backendNames = try { gpuModule.getMethodMetadata("forward").backends.toList() } catch (_: Throwable) { emptyList() }
         val runtimeLogs = try { gpuModule.readLogBuffer()?.toList() ?: emptyList() } catch (_: Throwable) { emptyList() }
+        val vulkanBackendDeclared = backendNames.any { it.contains("vulkan", ignoreCase = true) }
         val profileDirectory = File(context.cacheDir, "profiling").apply { mkdirs() }
         profileDirectory.listFiles()?.filter { it.name.startsWith("core006-vulkan-") }?.forEach { it.delete() }
         val etdumpFile = File(profileDirectory, "core006-vulkan-" + System.currentTimeMillis() + ".etdump")
@@ -556,13 +557,14 @@ private fun runCore006VulkanComparisonTest(
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
             .put("vulkanExportBackend", "ExecuTorch VulkanPartitioner")
-            .put("vulkanPartitionPresentInExport", true)
+            .put("vulkanPartitionPresentInExport", vulkanBackendDeclared)
+            .put("vulkanBackendDeclaredByRuntimeMetadata", vulkanBackendDeclared)
             .put("cpuModelLoaded", true).put("vulkanModelLoaded", true)
             .put("cpuInferencePassed", cpuTimes.size == vectors.length() * measured)
             .put("vulkanInferencePassed", gpuTimes.size == vectors.length() * measured)
             .put("numericalComparisonsValid", allCorrect)
             .put("gpuDelegateExecutionConfirmed", false)
-            .put("gpuConfirmationStatus", "not_independently_verified")
+            .put("gpuConfirmationStatus", if (etdumpAvailable && vulkanBackendDeclared) "trace_captured_pending_event_analysis" else "not_independently_verified")
             .put("backendDispatchTraceAvailable", etdumpAvailable)
             .put("execuTorchForwardBackends", JSONArray(backendNames))
             .put("execuTorchRuntimeLogEntries", JSONArray(runtimeLogs))
