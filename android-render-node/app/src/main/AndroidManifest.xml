@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:allowBackup="false"
-        android:label="Zypher Render Node"
+        android:label="Zypher AI Core 0.06"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
         <service
@@ -15,7 +15,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started on-device CPU and Vulkan benchmark that continues while the screen is off." />
+                android:value="User-started Core 0.06 CPU/Vulkan verification with visible progress notification." />
         </service>
         <activity
             android:name=".MainActivity"
