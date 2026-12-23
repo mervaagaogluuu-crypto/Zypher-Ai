@@ -143,19 +143,19 @@ jobs:
 
           jni_path = Path('extension/android/jni/jni_layer.cpp')
           jni_source = jni_path.read_text()
-          thread_count_block = """    int thread_count =
-                  numThreads != 0 ? numThreads : cpuinfo_get_processors_count() / 2;
-          """
-          initialized_thread_count_block = """    // cpuinfo must be initialized before querying processor topology.
-              const bool cpuinfo_ready = cpuinfo_initialize();
-              int thread_count = numThreads;
-              if (thread_count == 0) {
-                thread_count = cpuinfo_ready
-                    ? static_cast<int>(cpuinfo_get_processors_count() / 2)
-                    : 1;
-              }
-              if (thread_count <= 0) thread_count = 1;
-          """
+          thread_count_block = (
+              "    int thread_count =\\n"
+              "        numThreads != 0 ? numThreads : cpuinfo_get_processors_count() / 2;"
+          )
+          initialized_thread_count_block = (
+              "    // cpuinfo must be initialized before querying processor topology.\\n"
+              "    const bool cpuinfo_ready = cpuinfo_initialize();\\n"
+              "    int thread_count = numThreads;\\n"
+              "    if (thread_count == 0) {\\n"
+              "      thread_count = cpuinfo_ready ? static_cast<int>(cpuinfo_get_processors_count() / 2) : 1;\\n"
+              "    }\\n"
+              "    if (thread_count <= 0) thread_count = 1;"
+          )
           if jni_source.count(thread_count_block) != 1:
               raise SystemExit('Expected exactly one ExecuTorch JNI cpuinfo query; refusing an unsafe patch.')
           jni_source = jni_source.replace(thread_count_block, initialized_thread_count_block)
