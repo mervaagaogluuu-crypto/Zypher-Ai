@@ -34,3 +34,13 @@ Core 0.05 erweitert den lokalen ExecuTorch-MLP-Test um fünf deterministische Ei
 
 
 Der Core-0.05-Test ist über die Schaltfläche **ZYPHER AI CORE 0.05: INFERENZTEST** im Android-Dashboard erreichbar. Der lokale HTTP-Endpunkt `/core-inference` liefert denselben JSON-Testbericht.
+
+
+## Studio Core 1.7: lokaler Auftragslebenszyklus
+
+- Gespeicherte Aufträge können explizit in die lokale Warteschlange eingereiht werden.
+- Der Render Node verarbeitet eingereihte Aufträge durch eine deterministische Prompt-Validierung und speichert Status, Fortschritt, Zeitstempel und Meldung dauerhaft.
+- Unterstützte Zustände: `saved`, `queued`, `validating`, `awaiting_generator`, `failed` und `cancelled`.
+- Render bietet Aktionen zum Einreihen, Verarbeiten und Abbrechen offener Aufträge.
+- Die Verarbeitung endet nach erfolgreicher lokaler Validierung bei `awaiting_generator`. Es wird ausdrücklich keine Modellinferenz und keine Videoausgabe gestartet.
+- Die App-Version ist 1.7.0 (versionCode 42).
