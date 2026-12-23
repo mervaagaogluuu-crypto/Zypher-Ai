@@ -1,4 +1,4 @@
-name: Build Zypher AI 1.3.5 Android Render Node
+name: Build Zypher AI 1.4.0 Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # CI memory tuning is defined in android-render-node/gradle.properties.
 
@@ -236,10 +236,18 @@ jobs:
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
+        env:
+          ZYPHER_DEBUG_KEYSTORE_BASE64: ${{ secrets.ZYPHER_DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           command -v glslc
           glslc --version
+          if [ -z "${ZYPHER_DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Missing repository Actions secret ZYPHER_DEBUG_KEYSTORE_BASE64. Configure the persistent debug signing key before building update-compatible APKs."
+            exit 1
+          fi
+          printf '%s' "$ZYPHER_DEBUG_KEYSTORE_BASE64" | base64 --decode > android-render-node/zypher-debug.keystore
+          test -s android-render-node/zypher-debug.keystore
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
