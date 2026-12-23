@@ -18,6 +18,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
