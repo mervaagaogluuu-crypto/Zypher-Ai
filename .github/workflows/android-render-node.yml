@@ -19,6 +19,7 @@ permissions:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -88,7 +89,10 @@ jobs:
           echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
           echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
       - name: Build profiling-enabled ExecuTorch 1.5.1 Vulkan Android AAR
+        timeout-minutes: 45
         env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
+          CMAKE_VERBOSE_MAKEFILE: "ON"
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK: /usr/local/lib/android/sdk
           ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
@@ -98,7 +102,9 @@ jobs:
           EXECUTORCH_BUILD_EXTENSION_LLM: "OFF"
           BUILD_AAR_DIR: ${{ github.workspace }}/android-render-node/app/libs
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          set -x
+          echo "Starting bounded ExecuTorch Vulkan AAR build; CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL}"
           python -c "import torch, executorch; print('Pinned exporter dependencies ready')"
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
           cd third_party/executorch
