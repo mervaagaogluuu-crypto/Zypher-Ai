@@ -18,6 +18,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -358,55 +360,204 @@ class MainActivity : Activity() {
     private fun buildDashboard() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 24, 22, 18)
-            setBackgroundColor(0xFF10151D.toInt())
+            setPadding(18, 18, 18, 12)
+            setBackgroundColor(0xFF090D14.toInt())
         }
-        val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun heading(value: String, size: Float = 20f) = TextView(this).apply {
-            text = value; textSize = size; setTextColor(0xFFF4F7FB.toInt()); setPadding(0, 14, 0, 7)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4, 8, 4, 14)
         }
-        fun body(value: String) = TextView(this).apply {
-            text = value; textSize = 14f; setTextColor(0xFFD0D8E2.toInt()); setPadding(0, 4, 0, 10)
+        val brand = TextView(this).apply {
+            text = "ZYPHER AI"
+            textSize = 26f
+            setTextColor(0xFFF4F7FB.toInt())
+            letterSpacing = 0.12f
+        }
+        val subtitle = TextView(this).apply {
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.06"
+            textSize = 10f
+            setTextColor(0xFF9BAAC0.toInt())
+            setPadding(0, 3, 0, 0)
+            letterSpacing = 0.12f
+        }
+        header.addView(brand)
+        header.addView(subtitle)
+        root.addView(header)
+
+        val pageHost = FrameLayout(this)
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 8, 0, 4)
+        }
+        val pages = linkedMapOf<String, View>()
+        val navButtons = linkedMapOf<String, Button>()
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+        fun text(value: String, size: Float = 14f, color: Int = 0xFFD0D8E2.toInt()) =
+            TextView(this).apply {
+                this.text = value
+                textSize = size
+                setTextColor(color)
+                setPadding(0, dp(5), 0, dp(7))
+            }
+        fun title(value: String) = text(value, 21f, 0xFFF4F7FB.toInt()).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        }
+        fun card(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setBackgroundColor(0xFF151E2B.toInt())
         }
         fun action(label: String, onClick: () -> Unit) = Button(this).apply {
-            text = label; isAllCaps = false; setOnClickListener { onClick() }
+            text = label
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }
+        fun scrollPage(content: LinearLayout): ScrollView = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
 
-        content.addView(heading("ZYPHER AI · CORE 0.06", 24f))
-        content.addView(body("Fokussierte Diagnose: CPU-Referenz, Vulkan-Modell und Backend-Nachweis. Alte 5-/15-/30-Minuten-Dauerlasttests sind aus dieser Testoberfläche entfernt."))
-        content.addView(heading("Gerätestatus"))
-        statusText = body("Gerät wird geprüft …")
-        content.addView(statusText)
-        content.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
-        content.addView(heading("Core-0.06-Test"))
-        content.addView(body("Vergleicht dieselben fünf Testvektoren auf dem CPU-Modell und dem Vulkan-partitionierten Modell. Ergebnisgleichheit allein bestätigt noch keine vollständige GPU-Ausführung."))
-        content.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
-        content.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; progress = 0
+        // Studio: native landing surface. Generation stays unavailable until a real,
+        // authenticated and cost-safe generation pipeline is connected.
+        val studioContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        content.addView(progressBar)
-        progressText = body("Bereit · Noch kein Test aktiv.")
-        content.addView(progressText)
+        studioContent.addView(title("Dein kreatives Studio"))
+        studioContent.addView(text("Von der Idee zum fertigen Ergebnis. Projekte, Modelle und Renderjobs werden hier zusammengeführt."))
+        val promptCard = card()
+        promptCard.addView(text("NEUES VIDEO-PROJEKT", 11f, 0xFF9BAAC0.toInt()))
+        promptCard.addView(text("Beschreibe deine Szene", 18f, 0xFFF4F7FB.toInt()))
+        val promptInput = android.widget.EditText(this).apply {
+            hint = "Was soll in deinem Video passieren?"
+            setHintTextColor(0xFF8290A4.toInt())
+            setTextColor(0xFFF4F7FB.toInt())
+            textSize = 15f
+            minLines = 4
+            maxLines = 7
+            gravity = android.view.Gravity.TOP
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setBackgroundColor(0xFF0D1420.toInt())
+        }
+        promptCard.addView(promptInput)
+        promptCard.addView(text("Die Generierung wird freigeschaltet, sobald der native Generator-Workflow samt sicherer Backend-Anbindung integriert und getestet ist.", 12f, 0xFF9BAAC0.toInt()))
+        val generateButton = action("GENERIERUNG NOCH NICHT VERFÜGBAR") {
+            Toast.makeText(this, "Der native Generator wird in einem folgenden Entwicklungsschritt angebunden.", Toast.LENGTH_LONG).show()
+        }.apply { isEnabled = false }
+        promptCard.addView(generateButton)
+        studioContent.addView(promptCard)
+        studioContent.addView(title("Deine Werkzeuge"))
+        val studioTiles = card()
+        studioTiles.addView(text("KI-TRAINING", 13f, 0xFFF4F7FB.toInt()))
+        studioTiles.addView(text("Eigene Modellgewichte, Datensätze und Trainingsläufe. Die Trainingspipeline befindet sich im Aufbau.", 12f))
+        studioTiles.addView(text("RENDER ENGINE", 13f, 0xFFF4F7FB.toInt()))
+        studioTiles.addView(text("Core 0.06 läuft bereits über den ExecuTorch Vulkan-Backend. Die Video-Renderpipeline folgt separat.", 12f))
+        studioContent.addView(studioTiles)
+        val studioPage = scrollPage(studioContent)
+
+        // Training page communicates the actual current capability without pretending
+        // that the untrained validation network is already an AI model.
+        val trainingContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(20))
+        }
+        trainingContent.addView(title("Eigenes KI-Training"))
+        val trainingCard = card()
+        trainingCard.addView(text("CORE 0.06 · TECHNISCHE BASIS", 11f, 0xFF9BAAC0.toInt()))
+        trainingCard.addView(text("1.008.592 Modellparameter", 19f, 0xFFF4F7FB.toInt()))
+        trainingCard.addView(text("CPU- und Vulkan-Inferenz sind auf dem Gerät validiert. Das aktuelle Testnetz ist noch nicht trainiert.", 13f))
+        trainingCard.addView(text("NÄCHSTE ENTWICKLUNGSSCHRITTE", 11f, 0xFF9BAAC0.toInt()))
+        trainingCard.addView(text("1. Trainingsdaten und Datenformat\n2. Trainingspipeline und Checkpoints\n3. Export trainierter Gewichte\n4. Validierung auf dem Android Render Node", 13f))
+        trainingContent.addView(trainingCard)
+        val trainingPage = scrollPage(trainingContent)
+
+        // Projects page is a native destination; persistence and output gallery will
+        // be added with the generation-job and artifact-storage layers.
+        val projectsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(20))
+        }
+        projectsContent.addView(title("Meine Projekte"))
+        val projectsCard = card()
+        projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
+        projectsCard.addView(text("Hier erscheinen künftig deine Projekte, fertigen Videos, Vorschaubilder und exportierten Dateien. Die Projektverwaltung wird mit dem nativen Job- und Speichersystem verbunden.", 13f))
+        projectsContent.addView(projectsCard)
+        val projectsPage = scrollPage(projectsContent)
+
+        // Keep all existing diagnostics and profiling controls intact on their own page.
+        val diagnosticsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(20))
+        }
+        diagnosticsContent.addView(title("Render Node"))
+        diagnosticsContent.addView(text("Gerätestatus und technische Validierung der CPU-/Vulkan-Inferenz."))
+        statusText = text("Gerät wird geprüft …")
+        diagnosticsContent.addView(statusText)
+        diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
+        diagnosticsContent.addView(title("Core-0.06-Inferenz"))
+        diagnosticsContent.addView(text("Vergleicht die fünf Testvektoren auf CPU und Vulkan und prüft die tatsächliche Delegate-Ausführung anhand des ETDump."))
+        diagnosticsContent.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
+        diagnosticsContent.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        diagnosticsContent.addView(progressBar)
+        progressText = text("Bereit · Noch kein Test aktiv.")
+        diagnosticsContent.addView(progressText)
         stopButton = action("TEST ABBRECHEN") { requestStop() }.apply { isEnabled = false }
-        content.addView(stopButton)
-        content.addView(heading("Testergebnis"))
-        resultText = body("Noch kein Test ausgeführt.")
-        content.addView(resultText)
-        content.addView(action("ERGEBNIS KOPIEREN") {
+        diagnosticsContent.addView(stopButton)
+        diagnosticsContent.addView(title("Testergebnis"))
+        resultText = text("Noch kein Test ausgeführt.", 12f)
+        diagnosticsContent.addView(resultText)
+        diagnosticsContent.addView(action("ERGEBNIS KOPIEREN") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Core 0.06", lastReport))
             Toast.makeText(this, "Ergebnis kopiert", Toast.LENGTH_SHORT).show()
         })
         profileShareButton = action("ETDUMP-PROFILING TEILEN") { shareProfilingArtifact() }.apply { isEnabled = false }
-        content.addView(profileShareButton)
-        content.addView(heading("App-Steuerung"))
-        content.addView(body("Während eines Tests kannst du ihn hier oder direkt über die laufende Android-Benachrichtigung abbrechen."))
-        content.addView(action("APP SCHLIESSEN") { closeApp() })
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        diagnosticsContent.addView(profileShareButton)
+        diagnosticsContent.addView(text("Tests können jederzeit hier oder über die Android-Benachrichtigung abgebrochen werden.", 12f))
+        diagnosticsContent.addView(action("APP SCHLIESSEN") { closeApp() })
+        val diagnosticsPage = scrollPage(diagnosticsContent)
+
+        pages["Studio"] = studioPage
+        pages["Training"] = trainingPage
+        pages["Render"] = diagnosticsPage
+        pages["Projekte"] = projectsPage
+        val navLabels = listOf("Studio", "Training", "Render", "Projekte")
+        fun showPage(name: String) {
+            pages.forEach { (key, view) -> view.visibility = if (key == name) View.VISIBLE else View.GONE }
+            navButtons.forEach { (key, button) ->
+                button.setTextColor(if (key == name) 0xFFFFFFFF.toInt() else 0xFF9BAAC0.toInt())
+                button.setBackgroundColor(if (key == name) 0xFF27364A.toInt() else 0xFF111925.toInt())
+            }
+        }
+        navLabels.forEach { label ->
+            val button = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11f
+                setPadding(dp(2), dp(7), dp(2), dp(7))
+                setOnClickListener { showPage(label) }
+            }
+            navButtons[label] = button
+            nav.addView(button, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                marginEnd = dp(4)
+            })
+        }
+        root.addView(nav)
+        pages.values.forEach { page ->
+            pageHost.addView(page, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+        root.addView(pageHost, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
         setContentView(root)
+        showPage("Studio")
     }
 
     private fun updateDeviceStatus() {
