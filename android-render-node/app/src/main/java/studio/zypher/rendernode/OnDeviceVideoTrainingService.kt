@@ -108,7 +108,7 @@ class OnDeviceVideoTrainingService : Service() {
                     processedThisRun++
                     continue
                 }
-                extractFrames(videoFile, clipId)
+                val frameCount = extractFrames(videoFile, clipId)
                 index.put(digest, clipId)
                 completedIds.add(clipId)
                 completed.put(clipId)
@@ -116,6 +116,18 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("sha256", index)
                 checkpoint.put("source", SOURCE_ID)
                 checkpoint.put("pipeline", "zypher-on-device-v0.13")
+                val records = checkpoint.optJSONArray("records") ?: JSONArray()
+                records.put(JSONObject()
+                    .put("clip_id", clipId)
+                    .put("source_id", SOURCE_ID)
+                    .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
+                    .put("creator_url", metadata.getString("url"))
+                    .put("license", metadata.optString("license", "CC-BY-4.0"))
+                    .put("sha256", digest)
+                    .put("frame_count", frameCount)
+                    .put("frames_directory", "frames/$clipId")
+                    .put("split", "train"))
+                checkpoint.put("records", records)
                 saveCheckpoint(checkpoint)
                 videoFile.delete()
                 metadataFile.delete()
@@ -224,7 +236,7 @@ class OnDeviceVideoTrainingService : Service() {
             throw IllegalStateException("Kommerzielle Nutzung für diesen Clip nicht erlaubt.")
     }
 
-    private fun extractFrames(video: File, clipId: String) {
+    private fun extractFrames(video: File, clipId: String): Int {
         val destination = File(filesDir, "zypher-training/frames/$clipId")
         destination.mkdirs()
         val retriever = MediaMetadataRetriever()
@@ -245,8 +257,9 @@ class OnDeviceVideoTrainingService : Service() {
                     bitmap.recycle()
                 }
             }
-            if (destination.listFiles()?.count { it.extension == "jpg" }?.let { it < 2 } != false)
-                throw IllegalStateException("Zu wenige Frames aus $clipId extrahiert.")
+            val extracted = destination.listFiles()?.count { it.extension == "jpg" } ?: 0
+            if (extracted < 2) throw IllegalStateException("Zu wenige Frames aus $clipId extrahiert.")
+            return extracted
         } finally { retriever.release() }
     }
 
