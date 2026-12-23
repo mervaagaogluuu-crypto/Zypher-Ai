@@ -1,6 +1,6 @@
 # Zypher AI Android App
 
-**App version:** 1.5.0 · **Version code:** 40  
+**App version:** 1.6.0 · **Version code:** 41  
 **Core:** 0.06 · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
@@ -14,6 +14,14 @@ The first native workspace shell introduces four destinations:
 - **Training:** current Core 0.06 capability and the planned training workflow. The current 1,008,592-parameter validation network is untrained.
 - **Render:** existing device/Vulkan preflight, CPU/Vulkan inference, five-minute soak, progress, cancellation and ETDump export controls.
 - **Projects:** native destination reserved for generated artifacts and project persistence.
+
+## Studio Core 1.6: local job hand-off
+
+- Studio can save a prompt as a durable local draft.
+- The on-device Render Node reads the same persisted job store and exposes a read-only `GET /jobs` status endpoint on loopback.
+- Projects and Render show saved job summaries and the explicit `awaiting_generator` state.
+- Jobs are capped at 50 entries; prompt length is capped at 4,000 characters.
+- This is a local hand-off and persistence layer only. It does not execute inference, contact a remote service, or generate video. The Generate action remains unavailable until an authenticated, quota-aware generator pipeline is implemented.
 
 ## Current verified engine capability
 
