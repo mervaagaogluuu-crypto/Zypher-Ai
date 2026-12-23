@@ -73,8 +73,24 @@ class OnDeviceVideoTrainingService : Service() {
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
             val tree = listDatasetFiles()
-            val allVideos = tree.filter { it.endsWith("/animation.mp4") && it.contains("/data/train/") }.sorted()
-            if (allVideos.isEmpty()) throw IllegalStateException("Keine passenden Trainingsclips im Datensatz gefunden.")
+            // Hugging Face returns repository-relative paths such as
+            // "data/train/<example-id>/animation.mp4" (without a leading slash).
+            // Normalize both API path variants before filtering; the previous
+            // contains("/data/train/") check silently rejected every valid file.
+            val allVideos = tree.mapNotNull { rawPath ->
+                val path = rawPath.trim().replace('\\', '/').trimStart('/')
+                when {
+                    path.startsWith("data/train/") && path.endsWith("/animation.mp4") -> path
+                    path.startsWith("train/") && path.endsWith("/animation.mp4") -> "data/$path"
+                    else -> null
+                }
+            }.distinct().sorted()
+            if (allVideos.isEmpty()) {
+                throw IllegalStateException(
+                    "Keine Trainingsclips unter data/train gefunden. " +
+                    "Hugging-Face-Dateiliste enthielt ${tree.size} Einträge."
+                )
+            }
             val videos = allVideos.filter { path ->
                 val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
                 !completedIds.contains(clipId)
