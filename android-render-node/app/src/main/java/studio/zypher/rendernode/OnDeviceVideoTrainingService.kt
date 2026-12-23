@@ -264,30 +264,101 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     private fun extractFrames(video: File, clipId: String): Int {
-        val destination = File(filesDir, "zypher-training/frames/$clipId")
-        destination.mkdirs()
+        val root = File(filesDir, "zypher-training/frames")
+        root.mkdirs()
+        val destination = File(root, clipId)
+        val staging = File(root, ".$clipId.tmp")
+        staging.deleteRecursively()
+        if (!staging.mkdirs() && !staging.isDirectory)
+            throw IllegalStateException("Frame-Zielordner konnte nicht angelegt werden: $clipId")
+
         val retriever = MediaMetadataRetriever()
+        var durationMs = 0L
+        var mime = "unbekannt"
+        var width = "?"
+        var height = "?"
+        var lastDecodeError: String? = null
         try {
-            retriever.setDataSource(video.absolutePath)
-            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            if (durationMs < 250L) throw IllegalStateException("Clip ist zu kurz: $clipId")
+            try {
+                retriever.setDataSource(video.absolutePath)
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Android kann den Videostream nicht öffnen: $clipId · ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+                )
+            }
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
+            width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
+            height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
+            if (durationMs < 250L) {
+                throw IllegalStateException("Clip ist zu kurz oder ohne lesbare Dauer: $clipId · Dauer=${durationMs}ms · MIME=$mime")
+            }
+
             val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
+            val options = intArrayOf(
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                MediaMetadataRetriever.OPTION_CLOSEST,
+                MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                MediaMetadataRetriever.OPTION_NEXT_SYNC
+            )
             for (i in 0 until count) {
                 if (cancelled.get()) throw InterruptedException("Import pausiert")
-                val timeUs = (i.toLong() * durationMs * 1000L / count)
-                val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1)
-                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 384, 384)
-                else retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                if (bitmap != null) {
-                    val target = File(destination, "frame_${i.toString().padStart(3, '0')}.jpg")
-                    FileOutputStream(target).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
-                    bitmap.recycle()
+                val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
+                var bitmap: Bitmap? = null
+                for (option in options) {
+                    try {
+                        bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            retriever.getScaledFrameAtTime(timeUs, option, 384, 384)
+                        } else {
+                            retriever.getFrameAtTime(timeUs, option)
+                        }
+                    } catch (error: Exception) {
+                        lastDecodeError = "${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+                    }
+                    if (bitmap != null) break
+                }
+                if (bitmap == null) continue
+
+                val scaled = if (bitmap.width > 384 || bitmap.height > 384) {
+                    val ratio = minOf(384f / bitmap.width, 384f / bitmap.height)
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    ).also { if (it !== bitmap) bitmap.recycle() }
+                } else bitmap
+                try {
+                    val target = File(staging, "frame_${i.toString().padStart(3, '0')}.jpg")
+                    FileOutputStream(target).use { output ->
+                        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 82, output))
+                            throw IllegalStateException("JPEG-Frame konnte nicht geschrieben werden: $clipId")
+                        output.fd.sync()
+                    }
+                } finally {
+                    scaled.recycle()
                 }
             }
-            val extracted = destination.listFiles()?.count { it.extension == "jpg" } ?: 0
-            if (extracted < 2) throw IllegalStateException("Zu wenige Frames aus $clipId extrahiert.")
+
+            val extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            if (extracted < 2) {
+                throw IllegalStateException(
+                    "Zu wenige Frames aus $clipId extrahiert: $extracted/$count · Dauer=${durationMs}ms · " +
+                    "MIME=$mime · Auflösung=${width}x$height · Datei=${video.length()} Bytes" +
+                    (lastDecodeError?.let { " · Decoder=$it" } ?: "")
+                )
+            }
+
+            destination.deleteRecursively()
+            if (!staging.renameTo(destination))
+                throw IllegalStateException("Extrahierte Frames konnten nicht atomar übernommen werden: $clipId")
             return extracted
-        } finally { retriever.release() }
+        } catch (error: Throwable) {
+            staging.deleteRecursively()
+            throw error
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun sha256(file: File): String {
