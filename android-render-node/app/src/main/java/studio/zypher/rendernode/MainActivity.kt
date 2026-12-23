@@ -34,6 +34,128 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
+private data class TombstoneField(
+    val number: Int,
+    val wireType: Int,
+    val varint: Long = 0L,
+    val bytes: ByteArray? = null
+)
+
+private fun readProtoVarint(data: ByteArray, start: Int): Pair<Long, Int>? {
+    var value = 0L
+    var shift = 0
+    var index = start
+    while (index < data.size && shift < 64) {
+        val current = data[index].toInt() and 0xFF
+        value = value or ((current and 0x7F).toLong() shl shift)
+        index++
+        if ((current and 0x80) == 0) return value to index
+        shift += 7
+    }
+    return null
+}
+
+private fun parseTombstoneFields(data: ByteArray): List<TombstoneField> {
+    val fields = mutableListOf<TombstoneField>()
+    var index = 0
+    while (index < data.size) {
+        val tagRead = readProtoVarint(data, index) ?: break
+        index = tagRead.second
+        val tag = tagRead.first
+        if (tag == 0L) break
+        val number = (tag ushr 3).toInt()
+        val wire = (tag and 7L).toInt()
+        if (number <= 0) break
+        when (wire) {
+            0 -> {
+                val value = readProtoVarint(data, index) ?: break
+                index = value.second
+                fields += TombstoneField(number, wire, varint = value.first)
+            }
+            1 -> {
+                if (data.size - index < 8) break
+                fields += TombstoneField(number, wire)
+                index += 8
+            }
+            2 -> {
+                val lengthRead = readProtoVarint(data, index) ?: break
+                index = lengthRead.second
+                val length = lengthRead.first
+                if (length < 0L || length > (data.size - index).toLong()) break
+                val end = index + length.toInt()
+                fields += TombstoneField(number, wire, bytes = data.copyOfRange(index, end))
+                index = end
+            }
+            5 -> {
+                if (data.size - index < 4) break
+                fields += TombstoneField(number, wire)
+                index += 4
+            }
+            else -> break
+        }
+    }
+    return fields
+}
+
+private fun TombstoneField.utf8(): String =
+    bytes?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() } ?: ""
+
+private fun decodeNativeTombstone(data: ByteArray): String {
+    val root = parseTombstoneFields(data)
+    val report = StringBuilder()
+    val abortMessage = root.firstOrNull { it.number == 14 && it.wireType == 2 }?.utf8()
+    if (abortMessage.isNotBlank()) report.append("Abort message: ").append(abortMessage).append('\\n')
+
+    val signalBytes = root.firstOrNull { it.number == 10 && it.wireType == 2 }?.bytes
+    if (signalBytes != null) {
+        val signal = parseTombstoneFields(signalBytes)
+        val signalName = signal.firstOrNull { it.number == 2 }?.utf8()
+        val codeName = signal.firstOrNull { it.number == 4 }?.utf8()
+        val signalNumber = signal.firstOrNull { it.number == 1 }?.varint
+        val signalCode = signal.firstOrNull { it.number == 3 }?.varint
+        report.append("Signal: ").append(signalName.ifBlank { signalNumber?.toString() ?: "unbekannt" })
+        if (codeName.isNotBlank()) report.append(" / ").append(codeName)
+        if (signalCode != null) report.append(" (code ").append(signalCode).append(')')
+        report.append('\\n')
+    }
+
+    var printedThreads = 0
+    for (entryField in root.filter { it.number == 16 && it.wireType == 2 }) {
+        val entry = parseTombstoneFields(entryField.bytes ?: continue)
+        val threadId = entry.firstOrNull { it.number == 1 }?.varint
+        val threadBytes = entry.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes ?: continue
+        val thread = parseTombstoneFields(threadBytes)
+        val threadName = thread.firstOrNull { it.number == 2 }?.utf8().ifBlank { "thread" }
+        val frames = thread.filter { it.number == 4 && it.wireType == 2 }.mapNotNull { frameField ->
+            val frame = parseTombstoneFields(frameField.bytes ?: return@mapNotNull null)
+            val function = frame.firstOrNull { it.number == 4 }?.utf8()
+            val file = frame.firstOrNull { it.number == 6 }?.utf8()
+            val pc = frame.firstOrNull { it.number == 2 }?.varint
+            when {
+                function.isNotBlank() && file.isNotBlank() -> "$function ($file)"
+                function.isNotBlank() -> function
+                file.isNotBlank() -> file
+                pc != null -> "pc=0x" + java.lang.Long.toHexString(pc)
+                else -> null
+            }
+        }
+        if (frames.isNotEmpty() || threadName.isNotBlank()) {
+            report.append("Thread ").append(threadName)
+            if (threadId != null) report.append(" (tid ").append(threadId).append(')')
+            report.append('\\n')
+            frames.take(12).forEach { report.append("  at ").append(it).append('\\n') }
+            printedThreads++
+        }
+        if (printedThreads >= 8) break
+    }
+
+    if (report.isEmpty()) {
+        report.append("Protobuf gelesen, aber in den ersten ").append(data.size)
+            .append(" Bytes wurden keine Abort-/Signal-/Thread-Felder erkannt.")
+    }
+    return report.toString().take(12000)
+}
+
 object VulkanNative {
     init { System.loadLibrary("zypher_vulkan_probe") }
     external fun inspect(): String
@@ -81,15 +203,28 @@ class MainActivity : Activity() {
                 } else {
                     "Android-Prozessdiagnose: kein passender ApplicationExitInfo-Datensatz verfügbar (PID=$benchmarkPid)."
                 }
-                // On Android 12+ the system may provide the native tombstone/trace for a crashed process.
-                // Capture it from the surviving UI process so SIGABRT can be diagnosed without ADB.
+                // ApplicationExitInfo returns a protobuf tombstone for native crashes, not UTF-8 text.
+                // Parse the useful crash fields in-place so the report contains the abort message and native frames.
                 val nativeTrace = if (exitInfo != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     runCatching {
-                        exitInfo.traceInputStream?.bufferedReader()?.use { it.readText().takeLast(18000) }
-                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        exitInfo.traceInputStream?.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var remaining = 524288
+                            while (remaining > 0) {
+                                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                                if (count <= 0) break
+                                output.write(buffer, 0, count)
+                                remaining -= count
+                            }
+                            output.toByteArray()
+                        }
+                    }.getOrNull()?.takeIf { it.isNotEmpty() }
                 } else null
-                val traceDetails = nativeTrace?.let { "\\nNATIVE_CRASH_TRACE (letzte bis zu 18000 Zeichen):\\n" + it }
-                    ?: "\\nNATIVE_CRASH_TRACE: Android hat für diesen Absturz keinen lesbaren Trace bereitgestellt."
+                val traceDetails = nativeTrace?.let { bytes ->
+                    "\\nNATIVE_TOMBSTONE_BYTES_CAPTURED: " + bytes.size +
+                        "\\nNATIVE_TOMBSTONE_DECODED:\\n" + decodeNativeTombstone(bytes)
+                } ?: "\\nNATIVE_TOMBSTONE: Android hat für diesen Absturz keinen Trace bereitgestellt."
                 resultText.text = "TEST FEHLGESCHLAGEN\\nDer isolierte Benchmark-Prozess wurde beendet, ohne einen Ergebnisbericht zu senden.\\nLetzter bekannter Schritt: " + lastBenchmarkPhase + "\\n" + exitDetails + traceDetails + "\\nBitte diesen vollständigen Fehlerbericht kopieren."
                 lastReport = resultText.text.toString()
                 return
@@ -374,7 +509,7 @@ private class RenderNodeServer(private val context: Context) : NanoHTTPD("127.0.
         if (session.method != Method.GET || session.uri !in listOf("/health", "/status", "/hardware", "/vulkan-compute-test"))
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", """{"error":"Not found"}""")
         val payload = when(session.uri) {
-            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.2.9")
+            "/health" -> JSONObject().put("service", "zypher-render-node").put("status", "online").put("version", "1.3.0")
             "/status" -> deviceStatus(context)
             "/hardware" -> hardwareStatus(context)
             else -> nativeComputeTest()
@@ -642,7 +777,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", "1.2.9").put("coreVersion", "0.06")
+            .put("appVersion", "1.3.0").put("coreVersion", "0.06")
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
