@@ -53,7 +53,7 @@ checks.update({
     "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
     "local video picker is exposed in the Training UI": 'action("EIGENES TESTVIDEO IMPORTIEREN")' in main and "Intent.ACTION_OPEN_DOCUMENT" in main,
     "selected local video reaches the on-device service": "EXTRA_LOCAL_VIDEO_URI, uri.toString()" in main and "processUserSelectedVideo(localVideoUri, testMode)" in service,
-    "local import uses the Core 0.16 streaming learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observe(scaled)" in local_import,
+    "local import uses the Core 0.17 verifiable temporal learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observe(scaled)" in local_import,
     "local import persists learned model weights": "activeLearner.save()" in local_import and "activeLearner.modelBytes()" in local_import,
     "local import enforces the 512 MiB file cap": "MAX_VIDEO_FILE_BYTES" in local_import,
     "local import protects a 64 MiB free-space reserve": "64L * 1024L * 1024L" in local_import,
