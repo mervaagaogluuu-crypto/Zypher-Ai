@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.13 on-device data preparation.
+ * Core 0.14 on-device data preparation.
  * Downloads one approved clip at a time, extracts a small frame sequence with
  * Android MediaMetadataRetriever, and persists a resumable checkpoint locally.
  * No PC, Python runtime, FFmpeg binary, or remote training server is required.
@@ -67,22 +67,29 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_START && !workerActive) {
             cancelled.set(false)
             workerActive = true
-            val thread = Thread({ runPipeline(startId) }, "ZypherOnDeviceData")
+            val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
+            val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         }
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean) {
         try {
-            update("Datensatz wird geprüft", "Prüfe freigegebene Quelle und lokalen Speicher.", 1, "running")
-            checkStorage()
+            if (!localVideoUri.isNullOrBlank()) {
+                processUserSelectedVideo(localVideoUri, testMode)
+                return
+            }
+            update("Datensatz wird geprüft", "Prüfe Quelle, Testmodus und lokalen Speicher.", 1, "running")
+            checkStorage(requireWifi = true)
             val checkpoint = loadCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
-            val datasetRights = fetchDatasetRights()
+            val datasetRights = if (testMode) DatasetRights("TEST_MODE_UNVERIFIED", "unverified-test-mode")
+                else fetchDatasetRights()
             val tree = listDatasetFiles()
             if (cancelled.get()) throw InterruptedException("Import pausiert")
             // Hugging Face returns repository-relative paths such as
@@ -124,7 +131,8 @@ class OnDeviceVideoTrainingService : Service() {
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadataFile = downloadFile(metadataPath, File(cacheDir, "$clipId.metadata.json"))
                 val metadata = JSONObject(metadataFile.readText())
-                val effectiveLicense = validateRights(metadata, datasetRights.license)
+                val effectiveLicense = if (testMode) "TEST_MODE_UNVERIFIED"
+                    else validateRights(metadata, datasetRights.license)
                 val videoFile = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
                 val digest = sha256(videoFile)
                 if (index.has(digest)) {
@@ -144,15 +152,16 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("sha256", index)
                 checkpoint.put("source", SOURCE_ID)
                 checkpoint.put("dataset_revision", datasetRights.revision)
-                checkpoint.put("pipeline", "zypher-on-device-v0.13")
+                checkpoint.put("pipeline", "zypher-on-device-v0.14")
                 val records = checkpoint.optJSONArray("records") ?: JSONArray()
                 records.put(JSONObject()
                     .put("clip_id", clipId)
                     .put("source_id", SOURCE_ID)
                     .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
-                    .put("creator_url", metadata.getString("url"))
+                    .put("creator_url", metadata.optString("url"))
                     .put("license", effectiveLicense)
-                    .put("license_source", if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
+                    .put("license_source", if (testMode) "test_mode_bypass_unverified" else if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
+                    .put("test_mode", testMode)
                     .put("dataset_revision", datasetRights.revision)
                     .put("sha256", digest)
                     .put("frame_count", frameCount)
@@ -190,13 +199,62 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun checkStorage() {
+    private fun processUserSelectedVideo(uriString: String, testMode: Boolean) {
+        if (!testMode) throw IllegalStateException("Galerie-Videos dürfen in dieser Version nur im sichtbar aktivierten TESTMODUS verarbeitet werden.")
+        update("Lokales Testvideo wird vorbereitet", "Video aus der Android-Galerie wird lokal eingelesen.", 2, "running")
+        checkStorage(requireWifi = false)
+        val uri = android.net.Uri.parse(uriString)
+        val clipId = "local_" + System.currentTimeMillis().toString()
+        val videoFile = File(cacheDir, "$clipId.import")
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Android konnte das ausgewählte Video nicht öffnen.")
+            input.use { source ->
+                FileOutputStream(videoFile).use { output ->
+                    source.copyTo(output, 64 * 1024)
+                    output.fd.sync()
+                }
+            }
+            if (videoFile.length() < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig (\${videoFile.length()} Bytes).")
+            val digest = sha256(videoFile)
+            val frameCount = extractFrames(videoFile, clipId)
+            val checkpoint = loadCheckpoint()
+            val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
+            completed.put(clipId)
+            checkpoint.put("completed", completed)
+            val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
+            index.put(digest, clipId)
+            checkpoint.put("sha256", index)
+            checkpoint.put("pipeline", "zypher-on-device-v0.14")
+            val records = checkpoint.optJSONArray("records") ?: JSONArray()
+            records.put(JSONObject()
+                .put("clip_id", clipId)
+                .put("source_id", "user_selected_local")
+                .put("source_uri_scheme", uri.scheme ?: "unknown")
+                .put("source_display_name", uri.lastPathSegment ?: "selected-video")
+                .put("license", "USER_SUPPLIED_UNVERIFIED")
+                .put("license_source", "test_mode_user_selected")
+                .put("test_mode", true)
+                .put("sha256", digest)
+                .put("file_bytes", videoFile.length())
+                .put("frame_count", frameCount)
+                .put("frames_directory", "frames/$clipId")
+                .put("split", "test"))
+            checkpoint.put("records", records)
+            saveCheckpoint(checkpoint)
+            update("Lokales Testvideo aufbereitet", "$frameCount echte Frames lokal gespeichert · $clipId", 100, "completed")
+        } finally {
+            videoFile.delete()
+        }
+    }
+
+    private fun checkStorage(requireWifi: Boolean) {
         val free = filesDir.usableSpace
         if (free < 750L * 1024L * 1024L) throw IllegalStateException("Zu wenig freier Speicher. Mindestens 750 MB werden für diesen Durchlauf benötigt.")
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val network = connectivity.activeNetwork
         val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
-        if (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+        if (requireWifi && (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)))
             throw IllegalStateException("Bitte mit einem WLAN verbinden. Der Video-Datensatz wird nicht über mobile Daten geladen.")
         val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra("level", -1) ?: -1
@@ -757,6 +815,8 @@ class OnDeviceVideoTrainingService : Service() {
     companion object {
         const val ACTION_START = "studio.zypher.rendernode.action.START_ON_DEVICE_TRAINING"
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_ON_DEVICE_TRAINING"
+        const val EXTRA_LOCAL_VIDEO_URI = "studio.zypher.rendernode.extra.LOCAL_VIDEO_URI"
+        const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
         private const val FRAMES_PER_CLIP = 12
