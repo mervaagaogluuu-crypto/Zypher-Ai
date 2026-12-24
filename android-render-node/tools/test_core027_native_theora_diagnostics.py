@@ -12,7 +12,7 @@ checks = {
     "Native decoder exposes page, stream, packet, header and frame failure counters": all(token in CPP for token in ["pageCount", "packetCount", "headerErrors", "decoderAllocErrors", "packetDecodeErrors", "decodedFrames", "ycbcrErrors", "rgbErrors"]),
     "Fewer than two decoded frames returns a concrete native diagnostic": "lieferte weniger als zwei Frames" in CPP and "throwJavaError(env, detail.str())" in CPP,
     "JNI frame references are global and released after use": "NewGlobalRef(frame)" in CPP and "DeleteGlobalRef" in CPP and "DeleteLocalRef(frames[slot])" not in CPP,
-    "Theora YCbCr planes and crop bounds are checked before RGB reads": all(token in CPP for token in ["yuv[0].width", "yuv[1].height", "cCol >= yuv[2].width", "cropX + sourceWidth"]),
+    "Theora YCbCr planes, row strides and crop bounds are checked before RGB reads": all(token in CPP for token in ["yuv[0].width", "yuv[1].height", "yuv[0].stride < yuv[0].width", "yuv[2].stride < yuv[2].width", "cCol >= yuv[2].width", "cropX + sourceWidth"]),
     "Kotlin preserves native exception details for the inventory report": "nativeDecodeFrames" in KOTLIN_TEXT and "Theora-Softwaredecoder konnte den Ogg-Stream nicht öffnen" in KOTLIN_TEXT,
     "Inventory records the native decoder exception and requires two actual frames": "nativeTheoraDecodeError" in SERVICE and "decodedFrames.size >= 2" in SERVICE,
     "Internet Archive Ogg MIME types are accepted for content sniffing": all(token in SERVICE for token in ['"application/ogg"', '"application/x-ogg"', '"audio/ogg"', '".ogv"']),
