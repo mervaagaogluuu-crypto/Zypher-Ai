@@ -15,6 +15,8 @@ checks = {
     "Theora YCbCr planes and crop bounds are checked before RGB reads": all(token in CPP for token in ["yuv[0].width", "yuv[1].height", "cCol >= yuv[2].width", "cropX + sourceWidth"]),
     "Kotlin preserves native exception details for the inventory report": "nativeDecodeFrames" in KOTLIN_TEXT and "Theora-Softwaredecoder konnte den Ogg-Stream nicht öffnen" in KOTLIN_TEXT,
     "Inventory records the native decoder exception and requires two actual frames": "nativeTheoraDecodeError" in SERVICE and "decodedFrames.size >= 2" in SERVICE,
+    "Internet Archive Ogg MIME types are accepted for content sniffing": all(token in SERVICE for token in ['"application/ogg"', '"application/x-ogg"', '"audio/ogg"', '".ogv"']),
+    "Web downloads persist HTTP, MIME, final URL and received-byte diagnostics": all(token in SERVICE for token in ['"last_download_http"', '"last_download_mime"', '"last_download_final_url"', '"last_download_bytes"', '"last_download_declared_bytes"']),
     "Ogg remains blocked until native Theora decoding is verified": 'optBoolean("nativeTheoraDecodeVerified", false) == true' in SERVICE,
     "Ogg scan reports actual bytes, configured limit and incomplete scans": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
 }
