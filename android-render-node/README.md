@@ -11,7 +11,7 @@ This Android project is evolving from a focused Render Node diagnostics app into
 The first native workspace shell introduces four destinations:
 
 - **Studio:** native project prompt surface and product entry point. Generation is intentionally disabled until a real authenticated, cost-safe generator job pipeline is connected.
-- **Training:** Core 0.13 downloads licensed video clips, validates dataset-level or clip-level rights, extracts frames locally, tracks provenance and persists resumable checkpoints. This is data preparation, not full video-model training.
+- **Training:** Core 0.15 streams licensed video clips through a bounded HTTP-range cache, learns with a compact on-device temporal predictor, and persists only model weights, training progress and provenance.
 - **Render:** existing device/Vulkan preflight, CPU/Vulkan inference, five-minute soak, progress, cancellation and ETDump export controls.
 - **Projects:** native destination reserved for generated artifacts and project persistence.
 
