@@ -30,7 +30,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.27 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
+ * Core 0.28 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -1097,7 +1097,7 @@ class OnDeviceVideoTrainingService : Service() {
                         formatProbe.optJSONObject("oggAnalysis")?.optString("nativeTheoraDecodeError")
                             ?.takeIf { it.isNotBlank() } ?: "Ogg enthält keinen nachweislich dekodierbaren Theora-Videostream."
                     } else "Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer."
-                    persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container", reason)
+                    persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container", contentSha256, reason)
                     throw IllegalStateException("$reason Quelle: ${catalogCandidate?.source ?: host}.")
                 }
                 persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected", contentSha256)
