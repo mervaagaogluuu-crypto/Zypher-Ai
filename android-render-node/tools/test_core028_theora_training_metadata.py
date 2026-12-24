@@ -1,0 +1,53 @@
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app" / "src" / "main"
+JAVA = APP / "java" / "studio" / "zypher" / "rendernode"
+service = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+decoder = (JAVA / "TheoraDecoder.kt").read_text(encoding="utf-8")
+native = (APP / "cpp" / "theora_decoder_jni.cpp").read_text(encoding="utf-8")
+main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
+
+checks = {
+    "Android release metadata is Zypher AI 1.20.0 / versionCode 81":
+        bool(re.search(r"\\bversionCode\\s*=\\s*81\\b", gradle)) and
+        bool(re.search(r'versionName\\s*=\\s*"1\\.20\\.0"', gradle)) and
+        "versionCode='81' versionName='1.20.0'" in workflow,
+    "Native Theora decoder requests granule positions and converts them to timestamps":
+        "th_decode_packetin(stream->decoder, &packet, &granulePosition)" in native and
+        "th_granule_time(stream->decoder, granulePosition)" in native,
+    "Native frame payload carries width, height, timestamp, frame rate and duration":
+        "std::vector<uint8_t> payload(32 + rgb.size())" in native and
+        "payload.data() + 24" in native and "durationUs" in native,
+    "Kotlin decoder parses the extended little-endian timing header":
+        "ByteOrder.LITTLE_ENDIAN" in decoder and "val timestampUs = header.long" in decoder and
+        "val durationUs = header.long" in decoder and "32 + width * height * 3" in decoder,
+    "Theora frames expose timestamps and rational frame-rate metadata":
+        "data class DecodedFrame" in decoder and "frameRateNumerator" in decoder and
+        "frameRateDenominator" in decoder,
+    "Ogg training uses decoded frame timestamps and actual native duration":
+        "theoraFrames.getOrNull(i)?.timestampUs" in service and
+        "durationMs = firstFrame.durationUs / 1000L" in service and
+        "activeLearner.observe(scaled)" in service,
+    "Ogg technical inventory stores native dimensions, duration and frame rate":
+        "nativeTheoraDurationUs" in service and "nativeTheoraFrameRateNumerator" in service and
+        "nativeTheoraFrameRate" in service,
+    "Inventory records include content hash, source ID and media URL identity":
+        '"contentSha256", contentSha256' in service and '"sourceId", sourceId' in service and
+        '"mediaUrl", mediaUrl' in service and "legacySameSource" in service,
+    "Inventory replaces duplicate records and remains bounded to 100":
+        "if (!duplicate) next.put(old)" in service and "while (next.length() > 100) next.remove(0)" in service,
+    "Inventory UI labels native Theora timing metadata and Core 0.28":
+        "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core 0.28" in main,
+    "Core 0.28 contract is executed by Android CI":
+        "test_core028_theora_training_metadata.py" in workflow,
+}
+failed = [name for name, passed in checks.items() if not passed]
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Core 0.28 Theora training metadata contract failed: " + "; ".join(failed))
+print(f"Core 0.28 Theora training metadata contract PASS · {len(checks)} checks")
