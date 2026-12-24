@@ -77,6 +77,11 @@ checks.update({
     "streaming checkpoint records verified model fingerprint": '"model_sha256"' in stream_pipeline and '"model_persistence_verified", true' in stream_pipeline,
 })
 
+checks.update({
+    "temporary web cache usage is visible in the training UI": "temporaryTrainingStorageSummary()" in main and "trainingStorageView?.text" in main and "Temporärer Trainingsspeicher:" in main,
+    "web temporary downloads are cleaned on the next service run after process death": "cleanupLegacyVideoArtifacts()" in service and 'file.name.startsWith("zypher_web_")' in service,
+    "successful web processing deletes the downloaded original in finally": "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service and "downloaded.delete()" in service,
+})
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
