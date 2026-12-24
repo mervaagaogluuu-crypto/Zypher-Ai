@@ -542,7 +542,10 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 try {
                     checkStreamingStorage(allowMobileData)
-                    processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                    val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                    val seenHashes = readCatalogSet("web_catalog_seen_sha256")
+                    seenHashes.add(contentSha256)
+                    writeCatalogSet("web_catalog_seen_sha256", seenHashes)
                     completedSet.add(candidate.id)
                     seenMedia.add(mediaKey)
                     writeCatalogSet("web_catalog_completed_ids", completedSet)
@@ -559,6 +562,14 @@ class OnDeviceVideoTrainingService : Service() {
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                     failed++
                     lastFailure = error.message ?: error.javaClass.simpleName
+                    if (lastFailure.contains("Bereits gelernter Dateiinhalt", true)) {
+                        completedSet.add(candidate.id)
+                        seenMedia.add(mediaKey)
+                        writeCatalogSet("web_catalog_completed_ids", completedSet)
+                        writeCatalogSet("web_catalog_seen_media", seenMedia)
+                        skipped++
+                        continue
+                    }
                     val permanent = lastFailure.contains("Nicht unterstützter oder nicht erkannter Videocontainer", true) ||
                         lastFailure.contains("keine direkte Videodatei", true) ||
                         lastFailure.contains("überschreitet das zulässige Downloadlimit", true)
@@ -608,7 +619,7 @@ class OnDeviceVideoTrainingService : Service() {
      * This intentionally does not scrape platform pages, bypass logins, DRM,
      * signed playback APIs, paywalls or anti-bot controls.
      */
-    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null) {
+    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
         update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle: ${catalogCandidate?.source ?: "Direkter Import"} · ${catalogCandidate?.title ?: safeDisplayUrl(rawUrl)} · prüfe URL und Gerätespeicher.", 1, "running")
@@ -671,6 +682,10 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                 }
                 if (downloaded.length() < 1024L) throw IllegalStateException("Die heruntergeladene Videodatei ist leer oder unvollständig.")
+                val contentSha256 = sha256(downloaded)
+                if (catalogCandidate != null && contentSha256 in readCatalogSet("web_catalog_seen_sha256")) {
+                    throw IllegalStateException("Bereits gelernter Dateiinhalt (SHA-256). Quelle wird übersprungen.")
+                }
                 val detectedContainer = detectVideoContainer(downloaded)
                 saveWebSourceContext(catalogCandidate, rawUrl, detectedContainer, contentType.ifBlank { "unbekannt" }, downloaded.length())
                 if (!isSupportedAndroidVideoContainer(detectedContainer)) {
@@ -681,6 +696,7 @@ class OnDeviceVideoTrainingService : Service() {
                 connection.disconnect()
             }
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
+            sha256(downloaded)
         } catch (error: Throwable) {
             if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
