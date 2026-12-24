@@ -599,6 +599,10 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("Wichtig: Das ist lokale Datenerfassung und Frame-Aufbereitung. Das Training eines großen Video-Modells und die Videogenerierung sind damit noch nicht freigeschaltet.", 11f, 0xFF9BAAC0.toInt()))
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
+        if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") {
+            mainHandler.removeCallbacks(statusPoll)
+            mainHandler.post(statusPoll)
+        }
         trainingContent.addView(text(
             "Hinweis: Die Datenaufbereitung läuft lokal auf diesem Smartphone als sichtbarer Android-Vordergrunddienst. Sie schaltet keine Videogenerierung vorzeitig frei.",
             12f, 0xFF9BAAC0.toInt()
