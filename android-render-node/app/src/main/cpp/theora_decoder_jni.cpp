@@ -116,7 +116,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     std::vector<jbyteArray> frames;
     std::vector<size_t> frameOrder;
     int decodedFrames = 0;
-    int pageCount = 0, packetCount = 0, headerErrors = 0, decoderAllocErrors = 0;
+    int pageCount = 0, syncErrors = 0, packetCount = 0, headerErrors = 0, decoderAllocErrors = 0;
     int packetDecodeErrors = 0, ycbcrErrors = 0, rgbErrors = 0;
     size_t candidateFrames = 0;
     uint32_t reservoirState = 0x5a17c9e3u;
@@ -129,7 +129,9 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
         if (bytes <= 0) break;
         ogg_sync_wrote(&sync, bytes);
         ogg_page page{};
-        while (!stop && ogg_sync_pageout(&sync, &page) == 1) {
+        int pageResult = 0;
+        while (!stop && (pageResult = ogg_sync_pageout(&sync, &page)) != 0) {
+            if (pageResult < 0) { ++syncErrors; continue; }
             ++pageCount;
             const int serial = ogg_page_serialno(&page);
             StreamState* stream = nullptr;
@@ -143,7 +145,8 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
             if (ogg_stream_pagein(&stream->ogg, &page) != 0) { ++packetDecodeErrors; continue; }
             ogg_packet packet{};
             int packetResult = 0;
-            while (!stop && (packetResult = ogg_stream_packetout(&stream->ogg, &packet)) == 1) {
+            while (!stop && (packetResult = ogg_stream_packetout(&stream->ogg, &packet)) != 0) {
+                if (packetResult < 0) { ++packetDecodeErrors; continue; }
                 ++packetCount;
                 if (!stream->candidate) {
                     if (packet.bytes < 7 || static_cast<uint8_t>(packet.packet[0]) != 0x80 ||
@@ -231,7 +234,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     if (frames.size() < 2) {
         std::ostringstream detail;
         detail << "Native Theora-Decodierung lieferte weniger als zwei Frames (pages=" << pageCount
-               << ", streams=" << streams.size() << ", packets=" << packetCount
+               << ", syncErrors=" << syncErrors << ", streams=" << streams.size() << ", packets=" << packetCount
                << ", headerErrors=" << headerErrors << ", decoderAllocErrors=" << decoderAllocErrors
                << ", packetDecodeErrors=" << packetDecodeErrors << ", decodedFrames=" << decodedFrames
                << ", ycbcrErrors=" << ycbcrErrors << ", rgbErrors=" << rgbErrors << ").";
