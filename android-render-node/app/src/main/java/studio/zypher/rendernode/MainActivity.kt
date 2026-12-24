@@ -712,14 +712,38 @@ class MainActivity : Activity() {
                 addView(mobileOption)
                 check(wifiOption.id)
             }
+            var selectedMinutes = 60
+            val durationLabel = TextView(this).apply {
+                text = "Gewünschte Lernzeit: 1 Std. 0 Min."
+                textSize = 16f
+                setPadding(0, dp(12), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 55
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Gewünschte Lernzeit: " +
+                            (if (hours > 0) hours.toString() + " Std. " else "") + minutes.toString() + " Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }
             val networkDialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 val padding = (24 * resources.displayMetrics.density).toInt()
                 setPadding(padding, (8 * resources.displayMetrics.density).toInt(), padding, 0)
                 addView(TextView(this@MainActivity).apply {
-                    text = "Zypher durchsucht öffentliche Videokataloge und lädt passende Videos direkt auf dein Smartphone. Mobile Daten können je nach Videogröße dein Datenvolumen belasten. Deine Auswahl gilt nur für diesen Trainingslauf."
+                    text = "Zypher sucht fortlaufend nach neuen, geeigneten Videos. Bereits gelernte Dateien werden übersprungen. Die Lernzeit bestimmst du selbst. Mobile Daten können je nach Videogröße dein Datenvolumen belasten."
                     textSize = 16f
                 })
+                addView(durationLabel)
+                addView(durationSlider)
+                addView(TextView(this@MainActivity).apply { text = "5 Minuten                                      6 Stunden"; textSize = 12f })
                 addView(networkChoices)
             }
             AlertDialog.Builder(this)
@@ -733,6 +757,7 @@ class MainActivity : Activity() {
                         .setAction(OnDeviceVideoTrainingService.ACTION_START)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, selectedMinutes.toLong() * 60_000L)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
                     try {
                         startForegroundService(catalogIntent)
