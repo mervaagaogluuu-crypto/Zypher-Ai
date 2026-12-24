@@ -99,16 +99,17 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     std::vector<StreamState*> streams;
     std::vector<jbyteArray> frames;
     int decodedFrames = 0;
+    size_t candidateFrames = 0;
+    uint32_t reservoirState = 0x5a17c9e3u;
     bool stop = false;
 
-    while (!stop && frames.size() < static_cast<size_t>(frameLimit)) {
+    while (!stop) {
         char* buffer = ogg_sync_buffer(&sync, 64 * 1024);
         const long bytes = static_cast<long>(std::fread(buffer, 1, 64 * 1024, input));
         if (bytes <= 0) break;
         ogg_sync_wrote(&sync, bytes);
         ogg_page page{};
-        while (!stop && frames.size() < static_cast<size_t>(frameLimit) &&
-               ogg_sync_pageout(&sync, &page) == 1) {
+        while (!stop && ogg_sync_pageout(&sync, &page) == 1) {
             const int serial = ogg_page_serialno(&page);
             StreamState* stream = nullptr;
             for (auto* candidate : streams) if (candidate->serial == serial) { stream = candidate; break; }
@@ -120,8 +121,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
             if (!stream || stream->rejected) continue;
             if (ogg_stream_pagein(&stream->ogg, &page) != 0) continue;
             ogg_packet packet{};
-            while (!stop && frames.size() < static_cast<size_t>(frameLimit) &&
-                   ogg_stream_packetout(&stream->ogg, &packet) == 1) {
+            while (!stop && ogg_stream_packetout(&stream->ogg, &packet) == 1) {
                 if (!stream->candidate) {
                     if (packet.bytes < 7 || static_cast<uint8_t>(packet.packet[0]) != 0x80 ||
                         std::memcmp(packet.packet + 1, "theora", 6) != 0) {
@@ -166,11 +166,27 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 payload[6] = static_cast<uint8_t>((height >> 16) & 0xff);
                 payload[7] = static_cast<uint8_t>((height >> 24) & 0xff);
                 std::memcpy(payload.data() + 8, rgb.data(), rgb.size());
+                ++candidateFrames;
                 jbyteArray frame = env->NewByteArray(static_cast<jsize>(payload.size()));
                 if (!frame) { stop = true; break; }
                 env->SetByteArrayRegion(frame, 0, static_cast<jsize>(payload.size()),
                                         reinterpret_cast<const jbyte*>(payload.data()));
-                frames.push_back(frame);
+                if (frames.size() < static_cast<size_t>(frameLimit)) {
+                    frames.push_back(frame);
+                } else {
+                    // Reservoir sampling keeps representative frames from the entire clip
+                    // while bounding native/JNI memory to maxFrames thumbnails.
+                    reservoirState ^= reservoirState << 13;
+                    reservoirState ^= reservoirState >> 17;
+                    reservoirState ^= reservoirState << 5;
+                    const size_t slot = static_cast<size_t>(reservoirState) % candidateFrames;
+                    if (slot < static_cast<size_t>(frameLimit)) {
+                        env->DeleteLocalRef(frames[slot]);
+                        frames[slot] = frame;
+                    } else {
+                        env->DeleteLocalRef(frame);
+                    }
+                }
             }
         }
     }
