@@ -855,6 +855,13 @@ class MainActivity : Activity() {
                 append("Container: ").append(trainingPrefs.getString("last_container", "–")).append('\n')
                 append("MIME: ").append(trainingPrefs.getString("last_mime", "–")).append('\n')
                 append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
+                append("HTTP-Status: ").append(trainingPrefs.getString("last_download_http", "–")).append('\\n')
+                append("Antwort-MIME: ").append(trainingPrefs.getString("last_download_mime", "–")).append('\\n')
+                append("Finale URL: ").append(trainingPrefs.getString("last_download_final_url", "–")).append('\\n')
+                append("Deklarierte Bytes: ").append(trainingPrefs.getLong("last_download_declared_bytes", -1L)).append('\\n')
+                append("Download-Ausnahme: ").append(trainingPrefs.getString("last_download_exception", "–")).append('\\n')
+                val downloadError = trainingPrefs.getString("last_download_error", "").orEmpty()
+                if (downloadError.isNotBlank()) append("Download-Fehler: ").append(downloadError).append('\\n')
                 val probe = runCatching { org.json.JSONObject(trainingPrefs.getString("last_video_probe", "{}") ?: "{}") }.getOrElse { org.json.JSONObject() }
                 if (probe.length() > 0) {
                     append("Videoformat-Analyse: ").append(probe.optString("container", "unbekannt"))
