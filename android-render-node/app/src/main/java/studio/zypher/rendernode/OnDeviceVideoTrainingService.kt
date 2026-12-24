@@ -44,7 +44,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.13 wird vorbereitet", "Lokale Videoaufbereitung auf diesem Smartphone", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.15 wird vorbereitet", "Begrenztes Video-Streaming und lokales Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -170,16 +170,16 @@ class OnDeviceVideoTrainingService : Service() {
                             }
                             if (bitmap != null) break
                         }
-                        if (bitmap == null) continue
-                        val scaled = if (bitmap.width > 128 || bitmap.height > 128) {
-                            val ratio = minOf(128f / bitmap.width, 128f / bitmap.height)
+                        val original = bitmap ?: continue
+                        val scaled = if (original.width > 128 || original.height > 128) {
+                            val ratio = minOf(128f / original.width, 128f / original.height)
                             Bitmap.createScaledBitmap(
-                                bitmap,
-                                (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                                (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                                original,
+                                (original.width * ratio).toInt().coerceAtLeast(1),
+                                (original.height * ratio).toInt().coerceAtLeast(1),
                                 true
-                            ).also { if (it !== bitmap) bitmap.recycle() }
-                        } else bitmap
+                            ).also { if (it !== original) original.recycle() }
+                        } else original
                         try {
                             learner.observe(scaled)
                             extracted++
