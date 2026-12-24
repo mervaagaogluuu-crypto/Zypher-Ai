@@ -903,8 +903,8 @@ class OnDeviceVideoTrainingService : Service() {
         failure: String = ""
     ) {
         val title = candidate?.title ?: probe.optString("fileName", "Lokale Videodatei")
-        val mediaUrl = candidate?.mediaUrl?.trim()?.substringBefore("#").orEmpty()
-        val sourcePage = candidate?.sourcePage.orEmpty()
+        val mediaUrl = candidate?.mediaUrl?.let { safeDisplayUrl(it) }.orEmpty()
+        val sourcePage = candidate?.sourcePage?.let { safeDisplayUrl(it) }.orEmpty()
         val sourceId = candidate?.id.orEmpty()
         val identityKey = contentSha256.ifBlank {
             sha256Text(mediaUrl.ifBlank { sourcePage.ifBlank { title + "|" + (candidate?.source ?: "") } })
