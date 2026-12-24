@@ -295,7 +295,7 @@ class OnDeviceVideoTrainingService : Service() {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.9")
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.15")
         }
         try {
             if (connection.responseCode !in 200..299) {
