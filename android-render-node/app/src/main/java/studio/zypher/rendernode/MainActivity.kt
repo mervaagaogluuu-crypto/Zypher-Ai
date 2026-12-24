@@ -922,7 +922,7 @@ class MainActivity : Activity() {
                         if (probe.has("nativeTheoraFrameRate")) {
                             append("Native Theora-Metadaten: ").append(probe.optString("nativeTheoraFrameRate"))
                                 .append(" FPS · Zeitbasis aus Ogg-Granule-Positionen · Dauer ")
-                                .append(probe.optLong("durationMs")).append(" ms\\n")
+                                .append(probe.optLong("durationMs")).append(" ms\n")
                         }
                         val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
                         for (trackIndex in 0 until tracks.length()) {
