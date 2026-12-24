@@ -79,25 +79,20 @@ class OnDeviceVideoTrainingService : Service() {
     private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean) {
         try {
             if (!localVideoUri.isNullOrBlank()) {
-                processUserSelectedVideo(localVideoUri, testMode)
-                return
+                throw IllegalStateException("Der lokale Dateiimport ist in Core 0.15 deaktiviert. Verwende den Streaming-Datenpfad.")
             }
-            update("Datensatz wird geprüft", "Prüfe Quelle, Testmodus und lokalen Speicher.", 1, "running")
-            checkStorage(requireWifi = true)
-            val checkpoint = loadCheckpoint()
+            update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
+            checkStreamingStorage()
+
+            val checkpoint = loadStreamingCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
-            val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
-            val datasetRights = if (testMode) DatasetRights("TEST_MODE_UNVERIFIED", "unverified-test-mode")
-                else fetchDatasetRights()
+            val datasetRights = fetchDatasetRights()
             val tree = listDatasetFiles()
-            if (cancelled.get()) throw InterruptedException("Import pausiert")
-            // Hugging Face returns repository-relative paths such as
-            // "data/train/<example-id>/animation.mp4" (without a leading slash).
-            // Normalize both API path variants before filtering; the previous
-            // contains("/data/train/") check silently rejected every valid file.
+            if (cancelled.get()) throw InterruptedException("Streaming pausiert")
+
             val allVideos = tree.mapNotNull { rawPath ->
-                val path = rawPath.trim().replace('\\', '/').trimStart('/')
+                val path = rawPath.trim().replace('\\\\', '/').trimStart('/')
                 when {
                     path.startsWith("data/train/") && path.endsWith("/animation.mp4") -> path
                     path.startsWith("train/") && path.endsWith("/animation.mp4") -> "data/$path"
@@ -105,54 +100,116 @@ class OnDeviceVideoTrainingService : Service() {
                 }
             }.distinct().sorted()
             if (allVideos.isEmpty()) {
-                throw IllegalStateException(
-                    "Keine Trainingsclips unter data/train gefunden. " +
-                    "Hugging-Face-Dateiliste enthielt ${tree.size} Einträge."
-                )
+                throw IllegalStateException("Keine Trainingsclips unter data/train gefunden. Hugging-Face-Dateiliste enthielt ${tree.size} Einträge.")
             }
+
             val videos = allVideos.filter { path ->
                 val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
                 !completedIds.contains(clipId)
             }.take(MAX_CLIPS_PER_RUN)
+
             if (videos.isEmpty()) {
-                update("Datensatz bereits vollständig aufbereitet", "${completedIds.size} Clips sind lokal gespeichert.", 100, "completed")
+                update("Streaming-Datensatz bereits verarbeitet", "${completedIds.size} Clips abgeschlossen · Modellgewichte bleiben lokal erhalten.", 100, "completed")
                 return
             }
-            val total = videos.size
-            var processedThisRun = 0
-            for (videoPath in videos) {
+
+            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+            for ((position, videoPath) in videos.withIndex()) {
                 if (cancelled.get()) break
-                val clipId = videoPath.substringAfterLast('/').let { videoPath.removeSuffix("/$it").substringAfterLast('/') }
-                if (completedIds.contains(clipId)) {
-                    processedThisRun++
-                    update("Checkpoint wird fortgesetzt", "$processedThisRun von $total Clips in diesem Durchlauf geprüft.", (processedThisRun * 100 / total), "running")
-                    continue
-                }
+                val clipId = videoPath.removeSuffix("/animation.mp4").substringAfterLast('/')
+                if (completedIds.contains(clipId)) continue
+
+                update("Clip wird gestreamt", "${position + 1} von ${videos.size} · Lizenz und Provenienz werden geprüft · $clipId", 2, "running")
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
-                val metadataFile = downloadFile(metadataPath, File(cacheDir, "$clipId.metadata.json"))
-                val metadata = JSONObject(metadataFile.readText())
-                val effectiveLicense = if (testMode) "TEST_MODE_UNVERIFIED"
-                    else validateRights(metadata, datasetRights.license)
-                val videoFile = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
-                val digest = sha256(videoFile)
-                if (index.has(digest)) {
-                    completedIds.add(clipId)
-                    completed.put(clipId)
-                    checkpoint.put("completed", completed)
-                    saveCheckpoint(checkpoint)
-                    videoFile.delete()
-                    processedThisRun++
-                    continue
+                val metadata = fetchMetadata(metadataPath)
+                val effectiveLicense = validateRights(metadata, datasetRights.license)
+                val videoUrl = streamVideoUrl(videoPath)
+                val dataSource = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
+                val retriever = MediaMetadataRetriever()
+                var extracted = 0
+                var streamBytes = 0L
+                var durationMs = 0L
+                var mime = "unbekannt"
+                try {
+                    // MediaMetadataRetriever reads random byte ranges through our bounded
+                    // in-memory MediaDataSource. A server without HTTP 206 support is rejected.
+                    retriever.setDataSource(dataSource)
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
+                    if (durationMs < 250L) {
+                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime")
+                    }
+
+                    val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
+                    val options = intArrayOf(
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
+                        MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                        MediaMetadataRetriever.OPTION_NEXT_SYNC
+                    )
+                    learner.beginClip()
+                    for (i in 0 until count) {
+                        if (cancelled.get()) throw InterruptedException("Streaming pausiert")
+                        val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
+                        var bitmap: Bitmap? = null
+                        var lastError: String? = null
+                        for (option in options) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                try {
+                                    bitmap = retriever.getScaledFrameAtTime(timeUs, option, 128, 128)
+                                } catch (error: Exception) {
+                                    lastError = error.message
+                                }
+                            }
+                            if (bitmap == null) {
+                                try {
+                                    bitmap = retriever.getFrameAtTime(timeUs, option)
+                                } catch (error: Exception) {
+                                    lastError = error.message
+                                }
+                            }
+                            if (bitmap != null) break
+                        }
+                        if (bitmap == null) continue
+                        val scaled = if (bitmap.width > 128 || bitmap.height > 128) {
+                            val ratio = minOf(128f / bitmap.width, 128f / bitmap.height)
+                            Bitmap.createScaledBitmap(
+                                bitmap,
+                                (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                                (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                                true
+                            ).also { if (it !== bitmap) bitmap.recycle() }
+                        } else bitmap
+                        try {
+                            learner.observe(scaled)
+                            extracted++
+                        } finally {
+                            scaled.recycle()
+                        }
+                    }
+                    learner.endClip()
+                    if (extracted < 2) {
+                        throw IllegalStateException("Zu wenige Frames aus HTTP-Stream extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · HTTP-Range-Bytes=${dataSource.networkBytesRead}")
+                    }
+                    streamBytes = dataSource.networkBytesRead
+                } finally {
+                    try { retriever.release() } catch (_: Exception) {}
+                    dataSource.close()
                 }
-                val frameCount = extractFrames(videoFile, clipId)
-                index.put(digest, clipId)
+
+                learner.save()
                 completedIds.add(clipId)
                 completed.put(clipId)
                 checkpoint.put("completed", completed)
-                checkpoint.put("sha256", index)
                 checkpoint.put("source", SOURCE_ID)
                 checkpoint.put("dataset_revision", datasetRights.revision)
-                checkpoint.put("pipeline", "zypher-on-device-v0.14")
+                checkpoint.put("pipeline", "zypher-streaming-learning-v0.15")
+                checkpoint.put("training_steps", learner.trainingSteps)
+                checkpoint.put("last_loss", learner.lastLoss.toDouble())
+                checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
+                checkpoint.put("model_bytes", learner.modelBytes())
+                checkpoint.put("streamed_bytes", checkpoint.optLong("streamed_bytes", 0L) + streamBytes)
+                checkpoint.put("storage_policy", "model_weights_checkpoint_and_provenance_only")
                 val records = checkpoint.optJSONArray("records") ?: JSONArray()
                 records.put(JSONObject()
                     .put("clip_id", clipId)
@@ -160,34 +217,46 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
                     .put("creator_url", metadata.optString("url"))
                     .put("license", effectiveLicense)
-                    .put("license_source", if (testMode) "test_mode_bypass_unverified" else if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
-                    .put("test_mode", testMode)
+                    .put("license_source", if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
                     .put("dataset_revision", datasetRights.revision)
-                    .put("sha256", digest)
-                    .put("frame_count", frameCount)
-                    .put("frames_directory", "frames/$clipId")
+                    .put("stream_mode", "http_range")
+                    .put("streamed_bytes", streamBytes)
+                    .put("frame_count_processed", extracted)
+                    .put("training_steps_after_clip", learner.trainingSteps)
+                    .put("model_file", "streaming-temporal-model-v001.bin")
+                    .put("raw_video_saved", false)
+                    .put("frames_saved", false)
                     .put("split", "train"))
                 checkpoint.put("records", records)
-                saveCheckpoint(checkpoint)
-                videoFile.delete()
-                metadataFile.delete()
-                processedThisRun++
-                val percent = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
-                update("Video lokal verarbeitet", "${completedIds.size} von ${allVideos.size} Clips · $clipId", percent, "running")
+                saveStreamingCheckpoint(checkpoint)
+
+                val progress = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
+                update(
+                    "Stream-Clip gelernt",
+                    "${completedIds.size} von ${allVideos.size} Clips · $extracted Frames · ${learner.trainingSteps} Lernschritte · ${streamBytes / 1024} KB übertragen · Modell ${learner.modelBytes()} Bytes",
+                    progress,
+                    "running"
+                )
             }
+
+            learner.save()
             val overallProgress = (completedIds.size * 100 / allVideos.size).coerceIn(0, 100)
+            checkpoint.put("training_steps", learner.trainingSteps)
+            checkpoint.put("last_loss", learner.lastLoss.toDouble())
+            checkpoint.put("model_bytes", learner.modelBytes())
+            saveStreamingCheckpoint(checkpoint)
             if (cancelled.get()) {
-                update("Import pausiert", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Checkpoint gespeichert.", overallProgress, "paused")
+                update("Streaming pausiert", "${completedIds.size} Clips abgeschlossen · ${learner.trainingSteps} Lernschritte gespeichert. Fortsetzung möglich.", overallProgress, "paused")
             } else if (completedIds.size < allVideos.size) {
-                update("Batch abgeschlossen", "${completedIds.size} von ${allVideos.size} Clips vorbereitet. Erneut starten setzt mit dem nächsten Batch fort.", overallProgress, "paused")
+                update("Streaming-Batch abgeschlossen", "${completedIds.size} von ${allVideos.size} Clips · ${learner.trainingSteps} Lernschritte. Nächster Start setzt fort.", overallProgress, "paused")
             } else {
-                update("Datensatz vollständig aufbereitet", "${completedIds.size} Clips lokal gespeichert.", 100, "completed")
+                update("Streaming-Datensatz verarbeitet", "${completedIds.size} Clips · ${learner.trainingSteps} Lernschritte · nur Modellgewichte und Checkpoints gespeichert.", 100, "completed")
             }
         } catch (error: Throwable) {
-            if (cancelled.get() || error is InterruptedException) {
-                update("Import pausiert", "Checkpoint gespeichert. Beim nächsten Start wird hier fortgesetzt.", prefs.getInt("progress", 0), "paused")
+            if (cancelled.get() || error is InterruptedException || error is java.io.InterruptedIOException) {
+                update("Streaming pausiert", "Checkpoint und Modellgewichte bleiben erhalten. Beim nächsten Start wird fortgesetzt.", prefs.getInt("progress", 0), "paused")
             } else {
-                update("Aufbereitung fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+                update("Streaming fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
             }
         } finally {
             workerActive = false
@@ -196,6 +265,82 @@ class OnDeviceVideoTrainingService : Service() {
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
+        }
+    }
+
+    private fun fetchMetadata(path: String): JSONObject {
+        val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.9")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Clip-Metadaten nicht erreichbar (HTTP ${connection.responseCode}).")
+            }
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.size > 256 * 1024) throw IllegalStateException("Clip-Metadaten überschreiten das 256-KB-Limit.")
+            return JSONObject(bytes.toString(Charsets.UTF_8))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun streamVideoUrl(path: String): String {
+        val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        return "https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded"
+    }
+
+    private fun checkStreamingStorage() {
+        val free = filesDir.usableSpace
+        if (free < 64L * 1024L * 1024L) {
+            throw IllegalStateException("Weniger als 64 MB freier Speicher. Streaming wird vorsorglich gestoppt.")
+        }
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val network = connectivity.activeNetwork
+        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+        if (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
+            throw IllegalStateException("Bitte WLAN verbinden. Streaming-Training startet nicht über mobile Daten.")
+        }
+        val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra("level", -1) ?: -1
+        val scale = battery?.getIntExtra("scale", 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
+        val batteryStatus = battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        if (percent in 0..24 && !charging) throw IllegalStateException("Akku unter 25 %. Bitte laden und erneut starten.")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+            throw IllegalStateException("Smartphone ist zu heiß. Abkühlen lassen und später erneut starten.")
+        }
+    }
+
+    private fun loadStreamingCheckpoint(): JSONObject {
+        val file = File(filesDir, "zypher-training/streaming-checkpoint.json")
+        return if (file.isFile) JSONObject(file.readText()) else JSONObject()
+    }
+
+    private fun saveStreamingCheckpoint(checkpoint: JSONObject) {
+        val file = File(filesDir, "zypher-training/streaming-checkpoint.json")
+        file.parentFile?.mkdirs()
+        val temporary = File(file.absolutePath + ".tmp")
+        FileOutputStream(temporary).use { output ->
+            output.write(checkpoint.toString().toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+        try {
+            java.nio.file.Files.move(
+                temporary.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (error: Exception) {
+            temporary.delete()
+            throw IllegalStateException("Streaming-Checkpoint konnte nicht atomar gespeichert werden.", error)
         }
     }
 
