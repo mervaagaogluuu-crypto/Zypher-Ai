@@ -882,13 +882,13 @@ class MainActivity : Activity() {
                 if (error.isNotBlank()) append("\nLetzter Fehler:\n").append(error)
                 val failures = runCatching { org.json.JSONArray(trainingPrefs.getString("web_catalog_failures", "[]") ?: "[]") }.getOrNull()
                 if (failures != null && failures.length() > 0) {
-                    append("\\n\\nLetzte fehlgeschlagene Quellen: ").append(failures.length()).append('\\n')
+                    append("\n\nLetzte fehlgeschlagene Quellen: ").append(failures.length()).append('\n')
                     val firstFailure = (failures.length() - 20).coerceAtLeast(0)
                     for (index in firstFailure until failures.length()) {
                         val failure = failures.optJSONObject(index) ?: continue
                         append(index + 1).append(". ").append(failure.optString("title", "Unbekannte Quelle"))
-                            .append(" · ").append(failure.optString("source", "unbekannt")).append('\\n')
-                        append("Fehler: ").append(failure.optString("error", "Keine Fehlerdetails gespeichert").take(700)).append('\\n')
+                            .append(" · ").append(failure.optString("source", "unbekannt")).append('\n')
+                        append("Fehler: ").append(failure.optString("error", "Keine Fehlerdetails gespeichert").take(700)).append('\n')
                     }
                 }
             }
