@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaCodec
@@ -36,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
+    @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
@@ -65,7 +67,9 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_START && !workerActive) {
             cancelled.set(false)
             workerActive = true
-            Thread({ runPipeline(startId) }, "ZypherOnDeviceData").start()
+            val thread = Thread({ runPipeline(startId) }, "ZypherOnDeviceData")
+            workerThread = thread
+            thread.start()
         }
         return START_NOT_STICKY
     }
@@ -174,6 +178,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
         } finally {
             workerActive = false
+            workerThread = null
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -425,7 +430,7 @@ class OnDeviceVideoTrainingService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             val codecs = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
             codecs.filter { info ->
-                !info.isEncoder && info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
+                !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
             }.filter { info ->
                 val software = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isSoftwareOnly
                     else info.name.contains("google", true) || info.name.contains("software", true) || info.name.contains("c2.android", true)
@@ -582,6 +587,7 @@ class OnDeviceVideoTrainingService : Service() {
         val crop = image.cropRect
         val width = crop.width()
         val height = crop.height()
+        require(width > 0 && height > 0) { "Decoder-Bild besitzt eine leere Crop-Fläche." }
         val planes = image.planes
         require(planes.size >= 3) { "YUV-Decoder lieferte weniger als drei Ebenen" }
         val yPlane = planes[0]
@@ -679,6 +685,25 @@ class OnDeviceVideoTrainingService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL_ID, "Zypher AI Datenaufbereitung", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    /**
+     * Android 15 limits dataSync foreground services to a cumulative runtime budget.
+     * Stop cleanly and preserve the last completed-clip checkpoint when the OS budget expires.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0) {
+            cancelled.set(true)
+            workerThread?.interrupt()
+            update(
+                "Import pausiert",
+                "Android hat das Zeitlimit für den Daten-Synchronisierungsdienst erreicht. Der Checkpoint bleibt erhalten; später fortsetzen.",
+                prefs.getInt("progress", 0),
+                "paused"
+            )
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
         }
     }
 
