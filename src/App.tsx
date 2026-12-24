@@ -409,5 +409,10 @@ function CreativeControls({language}:{language:string}) {
       <div className="section-title"><div><div className="eyebrow"><CircleHelp size={13}/> SUPPORT-CENTER</div><h2>Hilfe & Support</h2><p className="tool-intro">Antworten, Anleitungen und Kontaktmöglichkeiten für Zypher Studio.</p></div></div>
       <div className="help-grid">{[['Erste Schritte','So erstellst du dein erstes KI-Video.'],['Prompt-Leitfaden','So formulierst du gute Video-Prompts.'],['Community-Regeln','Was erlaubt ist und was nicht.'],['Datenschutz & Sicherheit','Wie deine Projekte und Daten geschützt werden.']].map(([title,desc])=><button key={title} onClick={()=>preview(title)}><CircleHelp size={17}/><strong>{title}</strong><span>{desc}</span><ArrowUpRight size={13}/></button>)}</div>
     </section>
+    <footer className="legal-footer" style={{display:'flex',gap:'18px',flexWrap:'wrap',justifyContent:'center',padding:'28px 16px 36px',fontSize:'11px',color:'#9693a2'}}>
+      <a href="/Zypher-Ai/impressum.html" style={{color:'inherit'}}>Impressum</a>
+      <a href="/Zypher-Ai/datenschutz.html" style={{color:'inherit'}}>Datenschutzerklärung</a>
+      <a href="/Zypher-Ai/nutzungsbedingungen.html" style={{color:'inherit'}}>Nutzungsbedingungen</a>
+    </footer>
   </></LocalizedText>
 }
