@@ -54,7 +54,7 @@ std::vector<uint8_t> makeRgb(const th_ycbcr_buffer& yuv, const th_info& info, in
     int chromaShiftX = 0, chromaShiftY = 0;
     if (info.pixel_fmt == TH_PF_420) { chromaShiftX = 1; chromaShiftY = 1; }
     else if (info.pixel_fmt == TH_PF_422) { chromaShiftX = 1; }
-    else if (info.pixel_fmt != TH_PF_444 && info.pixel_fmt != TH_PF_400) return {};
+    else if (info.pixel_fmt != TH_PF_444) return {};
 
     const int cropX = static_cast<int>(info.pic_x);
     const int cropY = static_cast<int>(info.pic_y);
@@ -65,10 +65,8 @@ std::vector<uint8_t> makeRgb(const th_ycbcr_buffer& yuv, const th_info& info, in
         for (int dx = 0; dx < outWidth; ++dx) {
             const int sx = cropX + std::min(sourceWidth - 1, dx * sourceWidth / outWidth);
             const int yValue = yuv[0].data[yRow * yuv[0].stride + sx];
-            const int uValue = info.pixel_fmt == TH_PF_400 ? 128 :
-                yuv[1].data[cRow * yuv[1].stride + (sx >> chromaShiftX)];
-            const int vValue = info.pixel_fmt == TH_PF_400 ? 128 :
-                yuv[2].data[cRow * yuv[2].stride + (sx >> chromaShiftX)];
+            const int uValue = yuv[1].data[cRow * yuv[1].stride + (sx >> chromaShiftX)];
+            const int vValue = yuv[2].data[cRow * yuv[2].stride + (sx >> chromaShiftX)];
             const int c = std::max(0, yValue - 16);
             const int d = uValue - 128;
             const int e = vValue - 128;
