@@ -495,7 +495,8 @@ class OnDeviceVideoTrainingService : Service() {
         if (cancelled.get()) {
             update("Autonomes Web-Training pausiert", "${trained} Videos abgeschlossen. Bereits gespeicherte Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
         } else {
-            val nextPage = (activePage + 1).coerceAtMost(50)
+            val pageFullyProcessed = candidates.all { it.id in completedSet }
+            val nextPage = if (pageFullyProcessed) (activePage + 1).coerceAtMost(50) else activePage
             prefs.edit().putInt("web_catalog_page", nextPage).apply()
             update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Katalogseite $nextPage für Fortsetzung vorgemerkt · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
         }
