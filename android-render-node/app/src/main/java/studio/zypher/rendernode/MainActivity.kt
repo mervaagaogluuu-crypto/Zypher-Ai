@@ -579,7 +579,10 @@ class MainActivity : Activity() {
         val statusPoll = object : Runnable {
             override fun run() {
                 refreshOnDeviceStatus()
-                if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") mainHandler.postDelayed(this, 2000L)
+                if (!isFinishing && !isDestroyed &&
+                    (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling")) {
+                    mainHandler.postDelayed(this, 2000L)
+                }
             }
         }
         onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
