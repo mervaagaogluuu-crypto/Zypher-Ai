@@ -11,13 +11,13 @@ manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.21 version code and name match": "versionCode = 74" in gradle and 'versionName = "1.14.1"' in gradle,
-    "UI advertises Core 0.21": "CORE 0.21" in main,
+    "Core 0.22 version code and name match": "versionCode = 75" in gradle and 'versionName = "1.15.0"' in gradle,
+    "UI advertises Core 0.22": "CORE 0.22" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
     "service routes autonomous requests into catalog processing with the selected network policy": "processAutonomousCatalog(allowMobileData)" in service and "if (autonomousCatalog)" in service,
-    "autonomous runs are bounded and enforce network/power/storage policy": "MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4" in service and "checkStreamingStorage(allowMobileData)" in service and "MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L" in service and "if (total > maxDownloadBytes)" in service,
+    "autonomous runs allow up to 20 videos and enforce network/power/storage policy": "MAX_AUTONOMOUS_VIDEOS_PER_RUN = 20" in service and "WebVideoCatalog.discover(10, catalogPage)" in service and "WebVideoCatalog.discover(10, nextPage)" in service and "maximal 20 Videos pro Lauf" in service and "checkStreamingStorage(allowMobileData)" in service and "MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L" in service and "if (total > maxDownloadBytes)" in service,
     "Internet Archive Advanced Search adapter exists": "archive.org/advancedsearch.php" in catalog and "archive.org/metadata/" in catalog,
     "Wikimedia Commons MediaWiki search adapter exists": "commons.wikimedia.org/w/api.php" in catalog and "generator=search" in catalog,
     "only explicitly supported permissive licenses are accepted": "creativecommons.org/licenses/by/4.0" in catalog and "creativecommons.org/licenses/by-sa/4.0" in catalog and "public domain" in catalog,
@@ -28,7 +28,7 @@ checks = {
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
-    "CI builds the Core 0.21 branch and checks matching package version": "fix/1.14.1-core-021-mobile-consent-dialog" in workflow and "versionCode='74' versionName='1.14.1'" in workflow,
+    "CI builds the Core 0.22 branch and checks matching package version": "feat/1.15.0-core-022-autonomous-20-video-batch" in workflow and "versionCode='75' versionName='1.15.0'" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
