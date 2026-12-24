@@ -465,8 +465,12 @@ class OnDeviceVideoTrainingService : Service() {
         var lastSampleTimeUs = -1L
         var lastSampleFlags = 0
         val startedAt = SystemClock.elapsedRealtime()
+        // The last decoded frame normally has a PTS slightly before the
+        // container duration. Target duration-1 ms so the final sample remains
+        // reachable instead of waiting for a timestamp that no frame can have.
+        val lastTargetTimeUs = (durationMs - 1L).coerceAtLeast(0L) * 1000L
         val targetTimesUs = LongArray(targetCount) { i ->
-            durationMs.coerceAtLeast(1L) * 1000L * i / (targetCount - 1).coerceAtLeast(1)
+            lastTargetTimeUs * i / (targetCount - 1).coerceAtLeast(1)
         }
         try {
             extractor.setDataSource(video.absolutePath)
