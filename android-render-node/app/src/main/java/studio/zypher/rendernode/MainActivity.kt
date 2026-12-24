@@ -312,6 +312,7 @@ class MainActivity : Activity() {
     private var lastProfilingReport = ""
     private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
     private var trainingStatusView: TextView? = null
+    private var trainingElapsedView: TextView? = null
     private var trainingProgressView: ProgressBar? = null
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
@@ -416,9 +417,31 @@ class MainActivity : Activity() {
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
+        val startedAt = trainingPrefs.getLong("run_started_elapsed_ms", 0L)
+        val finishedAt = trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
+        val isActive = state == "starting" || state == "running" || state == "cancelling"
+        val elapsedMs = when {
+            startedAt <= 0L -> null
+            isActive -> (SystemClock.elapsedRealtime() - startedAt).takeIf { it >= 0L }
+            finishedAt >= startedAt -> finishedAt - startedAt
+            else -> null
+        }
+        trainingElapsedView?.text = when {
+            elapsedMs != null -> "Laufzeit: ${formatElapsedTime(elapsedMs)}" + if (isActive) " · läuft" else " · beendet"
+            state == "starting" -> "Laufzeit: wird gestartet …"
+            else -> "Laufzeit: --:--:--"
+        }
         trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
         trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
         trainingStorageView?.text = temporaryTrainingStorageSummary()
+    }
+
+    private fun formatElapsedTime(elapsedMs: Long): String {
+        val totalSeconds = (elapsedMs.coerceAtLeast(0L) / 1000L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
     }
 
     private fun temporaryTrainingStorageSummary(): String {
@@ -506,7 +529,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.28"
+            text = "ON-DEVICE AI  ·  CORE 0.29"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -668,6 +691,8 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("Alles läuft lokal auf deinem Smartphone. Vor dem Start werden WLAN, Speicher und Akku geprüft.", 12f))
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
+        val trainingElapsed = text("Laufzeit: --:--:--", 14f, 0xFFE6EDF7.toInt())
+        trainingElapsedView = trainingElapsed
         val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = trainingPrefs.getInt("progress", 0)
@@ -843,8 +868,9 @@ class MainActivity : Activity() {
                 trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
             }
         })
-        onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingStatus)
+        onDeviceCard.addView(trainingElapsed)
+        onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingDetail)
         onDeviceCard.addView(action("QUELLEN- & FEHLERDETAILS ANZEIGEN") {
             val details = buildString {
@@ -976,7 +1002,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.28").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.29").setMessage(details)
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
