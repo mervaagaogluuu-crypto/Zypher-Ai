@@ -926,7 +926,7 @@ class MainActivity : Activity() {
                         if (ogg != null) {
                             append("Ogg-Analyse: ").append(ogg.optInt("streamCount")).append(" logische Streams · ")
                                 .append(ogg.optInt("pagesScanned")).append(" Seiten untersucht · ")
-                                .append(ogg.optInt("bytesScanned")).append(" Bytes gelesen\\n")
+                                .append(ogg.optInt("bytesScanned")).append(" Bytes gelesen\n")
                             val streams = ogg.optJSONArray("streams") ?: org.json.JSONArray()
                             for (streamIndex in 0 until streams.length()) {
                                 val stream = streams.optJSONObject(streamIndex) ?: continue
@@ -936,9 +936,9 @@ class MainActivity : Activity() {
                                     .append(if (stream.optBoolean("decoderAvailable")) {
                                         (0 until decoderNames.length()).mapNotNull { decoderNames.optString(it).takeIf { name -> name.isNotBlank() } }.joinToString(", ")
                                     } else "nicht gefunden")
-                                    .append(" · Header: ").append(stream.optString("headerHex")).append("\\n")
+                                    .append(" · Header: ").append(stream.optString("headerHex")).append("\n")
                             }
-                            if (!ogg.optBoolean("complete")) append("Ogg-Analyse unvollständig: ").append(ogg.optString("parseError", "Kein Codec-Header erkannt")).append("\\n")
+                            if (!ogg.optBoolean("complete")) append("Ogg-Analyse unvollständig: ").append(ogg.optString("parseError", "Kein Codec-Header erkannt")).append("\n")
                         }
                         val failure = item.optString("failure")
                         if (failure.isNotBlank()) append("Fehler: ").append(failure).append("\n")
