@@ -454,7 +454,7 @@ class OnDeviceVideoTrainingService : Service() {
         if (queue.isEmpty() && catalogPage < 50) {
             val nextPage = catalogPage + 1
             candidates = WebVideoCatalog.discover(8, nextPage)
-            queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+            queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
             if (queue.isNotEmpty()) activePage = nextPage
         }
         if (queue.isEmpty()) {
