@@ -20,14 +20,14 @@ checks = {
         "th_decode_packetin(stream->decoder, &packet, &granulePosition)" in native and
         "th_granule_time(stream->decoder, granulePosition)" in native,
     "Native frame payload carries width, height, timestamp, frame rate and duration":
-        "std::vector<uint8_t> payload(32 + rgb.size())" in native and
-        "payload.data() + 24" in native and "durationUs" in native,
+        "std::vector<uint8_t> payload(40 + rgb.size())" in native and
+        "payload.data() + 32" in native and "payload.data() + 40" in native and "durationUs" in native,
     "Kotlin decoder parses the extended little-endian timing header":
         "ByteOrder.LITTLE_ENDIAN" in decoder and "val timestampUs = header.long" in decoder and
-        "val durationUs = header.long" in decoder and "32 + width * height * 3" in decoder,
+        "val durationUs = header.long" in decoder and "40 + width * height * 3" in decoder,
     "Theora frames expose timestamps and rational frame-rate metadata":
         "data class DecodedFrame" in decoder and "frameRateNumerator" in decoder and
-        "frameRateDenominator" in decoder,
+        "frameRateDenominator" in decoder and "sourceWidth" in decoder,
     "Ogg training uses decoded frame timestamps and actual native duration":
         "theoraFrames.getOrNull(i)?.timestampUs" in service and
         "durationMs = firstFrame.durationUs / 1000L" in service and
