@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.18"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.19"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -708,6 +708,35 @@ class MainActivity : Activity() {
         })
         onDeviceCard.addView(text(
             "Eigene Videos werden lokal auf dem Smartphone geprüft und im TESTMODUS verarbeitet. Die MP4-Datei wird nur temporär zwischengespeichert; Modellgewichte und Checkpoint bleiben erhalten.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
+        onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Autonomes Web-Training")
+                .setMessage("Zypher durchsucht Internet Archive und Wikimedia Commons nach öffentlich verfügbaren Animationsvideos mit unterstützter Lizenz. Geeignete Dateien werden automatisch heruntergeladen, lokal verarbeitet und danach gelöscht. Maximal 16 Kandidaten pro Lauf. Keine Logins, DRM-Umgehung oder privaten Plattformfeeds.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Suche und Lernen starten") { _, _ ->
+                    beginTrainingStatus("Autonomes Web-Training", "Öffentliche Kataloge werden durchsucht. Geeignete Videos werden automatisch geladen und lokal gelernt …")
+                    val catalogIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
+                    try {
+                        startForegroundService(catalogIntent)
+                    } catch (error: Exception) {
+                        setTrainingStartFailure(error.message ?: "Autonomes Web-Training konnte nicht gestartet werden.")
+                    }
+                }
+                .show()
+        })
+        onDeviceCard.addView(text(
+            "Core 0.19: automatische Suche in öffentlichen Videokatalogen, Lizenzfilter und lokale Trainingswarteschlange. Internet Archive und Wikimedia Commons sind die ersten Adapter. Treffer und Lizenzangaben werden protokolliert; Originalvideos und Frames werden nicht dauerhaft gespeichert.",
             12f, 0xFF9BAAC0.toInt()
         ))
         onDeviceCard.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
