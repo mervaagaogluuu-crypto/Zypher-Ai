@@ -535,14 +535,18 @@ class OnDeviceVideoTrainingService : Service() {
                                     .map { it.name }
                             }.getOrDefault(emptyList())
                         } else emptyList()
+                        val zypherSoftwareDecoder = codec.equals("Theora", ignoreCase = true) && mime == "video/theora"
+                        val decoderNames = decoders + if (zypherSoftwareDecoder) listOf("Zypher libtheoradec (ARM64)") else emptyList()
                         streams.put(JSONObject()
                             .put("serial", serial.toString(16))
                             .put("codec", codec)
                             .put("mime", mime)
                             .put("headerBytes", bytes.size)
                             .put("headerHex", bytes.take(24).joinToString("") { "%02x".format(it) })
-                            .put("decoderAvailable", decoders.isNotEmpty())
-                            .put("decoderNames", JSONArray(decoders)))
+                            .put("androidDecoderAvailable", decoders.isNotEmpty())
+                            .put("zypherSoftwareDecoderAvailable", zypherSoftwareDecoder)
+                            .put("decoderAvailable", decoderNames.isNotEmpty())
+                            .put("decoderNames", JSONArray(decoderNames)))
                         identified.add(serial)
                         packet.reset()
                     }
