@@ -36,9 +36,25 @@ checks = {
     "checkpoint explicitly records that videos and frames are not saved": '.put("raw_video_saved", false)' in stream_pipeline and '.put("frames_saved", false)' in stream_pipeline,
 }
 
+main = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+local_start = service.index("private fun processUserSelectedVideo(")
+local_end = service.index("private fun checkStorage(", local_start)
+local_import = service[local_start:local_end]
+checks.update({
+    "local video picker is exposed in the Training UI": 'action("EIGENES TESTVIDEO IMPORTIEREN")' in main and "Intent.ACTION_OPEN_DOCUMENT" in main,
+    "selected local video reaches the on-device service": "EXTRA_LOCAL_VIDEO_URI, uri.toString()" in main and "processUserSelectedVideo(localVideoUri, testMode)" in service,
+    "local import uses the Core 0.16 streaming learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observe(scaled)" in local_import,
+    "local import persists learned model weights": "activeLearner.save()" in local_import and "activeLearner.modelBytes()" in local_import,
+    "local import enforces the 512 MiB file cap": "MAX_VIDEO_FILE_BYTES" in local_import,
+    "local import protects a 64 MiB free-space reserve": "64L * 1024L * 1024L" in local_import,
+    "local import records SHA-256 and unverified provenance": "sha256(videoFile)" in local_import and '"USER_SUPPLIED_UNVERIFIED"' in local_import,
+    "local import does not persist raw video or frames": '.put("raw_video_saved", false)' in local_import and '.put("frames_saved", false)' in local_import,
+    "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
+})
+
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.15 streaming contract failed: " + "; ".join(failed))
-print(f"Core 0.15 streaming contract PASS · {len(checks)} checks")
+    raise SystemExit("Core 0.16 local + streaming contract failed: " + "; ".join(failed))
+print(f"Core 0.16 local + streaming contract PASS · {len(checks)} checks")
