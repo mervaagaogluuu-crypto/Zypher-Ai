@@ -462,6 +462,107 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
+
+    /**
+     * Ogg has no single codec: inspect the first packet of each logical bitstream.
+     * This bounded parser reads at most 8 MiB and identifies headers only; it does not decode media.
+     */
+    private fun inspectOggLogicalStreams(file: File): JSONObject {
+        val result = JSONObject()
+        val streams = JSONArray()
+        val packetBuffers = mutableMapOf<Long, java.io.ByteArrayOutputStream>()
+        val identified = mutableSetOf<Long>()
+        var pages = 0
+        var bytesScanned = 0
+        var parseError = ""
+        val data = file.inputStream().use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var remaining = 8 * 1024 * 1024
+            while (remaining > 0) {
+                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (count <= 0) break
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+            output.toByteArray()
+        }
+        bytesScanned = data.size
+        fun u8(index: Int): Int = data[index].toInt() and 0xFF
+        fun u32le(index: Int): Long =
+            u8(index).toLong() or (u8(index + 1).toLong() shl 8) or
+                (u8(index + 2).toLong() shl 16) or (u8(index + 3).toLong() shl 24)
+        fun identify(packet: ByteArray): Pair<String, String> {
+            fun starts(vararg signature: Int): Boolean =
+                packet.size >= signature.size && signature.indices.all { (packet[it].toInt() and 0xFF) == signature[it] }
+            return when {
+                packet.size >= 7 && starts(0x80) && String(packet, 1, 6, Charsets.US_ASCII) == "theora" -> "Theora" to "video/theora"
+                packet.size >= 7 && starts(0x01) && String(packet, 1, 6, Charsets.US_ASCII) == "vorbis" -> "Vorbis" to "audio/vorbis"
+                packet.size >= 8 && String(packet, 0, 8, Charsets.US_ASCII) == "OpusHead" -> "Opus" to "audio/opus"
+                packet.size >= 8 && String(packet, 0, 8, Charsets.US_ASCII) == "Speex   " -> "Speex" to "audio/speex"
+                packet.size >= 5 && starts(0x7F) && String(packet, 1, 4, Charsets.US_ASCII) == "FLAC" -> "FLAC" to "audio/flac"
+                packet.size >= 8 && String(packet, 0, 8, Charsets.US_ASCII) == "fishead\u0000" -> "Ogg Skeleton" to "application/ogg-skeleton"
+                else -> "Unbekannt" to "application/octet-stream"
+            }
+        }
+        try {
+            var offset = 0
+            while (offset + 27 <= data.size && pages < 10000) {
+                if (data[offset] != 'O'.code.toByte() || data[offset + 1] != 'g'.code.toByte() ||
+                    data[offset + 2] != 'g'.code.toByte() || data[offset + 3] != 'S'.code.toByte()) {
+                    offset++
+                    continue
+                }
+                val serial = u32le(offset + 14)
+                val segmentCount = u8(offset + 26)
+                val tableStart = offset + 27
+                if (tableStart + segmentCount > data.size) break
+                var bodyOffset = tableStart + segmentCount
+                val packet = packetBuffers.getOrPut(serial) { java.io.ByteArrayOutputStream() }
+                var pageComplete = true
+                for (segmentIndex in 0 until segmentCount) {
+                    val length = u8(tableStart + segmentIndex)
+                    if (bodyOffset + length > data.size) { pageComplete = false; break }
+                    if (serial !in identified) packet.write(data, bodyOffset, length)
+                    bodyOffset += length
+                    if (length < 255 && serial !in identified) {
+                        val bytes = packet.toByteArray()
+                        val (codec, mime) = identify(bytes)
+                        val decoders = if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                            runCatching {
+                                MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+                                    .filter { info -> !info.isEncoder && info.supportedTypes.any { it.equals(mime, true) } }
+                                    .map { it.name }
+                            }.getOrDefault(emptyList())
+                        } else emptyList()
+                        streams.put(JSONObject()
+                            .put("serial", serial.toString(16))
+                            .put("codec", codec)
+                            .put("mime", mime)
+                            .put("headerBytes", bytes.size)
+                            .put("headerHex", bytes.take(24).joinToString("") { "%02x".format(it) })
+                            .put("decoderAvailable", decoders.isNotEmpty())
+                            .put("decoderNames", JSONArray(decoders)))
+                        identified.add(serial)
+                        packet.reset()
+                    }
+                }
+                if (!pageComplete) break
+                pages++
+                offset = bodyOffset
+            }
+        } catch (error: Throwable) {
+            parseError = error.message ?: error.javaClass.simpleName
+        }
+        result.put("pagesScanned", pages)
+            .put("bytesScanned", bytesScanned)
+            .put("streams", streams)
+            .put("streamCount", streams.length())
+            .put("complete", parseError.isBlank() && streams.length() > 0)
+            .put("parseError", parseError)
+        return result
+    }
+
     private fun detectVideoContainer(file: File): String {
         val header = ByteArray(16)
         val count = file.inputStream().use { it.read(header) }
@@ -682,6 +783,9 @@ class OnDeviceVideoTrainingService : Service() {
             extractorError = error.message ?: error.javaClass.simpleName
         } finally {
             runCatching { extractor.release() }
+        }
+        if (report.optString("container") == "Ogg") {
+            report.put("oggAnalysis", inspectOggLogicalStreams(file))
         }
         report.put("tracks", tracks)
             .put("trackCount", tracks.length())
