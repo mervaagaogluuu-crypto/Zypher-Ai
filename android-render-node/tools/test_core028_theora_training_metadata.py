@@ -38,8 +38,8 @@ checks = {
     "Inventory records include content hash, source ID and media URL identity":
         '"contentSha256", contentSha256' in service and '"sourceId", sourceId' in service and
         '"mediaUrl", mediaUrl' in service and "legacySameSource" in service,
-    "Inventory replaces duplicate records and remains bounded to 100":
-        "if (!duplicate) next.put(old)" in service and "while (next.length() > 100) next.remove(0)" in service,
+    "Inventory deduplicates legacy and current identities and remains bounded to 100":
+        "seenInventoryKeys" in service and "if (!duplicate && seenInventoryKeys.add(oldIdentity)) next.put(old)" in service and "while (next.length() > 100) next.remove(0)" in service,
     "Inventory UI labels native Theora timing metadata and Core 0.28":
         "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core 0.28" in main,
     "Core 0.28 contract is executed by Android CI":
