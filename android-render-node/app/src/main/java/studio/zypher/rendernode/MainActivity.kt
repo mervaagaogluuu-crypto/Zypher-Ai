@@ -697,14 +697,37 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
                 return@action
             }
-            val networkOptions = arrayOf("Nur WLAN verwenden", "Mobile Daten für diesen Lauf erlauben")
-            var allowMobileData = false
+            val wifiOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Nur WLAN verwenden"
+                isChecked = true
+            }
+            val mobileOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Mobile Daten für diesen Lauf erlauben"
+            }
+            val networkChoices = android.widget.RadioGroup(this).apply {
+                orientation = android.widget.RadioGroup.VERTICAL
+                addView(wifiOption)
+                addView(mobileOption)
+                check(wifiOption.id)
+            }
+            val networkDialogContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val padding = (24 * resources.displayMetrics.density).toInt()
+                setPadding(padding, (8 * resources.displayMetrics.density).toInt(), padding, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Zypher durchsucht öffentliche Videokataloge und lädt passende Videos direkt auf dein Smartphone. Mobile Daten können je nach Videogröße dein Datenvolumen belasten. Deine Auswahl gilt nur für diesen Trainingslauf."
+                    textSize = 16f
+                })
+                addView(networkChoices)
+            }
             AlertDialog.Builder(this)
                 .setTitle("Netzwerkfreigabe für Web-Training")
-                .setMessage("Zypher durchsucht öffentliche Videokataloge und lädt passende Videos direkt auf dein Smartphone. Mobile Daten können je nach Videogröße Datenvolumen verbrauchen. Deine Auswahl gilt nur für diesen Trainingslauf.")
-                .setSingleChoiceItems(networkOptions, 0) { _, selected -> allowMobileData = selected == 1 }
+                .setView(networkDialogContent)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Suche und Lernen starten") { _, _ ->
+                    val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
                     beginTrainingStatus("Autonomes Web-Training", "Öffentliche Kataloge werden durchsucht. Geeignete Videos werden automatisch geladen und lokal gelernt …")
                     val catalogIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                         .setAction(OnDeviceVideoTrainingService.ACTION_START)
