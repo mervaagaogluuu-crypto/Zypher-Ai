@@ -16,7 +16,7 @@ checks = {
     "video and audio track MIME types are enumerated": '"kind"' in service and "MediaFormat.KEY_MIME" in service and "extractor.trackCount" in service,
     "video dimensions, frame rate, bitrate and duration are extracted": all(token in service for token in ["MediaFormat.KEY_WIDTH", "MediaFormat.KEY_HEIGHT", "MediaFormat.KEY_FRAME_RATE", "MediaFormat.KEY_BIT_RATE", "MediaFormat.KEY_DURATION"]),
     "device decoder availability is inspected per video codec": "MediaCodecList(MediaCodecList.ALL_CODECS)" in service and "decoderAvailable" in service and "decoderNames" in service,
-    "probe results and bounded history persist locally": "last_video_probe" in service and "video_format_inventory" in service and "(previous.length() - 99).coerceAtLeast(0)" in service,
+    "probe results and deduplicated history persist locally": "last_video_probe" in service and "video_format_inventory" in service and "for (index in 0 until previous.length())" in service and "while (next.length() > 100) next.remove(0)" in service,
     "unsupported containers are still recorded with a clear status": '"unsupported_container"' in service and "persistVideoFormatProbe(formatProbe" in service,
     "training UI exposes a copyable format inventory": "VIDEOFORMAT-INVENTAR ANZEIGEN" in main and "Bericht kopieren" in main,
     "format details are visible in source diagnostics": "Videoformat-Analyse:" in main and "last_video_probe" in main,
