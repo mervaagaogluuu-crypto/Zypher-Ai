@@ -246,12 +246,27 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
         return nullptr;
     }
     jclass byteArrayClass = env->FindClass("[B");
+    if (!byteArrayClass) {
+        for (jbyteArray frame : frames) env->DeleteGlobalRef(frame);
+        return nullptr;
+    }
     jobjectArray result = env->NewObjectArray(static_cast<jsize>(frames.size()), byteArrayClass, nullptr);
-    for (jsize i = 0; result && i < static_cast<jsize>(order.size()); ++i) {
+    if (!result) {
+        for (jbyteArray frame : frames) env->DeleteGlobalRef(frame);
+        env->DeleteLocalRef(byteArrayClass);
+        return nullptr;
+    }
+    bool copyFailed = false;
+    for (jsize i = 0; i < static_cast<jsize>(order.size()); ++i) {
         const size_t index = order[static_cast<size_t>(i)];
         env->SetObjectArrayElement(result, i, frames[index]);
+        if (env->ExceptionCheck()) { copyFailed = true; break; }
     }
     for (jbyteArray frame : frames) env->DeleteGlobalRef(frame);
-    if (byteArrayClass) env->DeleteLocalRef(byteArrayClass);
+    env->DeleteLocalRef(byteArrayClass);
+    if (copyFailed) {
+        env->DeleteLocalRef(result);
+        return nullptr;
+    }
     return result;
 }
