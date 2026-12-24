@@ -725,7 +725,6 @@ class MainActivity : Activity() {
                     val catalogIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                         .setAction(OnDeviceVideoTrainingService.ACTION_START)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
                     try {
                         startForegroundService(catalogIntent)
