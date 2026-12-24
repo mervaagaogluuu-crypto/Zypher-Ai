@@ -120,7 +120,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val clipId = videoPath.removeSuffix("/animation.mp4").substringAfterLast('/')
                 if (completedIds.contains(clipId)) continue
 
-                update("Clip wird gestreamt", "${position + 1} von ${videos.size} · Lizenz und Provenienz werden geprüft · $clipId", 2, "running")
+                update("Clip wird lokal zwischengespeichert", "${position + 1} von ${videos.size} · Lizenz und Provenienz werden geprüft · $clipId", 2, "running")
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadata = fetchMetadata(metadataPath)
                 val effectiveLicense = validateRights(metadata, datasetRights.license)
@@ -185,7 +185,7 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                 } finally {
                     try { retriever.release() } catch (_: Exception) {}
-                    if (!cachedVideo.delete()) cachedVideo.deleteOnExit()
+                    cachedVideo.delete()
                     File(cachedVideo.absolutePath + ".part").delete()
                 }
 
@@ -519,6 +519,9 @@ class OnDeviceVideoTrainingService : Service() {
                         if (count < 0) break
                         if (part.length() + count > MAX_VIDEO_FILE_BYTES) {
                             throw IllegalStateException("Video überschreitet das lokale Cache-Limit von 512 MB: $path")
+                        }
+                        if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
+                            throw IllegalStateException("Zu wenig freier Speicher für den lokalen Video-Cache. Mindestens 64 MB Reserve bleiben geschützt.")
                         }
                         output.write(buffer, 0, count)
                     }
