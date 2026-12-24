@@ -20,7 +20,8 @@ checks = {
     "Every HTTP redirect is manually validated before the next request": "openValidatedVideoConnection(rawUrl)" in SERVICE and "instanceFollowRedirects = false" in SERVICE and "redirects >= 5" in SERVICE and "isPrivateNetworkHost(nextHost)" in SERVICE,
     "Source diagnostic UI displays HTTP, MIME, final URL, declared and received bytes plus exception": all(token in (APP / "java" / "studio" / "zypher" / "rendernode" / "MainActivity.kt").read_text(encoding="utf-8") for token in ['"HTTP-Status: "', '"Antwort-MIME: "', '"Finale URL: "', '"Deklarierte Bytes: "', '"Download-Ausnahme: "', '"Download-Fehler: "']),
     "Ogg remains blocked until native Theora decoding is verified": 'optBoolean("nativeTheoraDecodeVerified", false) == true' in SERVICE,
-    "Ogg scan reports actual bytes, configured limit and incomplete scans": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
+    "Ogg scan reports read, parse offsets and both read/page/scan limits": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"requestedBytes"', '"readCalls"', '"readError"', '"parseOffsetBytes"', '"pageLimitReached"', '"scanLimitBytes"', '"scanLimitReached"']),
+    "Ogg scan cannot report complete after a read or parser limit": '"complete", readError.isBlank() && parseComplete && streams.length() > 0 && !scanLimitReached' in SERVICE and "val pageLimitReached = pages >= 10000 && parseOffset < data.size" in SERVICE,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
