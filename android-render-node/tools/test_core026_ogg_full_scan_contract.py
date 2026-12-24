@@ -15,7 +15,11 @@ checks = {
     "Ogg report exposes actual file size and scan-limit status": all(token in service for ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
     "Complete scan requires the entire file to have been read": "bytesScanned.toLong() == file.length()" in service,
     "Theora and Vorbis identification remain enabled": all(token in service for ['"theora"', '"vorbis"']),
-    "Ogg remains blocked from training until a decoder path is verified": 'container == "Ogg"' not in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")],
+    "Local Ogg/Theora imports route through the native software decoder": 'TheoraDecoder.decodeFrames(videoFile, FRAMES_PER_CLIP, 128)' in service and 'val isOgg = detectVideoContainer(videoFile) == "Ogg"' in service,
+    "Theora frame decoding is bounded and returns real RGB frames": "th_decode_packetin" in (APP / "cpp" / "theora_decoder_jni.cpp").read_text(encoding="utf-8") and "maxFrames.coerceIn(2, 500)" in (JAVA / "TheoraDecoder.kt").read_text(encoding="utf-8"),
+    "Xiph libtheoradec and libogg are built for Android ARM64": "libtheoradec.a" in workflow and "libogg.a" in workflow and "build_theora_android.sh" in workflow,
+    "Native Theora libraries are linked into the app shared library": "zypher_theoradec" in (APP / "cpp" / "CMakeLists.txt").read_text(encoding="utf-8") and "theora_decoder_jni.cpp" in (APP / "cpp" / "CMakeLists.txt").read_text(encoding="utf-8"),
+    "Vorbis-only Ogg files are not treated as video by the Theora decoder": 'std::memcmp(packet.packet + 1, "theora", 6)' in (APP / "cpp" / "theora_decoder_jni.cpp").read_text(encoding="utf-8"),
     "UI reports scanned bytes against full file size": 'ogg.optLong("fileBytes")' in main and "Scanlimit: 64 MiB" in main,
     "Core 0.26 contract runs in CI": "test_core026_ogg_full_scan_contract.py" in workflow,
 }
@@ -23,5 +27,5 @@ failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.26 Ogg full-scan contract failed: " + "; ".join(failed))
+    raise SystemExit("Core 0.26 Ogg/Theora decoder integration contract failed: " + "; ".join(failed))
 print(f"Core 0.26 Ogg full-scan contract PASS · {len(checks)} checks")
