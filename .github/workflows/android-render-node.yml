@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.9.5 Core 0.13 On-Device Android Render Node
+name: Build Zypher AI 1.9.6 Core 0.13 On-Device Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.13 validates the native on-device data pipeline, foreground service and Android APK.
 
