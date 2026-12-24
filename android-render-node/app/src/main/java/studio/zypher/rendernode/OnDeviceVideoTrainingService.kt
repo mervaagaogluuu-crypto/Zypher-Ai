@@ -43,7 +43,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.15 wird vorbereitet", "Begrenztes Video-Streaming und lokales Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.16 wird vorbereitet", "Lokaler Videoimport und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -585,7 +585,7 @@ class OnDeviceVideoTrainingService : Service() {
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
             val connection = (URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
-                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.13")
+                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.14")
             }
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
