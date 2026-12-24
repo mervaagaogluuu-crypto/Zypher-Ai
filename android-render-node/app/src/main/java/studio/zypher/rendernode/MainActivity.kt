@@ -854,11 +854,11 @@ class MainActivity : Activity() {
                 append("Medienadresse: ").append(trainingPrefs.getString("last_media_url", "–")).append('\n')
                 append("Container: ").append(trainingPrefs.getString("last_container", "–")).append('\n')
                 append("MIME: ").append(trainingPrefs.getString("last_mime", "–")).append('\n')
-                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\\n")
+                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
                 val probe = runCatching { org.json.JSONObject(trainingPrefs.getString("last_video_probe", "{}") ?: "{}") }.getOrElse { org.json.JSONObject() }
                 if (probe.length() > 0) {
                     append("Videoformat-Analyse: ").append(probe.optString("container", "unbekannt"))
-                        .append(" · Tracks: ").append(probe.optInt("trackCount")).append("\\n")
+                        .append(" · Tracks: ").append(probe.optInt("trackCount")).append("\n")
                     val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
                     for (index in 0 until tracks.length()) {
                         val track = tracks.optJSONObject(index) ?: continue
@@ -866,10 +866,10 @@ class MainActivity : Activity() {
                         if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
                         if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
                         if (track.has("decoderAvailable")) append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) "vorhanden" else "nicht gefunden")
-                        append("\\n")
+                        append("\n")
                     }
                     val probeError = probe.optString("extractorError").ifBlank { probe.optString("retrieverError") }
-                    if (probeError.isNotBlank()) append("Analysehinweis: ").append(probeError).append("\\n")
+                    if (probeError.isNotBlank()) append("Analysehinweis: ").append(probeError).append("\n")
                 }
                 val error = trainingPrefs.getString("last_error", "").orEmpty()
                 if (error.isNotBlank()) append("\nLetzter Fehler:\n").append(error)
