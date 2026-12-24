@@ -67,18 +67,19 @@ class OnDeviceVideoTrainingService : Service() {
             cancelled.set(false)
             workerActive = true
             val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
+            val webVideoUrl = intent.getStringExtra(EXTRA_WEB_VIDEO_URL)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
             prefs.edit()
                 .putString("run_id", runId)
-                .putString("title", if (localVideoUri.isNullOrBlank()) "Streaming-Lernlauf gestartet" else "Lokaler Videoimport gestartet")
+                .putString("title", when { !webVideoUrl.isNullOrBlank() -> "Webvideo-Import gestartet"; !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport gestartet"; else -> "Streaming-Lernlauf gestartet" })
                 .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
                 .putString("status", "running")
                 .putInt("progress", 0)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
-            val thread = Thread({ runPipeline(startId, localVideoUri, testMode) }, "ZypherOnDeviceData")
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         } else if (intent?.action == ACTION_START && workerActive) {
@@ -87,8 +88,12 @@ class OnDeviceVideoTrainingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null) {
         try {
+            if (!webVideoUrl.isNullOrBlank()) {
+                processPublicWebVideo(webVideoUrl, testMode)
+                return
+            }
             if (!localVideoUri.isNullOrBlank()) {
                 processUserSelectedVideo(localVideoUri, testMode)
                 return
@@ -408,6 +413,84 @@ class OnDeviceVideoTrainingService : Service() {
      * Imports one user-selected clip into the Core 0.16 on-device learner.
      * The source file is temporary; decoded frames stay in memory.
      */
+    /**
+     * Imports a user-supplied, publicly reachable direct video-file URL.
+     * This intentionally does not scrape platform pages, bypass logins, DRM,
+     * signed playback APIs, paywalls or anti-bot controls.
+     */
+    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean) {
+        if (!testMode) throw IllegalStateException("Webvideos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
+        update("Öffentliche Webvideo-Quelle wird geprüft", "Prüfe HTTPS/HTTP-URL, Netzwerk und lokalen Speicher.", 1, "running")
+        checkLocalVideoStorage()
+        val parsed = java.net.URI(rawUrl.trim())
+        val scheme = parsed.scheme?.lowercase()
+        if (scheme !in setOf("https", "http") || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
+            throw IllegalArgumentException("Ungültige Video-URL. Erlaubt sind öffentliche HTTP- oder HTTPS-Links ohne Zugangsdaten.")
+        }
+        val host = parsed.host.lowercase()
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+            host == "127.0.0.1" || host == "::1" || host.startsWith("10.") ||
+            host.startsWith("192.168.") || host.startsWith("169.254.") ||
+            host.matches(Regex("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) {
+            throw IllegalArgumentException("Lokale/private Netzwerkadressen sind als Webvideoquelle nicht erlaubt.")
+        }
+        val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
+        try {
+            update("Webvideo wird heruntergeladen", "Quelle: $host · maximal 512 MB · temporärer Gerätespeicher.", 5, "running")
+            val connection = (java.net.URL(rawUrl.trim()).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "ZypherAI/1.11.0 (on-device video ingestion)")
+                setRequestProperty("Accept", "video/*,application/octet-stream;q=0.9,*/*;q=0.1")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("Webquelle antwortet mit HTTP $code.")
+                val finalUrl = java.net.URI(connection.url.toString())
+                if (finalUrl.scheme?.lowercase() !in setOf("https", "http") || finalUrl.host.isNullOrBlank()) {
+                    throw IllegalStateException("Die Weiterleitung führte zu keiner gültigen HTTP(S)-Quelle.")
+                }
+                val contentType = connection.contentType?.substringBefore(';')?.lowercase().orEmpty()
+                if (!(contentType.startsWith("video/") || contentType == "application/octet-stream" || contentType == "binary/octet-stream")) {
+                    throw IllegalStateException("Die URL liefert keine direkte Videodatei (Content-Type: ${contentType.ifBlank { "unbekannt" }}). Webseiten wie Facebook-/YouTube-Watchseiten sind keine direkten Videodateien.")
+                }
+                val declared = connection.contentLengthLong
+                if (declared > MAX_VIDEO_FILE_BYTES) throw IllegalStateException("Webvideo überschreitet das Limit von 512 MB.")
+                connection.inputStream.use { input ->
+                    FileOutputStream(downloaded).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            if (cancelled.get()) throw InterruptedException("Webvideo-Download pausiert")
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_VIDEO_FILE_BYTES) throw IllegalStateException("Webvideo überschreitet das Limit von 512 MB.")
+                            if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
+                                throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
+                            }
+                            output.write(buffer, 0, count)
+                            val progress = if (declared > 0L) (5 + (total * 65L / declared).toInt()).coerceIn(5, 70) else 5
+                            if (total == count.toLong() || total % (4L * 1024L * 1024L) < count) {
+                                update("Webvideo wird heruntergeladen", "${total / (1024 * 1024)} MB empfangen · $host", progress, "running")
+                            }
+                        }
+                        output.fd.sync()
+                    }
+                }
+                if (downloaded.length() < 1024L) throw IllegalStateException("Die heruntergeladene Videodatei ist leer oder unvollständig.")
+                update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · SHA-256 wird geprüft · Quelle $host", 72, "running")
+            } finally {
+                connection.disconnect()
+            }
+            processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)
+        } finally {
+            downloaded.delete()
+        }
+    }
+
     private fun processUserSelectedVideo(uriString: String, testMode: Boolean) {
         if (!testMode) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
         update("Eigenes Testvideo wird vorbereitet", "Lokaler Import · Speicher, Akku und Videodatei werden geprüft.", 1, "running")
@@ -1193,6 +1276,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val ACTION_START = "studio.zypher.rendernode.action.START_ON_DEVICE_TRAINING"
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_ON_DEVICE_TRAINING"
         const val EXTRA_LOCAL_VIDEO_URI = "studio.zypher.rendernode.extra.LOCAL_VIDEO_URI"
+        const val EXTRA_WEB_VIDEO_URL = "studio.zypher.rendernode.extra.WEB_VIDEO_URL"
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
