@@ -30,7 +30,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.25 source-aware ingestion and bounded Ogg codec diagnostics with explicit mobile-data consent and verifiable on-device learning.
+ * Core 0.26 source-aware ingestion and extended Ogg logical-stream diagnostics with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -465,7 +465,7 @@ class OnDeviceVideoTrainingService : Service() {
 
     /**
      * Ogg has no single codec: inspect the first packet of each logical bitstream.
-     * This bounded parser reads at most 8 MiB and identifies headers only; it does not decode media.
+     * This bounded parser reads up to 64 MiB so common archive clips can be scanned past large leading pages. It identifies headers only; it does not decode media.
      */
     private fun inspectOggLogicalStreams(file: File): JSONObject {
         val result = JSONObject()
@@ -478,7 +478,7 @@ class OnDeviceVideoTrainingService : Service() {
         val data = file.inputStream().use { input ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
-            var remaining = 8 * 1024 * 1024
+            var remaining = minOf(file.length(), 64L * 1024L * 1024L).toInt()
             while (remaining > 0) {
                 val count = input.read(buffer, 0, minOf(buffer.size, remaining))
                 if (count <= 0) break
@@ -556,9 +556,12 @@ class OnDeviceVideoTrainingService : Service() {
         }
         result.put("pagesScanned", pages)
             .put("bytesScanned", bytesScanned)
+            .put("fileBytes", file.length())
+            .put("scanLimitBytes", 64L * 1024L * 1024L)
+            .put("scanLimitReached", file.length() > bytesScanned.toLong())
             .put("streams", streams)
             .put("streamCount", streams.length())
-            .put("complete", parseError.isBlank() && streams.length() > 0)
+            .put("complete", parseError.isBlank() && streams.length() > 0 && bytesScanned.toLong() == file.length())
             .put("parseError", parseError)
         return result
     }
