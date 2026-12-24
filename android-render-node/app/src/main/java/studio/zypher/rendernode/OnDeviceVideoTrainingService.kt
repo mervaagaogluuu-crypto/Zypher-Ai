@@ -529,8 +529,12 @@ class OnDeviceVideoTrainingService : Service() {
                             }
                             decoder.queueInputBuffer(inputIndex, 0, size, lastSampleTimeUs.coerceAtLeast(0L), codecFlags)
                             inputSamples++
-                            // Keep feeding until readSampleData returns -1; only then
-                            // queue the decoder EOS flag. Do not copy extractor flags.
+                            // Advance after every queued sample. Without this, the extractor
+                            // keeps submitting the same compressed sample indefinitely and
+                            // the decoder never receives the actual stream sequence.
+                            extractor.advance()
+                            // When the final sample has been consumed, the next readSampleData
+                            // returns -1 and the loop queues MediaCodec's EOS flag.
                         }
                     }
                 }
