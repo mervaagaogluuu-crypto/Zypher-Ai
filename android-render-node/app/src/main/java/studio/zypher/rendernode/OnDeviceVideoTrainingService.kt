@@ -260,9 +260,12 @@ class OnDeviceVideoTrainingService : Service() {
     private fun validateRights(metadata: JSONObject) {
         val creator = metadata.optString("url")
         if (!creator.startsWith("https://")) throw IllegalStateException("Clip ohne HTTPS-Creator-Provenienz wird blockiert.")
-        val license = metadata.optString("license", "CC-BY-4.0")
-        if (license !in setOf("CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION"))
-            throw IllegalStateException("Nicht freigegebene Lizenz: $license")
+        // Missing rights metadata is not evidence of permission. Never silently promote an unspecified license.
+        val license = metadata.optString("license", "").trim()
+        if (license !in setOf("CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION")) {
+            val reason = if (license.isBlank()) "Clip ohne ausdrücklich angegebene Trainingslizenz wird blockiert." else "Nicht freigegebene Lizenz: $license"
+            throw IllegalStateException(reason)
+        }
         if (metadata.has("ai_training_allowed") && !metadata.optBoolean("ai_training_allowed"))
             throw IllegalStateException("KI-Training für diesen Clip nicht erlaubt.")
         if (metadata.has("commercial_use_allowed") && !metadata.optBoolean("commercial_use_allowed"))
