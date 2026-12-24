@@ -925,19 +925,28 @@ class OnDeviceVideoTrainingService : Service() {
             JSONArray(prefs.getString("video_format_inventory", "[]") ?: "[]")
         }.getOrElse { JSONArray() }
         val next = JSONArray()
+        val seenInventoryKeys = mutableSetOf<String>()
         for (index in 0 until previous.length()) {
             val old = previous.optJSONObject(index) ?: continue
             val oldHash = old.optString("contentSha256")
             val oldMediaUrl = old.optString("mediaUrl").trim().substringBefore("#")
             val oldSourceId = old.optString("sourceId")
+            val oldProbe = old.optJSONObject("probe")
+            val oldIdentity = when {
+                oldHash.isNotBlank() -> "sha256:$oldHash"
+                oldMediaUrl.isNotBlank() -> "url:$oldMediaUrl"
+                oldSourceId.isNotBlank() -> "source:$oldSourceId"
+                else -> "legacy:" + old.optString("title") + "|" + old.optString("sourcePage") + "|" +
+                    old.optString("source") + "|" + (oldProbe?.optLong("fileBytes") ?: -1L)
+            }
             val legacySameSource = sourceId.isNotBlank() && oldSourceId.isBlank() &&
                 old.optString("title") == title && old.optString("sourcePage") == sourcePage
             val duplicate = (contentSha256.isNotBlank() && oldHash == contentSha256) ||
                 (mediaUrl.isNotBlank() && oldMediaUrl == mediaUrl) ||
                 (sourceId.isNotBlank() && oldSourceId == sourceId) || legacySameSource ||
                 (candidate == null && contentSha256.isNotBlank() && oldHash.isBlank() &&
-                    old.optString("title") == title && old.optJSONObject("probe")?.optLong("fileBytes") == probe.optLong("fileBytes"))
-            if (!duplicate) next.put(old)
+                    old.optString("title") == title && oldProbe?.optLong("fileBytes") == probe.optLong("fileBytes"))
+            if (!duplicate && seenInventoryKeys.add(oldIdentity)) next.put(old)
         }
         next.put(record)
         while (next.length() > 100) next.remove(0)
