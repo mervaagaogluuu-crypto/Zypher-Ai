@@ -27,7 +27,7 @@ internal object WebVideoCatalog {
     fun discover(maxPerSource: Int = 8, page: Int = 1): List<Candidate> {
         val safeLimit = maxPerSource.coerceIn(1, 12)
         val results = LinkedHashMap<String, Candidate>()
-        runCatching { discoverInternetArchive(safeLimit, page.coerceIn(1, 50)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
+        runCatching { discoverInternetArchive(safeLimit, page.coerceAtLeast(1)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
         runCatching { discoverWikimedia(safeLimit, page.coerceIn(1, 50)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
         return results.values.take(safeLimit * 2)
     }
@@ -35,7 +35,7 @@ internal object WebVideoCatalog {
     private fun discoverInternetArchive(limit: Int, page: Int): List<Candidate> {
         val query = "(mediatype:movies) AND (subject:animation OR subject:cartoon OR title:animation)"
         val searchUrl = "https://archive.org/advancedsearch.php?q=" +
-            enc(query) + "&fl[]=identifier,title,creator,year&sort[]=downloads+desc&rows=$limit&page=1&output=json"
+            enc(query) + "&fl[]=identifier,title,creator,year&sort[]=downloads+desc&rows=$limit&page=$page&output=json"
         val response = getJson(searchUrl)
         val docs = response.optJSONObject("response")?.optJSONArray("docs") ?: JSONArray()
         val candidates = mutableListOf<Candidate>()
