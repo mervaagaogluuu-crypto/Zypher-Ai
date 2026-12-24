@@ -60,7 +60,19 @@ internal object TheoraDecoder {
                     fpsNumerator.coerceAtLeast(0), fpsDenominator.coerceAtLeast(1)))
             }
             if (frames.size < 2) throw IllegalStateException("Theora-Stream lieferte weniger als zwei dekodierbare Frames.")
-            return frames
+            // Some Ogg streams expose unusable final granule positions. Derive a
+            // conservative duration from the latest retained timestamp and rational FPS.
+            val latestTimestampUs = frames.maxOfOrNull { it.timestampUs } ?: 0L
+            val frameDurationUs = frames.firstOrNull()?.let { frame ->
+                (1_000_000L * frame.frameRateDenominator.toLong()) /
+                    frame.frameRateNumerator.toLong().coerceAtLeast(1L)
+            } ?: 0L
+            val inferredDurationUs = latestTimestampUs + frameDurationUs
+            val nativeDurationUs = frames.maxOfOrNull { it.durationUs } ?: 0L
+            val resolvedDurationUs = maxOf(nativeDurationUs, inferredDurationUs)
+            return frames.map { frame ->
+                if (frame.durationUs >= resolvedDurationUs) frame else frame.copy(durationUs = resolvedDurationUs)
+            }
         } catch (error: Throwable) {
             frames.forEach { runCatching { it.bitmap.recycle() } }
             throw error
