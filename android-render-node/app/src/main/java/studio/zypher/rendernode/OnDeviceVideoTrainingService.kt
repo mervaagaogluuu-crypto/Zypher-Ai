@@ -92,7 +92,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (cancelled.get()) throw InterruptedException("Streaming pausiert")
 
             val allVideos = tree.mapNotNull { rawPath ->
-                val path = rawPath.trim().replace('\\\\', '/').trimStart('/')
+                val path = rawPath.trim().replace('\\', '/').trimStart('/')
                 when {
                     path.startsWith("data/train/") && path.endsWith("/animation.mp4") -> path
                     path.startsWith("train/") && path.endsWith("/animation.mp4") -> "data/$path"
