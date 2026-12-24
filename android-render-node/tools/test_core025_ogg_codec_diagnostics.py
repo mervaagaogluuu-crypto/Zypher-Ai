@@ -16,7 +16,7 @@ checks = {
     "Theora, Vorbis, Opus, Speex and FLAC identification headers are recognized": all(token in service for token in ['"theora"', '"vorbis"', '"OpusHead"', '"Speex   "', '"FLAC"']),
     "Decoder availability is checked for identified logical stream MIME types": "decoderAvailable" in service and "MediaCodecList(MediaCodecList.ALL_CODECS)" in service,
     "Ogg analysis is attached to the existing technical probe": 'report.put("oggAnalysis", inspectOggLogicalStreams(file))' in service,
-    "Ogg remains diagnostic-only and is not enabled as a supported container": 'container == "MP4/ISO-BMFF" || container == "ISO-BMFF" ||' in service and 'container == "Ogg"' not in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")],
+    "Ogg is enabled only with the native Theora decoder path": 'container == "Ogg"' in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")] and "TheoraDecoder.decodeFrames" in service,
     "UI displays identified Ogg streams and decoder results": "Ogg-Analyse:" in main and "Ogg-Codec:" in main and "Videoformat-Inventar · Core 0.26" in main,
     "CI executes the Core 0.25 Ogg diagnostic contract": "test_core025_ogg_codec_diagnostics.py" in workflow,
 }
