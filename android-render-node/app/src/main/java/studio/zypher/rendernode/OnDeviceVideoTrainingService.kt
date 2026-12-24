@@ -82,6 +82,7 @@ class OnDeviceVideoTrainingService : Service() {
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
+            val datasetRights = fetchDatasetRights()
             val tree = listDatasetFiles()
             if (cancelled.get()) throw InterruptedException("Import pausiert")
             // Hugging Face returns repository-relative paths such as
@@ -123,7 +124,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadataFile = downloadFile(metadataPath, File(cacheDir, "$clipId.metadata.json"))
                 val metadata = JSONObject(metadataFile.readText())
-                validateRights(metadata)
+                val effectiveLicense = validateRights(metadata, datasetRights.license)
                 val videoFile = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
                 val digest = sha256(videoFile)
                 if (index.has(digest)) {
@@ -142,6 +143,7 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("completed", completed)
                 checkpoint.put("sha256", index)
                 checkpoint.put("source", SOURCE_ID)
+                checkpoint.put("dataset_revision", datasetRights.revision)
                 checkpoint.put("pipeline", "zypher-on-device-v0.13")
                 val records = checkpoint.optJSONArray("records") ?: JSONArray()
                 records.put(JSONObject()
@@ -149,7 +151,9 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("source_id", SOURCE_ID)
                     .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
                     .put("creator_url", metadata.getString("url"))
-                    .put("license", metadata.getString("license"))
+                    .put("license", effectiveLicense)
+                    .put("license_source", if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
+                    .put("dataset_revision", datasetRights.revision)
                     .put("sha256", digest)
                     .put("frame_count", frameCount)
                     .put("frames_directory", "frames/$clipId")
@@ -285,19 +289,60 @@ class OnDeviceVideoTrainingService : Service() {
         } finally { connection.disconnect() }
     }
 
-    private fun validateRights(metadata: JSONObject) {
+    private data class DatasetRights(val license: String, val revision: String)
+
+    /**
+     * Read the license from the official Hugging Face dataset card, not from an
+     * assumed default. Animation2Code declares CC BY 4.0 at repository level;
+     * individual clip metadata files contain provenance but omit the license.
+     */
+    private fun fetchDatasetRights(): DatasetRights {
+        val connection = (URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.7")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Offizielle Datensatz-Lizenz nicht erreichbar (HTTP ${connection.responseCode}).")
+            }
+            val info = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val cardData = info.optJSONObject("cardData")
+                ?: throw IllegalStateException("Hugging-Face-Datensatzkarte ohne cardData. Trainingsimport bleibt gesperrt.")
+            val declared = cardData.optString("license", "").trim().lowercase()
+            val license = when (declared) {
+                "cc-by-4.0" -> "CC-BY-4.0"
+                "cc0-1.0" -> "CC0-1.0"
+                else -> throw IllegalStateException(
+                    if (declared.isBlank()) "Datensatzkarte enthält keine ausdrückliche Lizenz. Trainingsimport bleibt gesperrt."
+                    else "Nicht freigegebene Datensatzlizenz: $declared"
+                )
+            }
+            val revision = info.optString("sha", "").trim()
+            if (revision.isBlank()) throw IllegalStateException("Datensatzrevision konnte nicht verifiziert werden.")
+            return DatasetRights(license, revision)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun validateRights(metadata: JSONObject, datasetLicense: String): String {
         val creator = metadata.optString("url")
         if (!creator.startsWith("https://")) throw IllegalStateException("Clip ohne HTTPS-Creator-Provenienz wird blockiert.")
-        // Missing rights metadata is not evidence of permission. Never silently promote an unspecified license.
-        val license = metadata.optString("license", "").trim()
-        if (license !in setOf("CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION")) {
-            val reason = if (license.isBlank()) "Clip ohne ausdrücklich angegebene Trainingslizenz wird blockiert." else "Nicht freigegebene Lizenz: $license"
-            throw IllegalStateException(reason)
+        val clipLicense = metadata.optString("license", "").trim()
+        val declared = if (clipLicense.isNotBlank()) clipLicense.uppercase() else datasetLicense
+        val license = when (declared) {
+            "CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION" -> declared
+            else -> throw IllegalStateException(
+                if (clipLicense.isBlank()) "Weder Clip-Metadaten noch offizielle Datensatzkarte weisen eine freigegebene Trainingslizenz aus."
+                else "Nicht freigegebene Lizenz: $clipLicense"
+            )
         }
         if (metadata.has("ai_training_allowed") && !metadata.optBoolean("ai_training_allowed"))
             throw IllegalStateException("KI-Training für diesen Clip nicht erlaubt.")
         if (metadata.has("commercial_use_allowed") && !metadata.optBoolean("commercial_use_allowed"))
             throw IllegalStateException("Kommerzielle Nutzung für diesen Clip nicht erlaubt.")
+        return license
     }
 
     private fun extractFrames(video: File, clipId: String): Int {
