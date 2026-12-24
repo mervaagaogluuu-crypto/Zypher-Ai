@@ -34,6 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
 class OnDeviceVideoTrainingService : Service() {
+    private class LearningTimeExpiredException : Exception("Gewählte Lernzeit ist abgelaufen.")
+    @Volatile private var autonomousDeadlineElapsedRealtime: Long = Long.MAX_VALUE
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
     @Volatile private var workerThread: Thread? = null
@@ -185,6 +187,7 @@ class OnDeviceVideoTrainingService : Service() {
                     learner.beginClip()
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
+                        if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                         val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
                         var bitmap: Bitmap? = null
                         for (option in options) {
@@ -511,6 +514,7 @@ class OnDeviceVideoTrainingService : Service() {
     private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         val deadline = startedAt + durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+        autonomousDeadlineElapsedRealtime = deadline
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
@@ -559,6 +563,7 @@ class OnDeviceVideoTrainingService : Service() {
                     prefs.edit().putString("web_catalog_records", records.toString()).apply()
                     trained++
                 } catch (error: Throwable) {
+                    if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                     failed++
                     lastFailure = error.message ?: error.javaClass.simpleName
@@ -593,6 +598,7 @@ class OnDeviceVideoTrainingService : Service() {
         val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 60000L
         val summary = trained.toString() + " Videos gelernt · " + skipped + " bekannte Treffer übersprungen · " +
             failed + " Fehler · Laufzeit " + elapsed + " Min."
+        autonomousDeadlineElapsedRealtime = Long.MAX_VALUE
         update(if (cancelled.get()) "Autonomes Lernen pausiert" else "Autonomes Lernen beendet",
             summary + if (lastFailure.isBlank()) "" else " Letzter Fehler: " + lastFailure.take(180),
             100, if (cancelled.get()) "paused" else "completed")
@@ -665,6 +671,7 @@ class OnDeviceVideoTrainingService : Service() {
                         var total = 0L
                         while (true) {
                             if (cancelled.get()) throw InterruptedException("Webvideo-Download pausiert")
+                            if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
@@ -698,7 +705,7 @@ class OnDeviceVideoTrainingService : Service() {
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
             sha256(downloaded)
         } catch (error: Throwable) {
-            if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
+            if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) throw error
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
             val detail = "Quelle: $sourceName · Titel: ${catalogCandidate?.title ?: "Direkter Videoimport"} · Fundseite: ${safeDisplayUrl(catalogCandidate?.sourcePage ?: rawUrl)} · Medienadresse: ${safeDisplayUrl(catalogCandidate?.mediaUrl ?: rawUrl)} · Format: ${prefs.getString("last_container", "Noch nicht erkannt")} · MIME: ${prefs.getString("last_mime", "unbekannt")} · Bytes: ${prefs.getLong("last_download_bytes", 0L)} · Fehler: ${error.message ?: error.javaClass.simpleName}"
             saveWebSourceContext(catalogCandidate, rawUrl,
