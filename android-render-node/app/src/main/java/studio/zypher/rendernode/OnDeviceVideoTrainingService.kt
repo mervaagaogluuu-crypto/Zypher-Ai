@@ -470,7 +470,7 @@ class OnDeviceVideoTrainingService : Service() {
                 (5 + index * 90 / queue.size).coerceIn(5, 95),
                 "running"
             )
-            processPublicWebVideo(candidate.mediaUrl, true)
+            processPublicWebVideo(candidate.mediaUrl, false, candidate)
             completedSet.add(candidate.id)
             val updated = JSONArray()
             completedSet.forEach { updated.put(it) }
@@ -506,8 +506,8 @@ class OnDeviceVideoTrainingService : Service() {
      * This intentionally does not scrape platform pages, bypass logins, DRM,
      * signed playback APIs, paywalls or anti-bot controls.
      */
-    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean) {
-        if (!testMode) throw IllegalStateException("Webvideos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
+    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null) {
+        if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         update("Öffentliche Webvideo-Quelle wird geprüft", "Prüfe HTTPS/HTTP-URL, Netzwerk und lokalen Speicher.", 1, "running")
         checkLocalVideoStorage()
         val parsed = java.net.URI(rawUrl.trim())
@@ -571,14 +571,14 @@ class OnDeviceVideoTrainingService : Service() {
             } finally {
                 connection.disconnect()
             }
-            processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)
+            processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
         } finally {
             downloaded.delete()
         }
     }
 
-    private fun processUserSelectedVideo(uriString: String, testMode: Boolean) {
-        if (!testMode) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
+    private fun processUserSelectedVideo(uriString: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null) {
+        if (!testMode && catalogCandidate == null) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
         update("Eigenes Testvideo wird vorbereitet", "Lokaler Import · Speicher, Akku und Videodatei werden geprüft.", 1, "running")
         checkLocalVideoStorage()
 
@@ -717,13 +717,16 @@ class OnDeviceVideoTrainingService : Service() {
             val records = checkpoint.optJSONArray("records") ?: JSONArray()
             records.put(JSONObject()
                 .put("clip_id", clipId)
-                .put("source_id", "user_selected_local")
-                .put("source_url", uri.toString())
+                .put("source_id", catalogCandidate?.source ?: "user_selected_local")
+                .put("source_url", catalogCandidate?.sourcePage ?: uri.toString())
+                .put("source_media_url", catalogCandidate?.mediaUrl ?: uri.toString())
+                .put("source_title", catalogCandidate?.title ?: "selected-video")
+                .put("source_creator", catalogCandidate?.creator ?: "")
                 .put("source_uri_scheme", uri.scheme ?: "unknown")
                 .put("source_display_name", uri.lastPathSegment ?: "selected-video")
-                .put("license", "USER_SUPPLIED_UNVERIFIED")
-                .put("license_source", "user_selected_test_video")
-                .put("test_mode", true)
+                .put("license", catalogCandidate?.license ?: "USER_SUPPLIED_UNVERIFIED")
+                .put("license_source", catalogCandidate?.source ?: "user_selected_test_video")
+                .put("test_mode", testMode)
                 .put("video_sha256", digest)
                 .put("video_file_bytes", videoFile.length())
                 .put("video_duration_ms", durationMs)
@@ -746,7 +749,7 @@ class OnDeviceVideoTrainingService : Service() {
             checkpoint.put("records", records)
             saveStreamingCheckpoint(checkpoint)
             update(
-                "Eigenes Testvideo verarbeitet",
+                if (catalogCandidate != null) "Öffentliches Katalogvideo verarbeitet" else "Eigenes Testvideo verarbeitet",
                 "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
                 100,
                 "completed"
