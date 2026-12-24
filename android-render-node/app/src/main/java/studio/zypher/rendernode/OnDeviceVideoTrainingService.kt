@@ -645,6 +645,10 @@ class OnDeviceVideoTrainingService : Service() {
         if (reopenedOggRejections > 0) writeCatalogSet("web_catalog_rejected_ids", rejectedSet)
         val seenMedia = readCatalogSet("web_catalog_seen_media")
         var page = prefs.getInt("web_catalog_page", 1).coerceAtLeast(1)
+        if (reopenedOggRejections > 0) {
+            page = 1
+            prefs.edit().putInt("web_catalog_page", page).apply()
+        }
         var trained = 0
         var skipped = 0
         var failed = 0
