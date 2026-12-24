@@ -12,7 +12,7 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 checks = {
     "Core 0.26 version metadata is 1.19.0 / 79": bool(re.search(r"\bversionCode\s*=\s*79\b", gradle)) and bool(re.search(r'versionName\s*=\s*"1\.19\.0"', gradle)) and "versionCode='79' versionName='1.19.0'" in workflow,
     "Ogg scan remains memory-bounded at 64 MiB": "64L * 1024L * 1024L" in service and "var remaining = minOf(file.length()" in service,
-    "Ogg report exposes actual file size and scan-limit status": all(token in service for ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
+    "Ogg report exposes actual file size and scan-limit status": all(token in service for token in ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
     "Complete scan requires the entire file to have been read": "bytesScanned.toLong() == file.length()" in service,
     "Theora and Vorbis identification remain enabled": all(token in service for ['"theora"', '"vorbis"']),
     "Web and local Ogg containers are admitted only through the Theora software decoder path": 'container == "Ogg"' in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")] and "TheoraDecoder.decodeFrames" in service,
