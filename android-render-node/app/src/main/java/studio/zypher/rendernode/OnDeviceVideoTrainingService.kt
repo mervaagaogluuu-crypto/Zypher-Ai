@@ -139,17 +139,15 @@ class OnDeviceVideoTrainingService : Service() {
                     mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
                     var durationReader = "MediaMetadataRetriever"
                     if (durationMs < 250L) {
-                        // Some MP4 containers expose frames to MediaMetadataRetriever but
-                        // omit its duration metadata. Probe the same bounded HTTP source with
-                        // MediaExtractor, using a separate range reader so the retriever's
-                        // random-access state remains untouched.
-                        val fallback = readDurationWithMediaExtractor(videoUrl)
+                        // Read ISO-BMFF timing atoms directly. Unlike platform extractors,
+                        // this also handles MP4s with a trailing moov atom after a large mdat.
+                        val fallback = readDurationFromMp4(videoUrl)
                         durationMs = fallback.first
                         if (mime == "unbekannt") mime = fallback.second
-                        durationReader = "MediaExtractor"
+                        durationReader = "MP4 mvhd/mdhd parser"
                     }
                     if (durationMs < 250L) {
-                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime · geprüft mit MediaMetadataRetriever und MediaExtractor")
+                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime · geprüft mit MediaMetadataRetriever und ISO-BMFF mvhd/mdhd parser")
                     }
 
                     val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
@@ -281,28 +279,16 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     /**
-     * Fallback duration probe for MP4s whose duration atom is not surfaced by
-     * MediaMetadataRetriever. MediaExtractor reads the container track format
-     * through the same bounded HTTP-range source; no file is materialized.
+     * Duration fallback reads ISO-BMFF box headers directly from bounded HTTP
+     * byte ranges. It finds moov even when it follows a large mdat, then reads
+     * mvhd/mdhd timing fields without asking Android extractors to infer them.
      */
-    private fun readDurationWithMediaExtractor(videoUrl: String): Pair<Long, String> {
-        val probeSource = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(probeSource)
-            for (index in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(index)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (!mime.startsWith("video/")) continue
-                val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                    format.getLong(MediaFormat.KEY_DURATION)
-                } else 0L
-                if (durationUs >= 250_000L) return (durationUs / 1000L) to mime
-            }
-            throw IllegalStateException("MediaExtractor findet keine Videospur mit gültiger Dauer.")
+    private fun readDurationFromMp4(videoUrl: String): Pair<Long, String> {
+        val source = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
+        return try {
+            Mp4DurationReader.read(source)
         } finally {
-            try { extractor.release() } catch (_: Exception) {}
-            try { probeSource.close() } catch (_: Exception) {}
+            try { source.close() } catch (_: Exception) {}
         }
     }
 
