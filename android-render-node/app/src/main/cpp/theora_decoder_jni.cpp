@@ -127,12 +127,18 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     int outputFpsNum = 0, outputFpsDen = 1;
     uint32_t reservoirState = 0x5a17c9e3u;
     bool stop = false;
+    bool inputReachedEof = false;
+    bool inputReadError = false;
 
     while (!stop) {
         char* buffer = ogg_sync_buffer(&sync, 64 * 1024);
         if (!buffer) { stop = true; break; }
         const long bytes = static_cast<long>(std::fread(buffer, 1, 64 * 1024, input));
-        if (bytes <= 0) break;
+        if (bytes <= 0) {
+            inputReadError = std::ferror(input) != 0;
+            inputReachedEof = std::feof(input) != 0 && !inputReadError;
+            break;
+        }
         ogg_sync_wrote(&sync, bytes);
         ogg_page page{};
         int pageResult = 0;
@@ -263,9 +269,10 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     std::sort(order.begin(), order.end(), [&](size_t left, size_t right) {
         return frameOrder[left] < frameOrder[right];
     });
-    if (frames.size() < 2) {
+    if (frames.size() < 2 || !inputReachedEof) {
         std::ostringstream detail;
-        detail << "Native Theora-Decodierung lieferte weniger als zwei Frames (pages=" << pageCount
+        detail << "Native Theora-Decodierung lieferte weniger als zwei Frames oder erreichte nicht das Dateiende (eof=" << inputReachedEof
+               << ", readError=" << inputReadError << ", pages=" << pageCount
                << ", syncErrors=" << syncErrors << ", streams=" << streams.size() << ", packets=" << packetCount
                << ", headerErrors=" << headerErrors << ", decoderAllocErrors=" << decoderAllocErrors
                << ", packetDecodeErrors=" << packetDecodeErrors << ", decodedFrames=" << decodedFrames
