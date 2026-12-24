@@ -70,6 +70,7 @@ class OnDeviceVideoTrainingService : Service() {
             val webVideoUrl = intent.getStringExtra(EXTRA_WEB_VIDEO_URL)
             val autonomousCatalog = intent.getBooleanExtra(EXTRA_AUTONOMOUS_CATALOG, false)
             val allowMobileData = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
+            val intentDurationMs = intent.getLongExtra(EXTRA_RUN_DURATION_MS, DEFAULT_AUTONOMOUS_DURATION_MS)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
@@ -96,7 +97,7 @@ class OnDeviceVideoTrainingService : Service() {
             // Current-run files do not exist yet at this point.
             cleanupLegacyVideoArtifacts()
             if (autonomousCatalog) {
-                processAutonomousCatalog(allowMobileData)
+                processAutonomousCatalog(allowMobileData, intentDurationMs)
                 return
             }
             if (!webVideoUrl.isNullOrBlank()) {
@@ -507,103 +508,100 @@ class OnDeviceVideoTrainingService : Service() {
      * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
      * Completed catalog IDs are checkpointed after each successful clip.
      */
-    private fun processAutonomousCatalog(allowMobileData: Boolean) {
+    private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
+        val startedAt = SystemClock.elapsedRealtime()
+        val deadline = startedAt + durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
-        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · $networkLabel · maximal 20 Videos pro Lauf.", 2, "running")
-        checkStreamingStorage(allowMobileData)
-        val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
-        var activePage = catalogPage
-        var candidates = WebVideoCatalog.discover(10, catalogPage)
-        if (candidates.isEmpty()) {
-            throw IllegalStateException("Keine passenden, öffentlich abrufbaren Videos mit unterstützter Lizenz gefunden.")
-        }
-        val completedRaw = prefs.getString("web_catalog_completed_ids", "[]") ?: "[]"
-        val completedIds = runCatching { JSONArray(completedRaw) }.getOrElse { JSONArray() }
-        val completedSet = (0 until completedIds.length()).map { completedIds.optString(it) }.toMutableSet()
-        var queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
-        if (queue.isEmpty() && catalogPage < 50) {
-            val nextPage = catalogPage + 1
-            candidates = WebVideoCatalog.discover(10, nextPage)
-            queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
-            if (queue.isNotEmpty()) activePage = nextPage
-        }
-        if (queue.isEmpty()) {
-            update("Katalogseite ohne neue Treffer", "${completedSet.size} Videos abgeschlossen · aktuell keine neuen lizenzierten Treffer auf den geprüften Katalogseiten.", 100, "completed")
-            return
-        }
+        val completedSet = readCatalogSet("web_catalog_completed_ids")
+        val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
+        val seenMedia = readCatalogSet("web_catalog_seen_media")
+        var page = prefs.getInt("web_catalog_page", 1).coerceAtLeast(1)
         var trained = 0
+        var skipped = 0
         var failed = 0
+        var emptyPages = 0
         var lastFailure = ""
-        for ((index, candidate) in queue.withIndex()) {
-            if (cancelled.get()) break
-            update(
-                "Lizenziertes Webvideo wird verarbeitet",
-                "${index + 1} von ${queue.size} · ${candidate.source} · ${candidate.title.take(90)} · ${candidate.license}",
-                (5 + index * 90 / queue.size).coerceIn(5, 95),
-                "running"
-            )
-            try {
-                checkStreamingStorage(allowMobileData)
-                processPublicWebVideo(candidate.mediaUrl, false, candidate)
-                completedSet.add(candidate.id)
-                val updated = JSONArray()
-                completedSet.forEach { updated.put(it) }
-                val records = JSONArray(prefs.getString("web_catalog_records", "[]") ?: "[]")
-                records.put(JSONObject()
-                    .put("id", candidate.id)
-                    .put("title", candidate.title)
-                    .put("source", candidate.source)
-                    .put("source_page", candidate.sourcePage)
-                    .put("media_url", candidate.mediaUrl)
-                    .put("creator", candidate.creator)
-                    .put("license", candidate.license)
-                    .put("processed_at", System.currentTimeMillis())
-                    .put("raw_video_saved", false)
-                    .put("frames_saved", false))
-                prefs.edit()
-                    .putString("web_catalog_completed_ids", updated.toString())
-                    .putString("web_catalog_records", records.toString())
-                    .apply()
-                trained++
-            } catch (error: Throwable) {
-                if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
-                failed++
-                lastFailure = error.message ?: error.javaClass.simpleName
-                prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
-                val failureRecords = JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
-                failureRecords.put(JSONObject()
-                    .put("title", candidate.title)
-                    .put("source", candidate.source)
-                    .put("source_page", safeDisplayUrl(candidate.sourcePage))
-                    .put("media_url", safeDisplayUrl(candidate.mediaUrl))
-                    .put("container", prefs.getString("last_container", "Unbekannt"))
-                    .put("mime", prefs.getString("last_mime", "unbekannt"))
-                    .put("error", lastFailure)
-                    .put("failed_at", System.currentTimeMillis()))
-                while (failureRecords.length() > 20) failureRecords.remove(0)
-                prefs.edit().putString("web_catalog_failures", failureRecords.toString()).apply()
-                update(
-                    "Webvideo übersprungen",
-                    "${candidate.title.take(72)} · ${candidate.source} · ${prefs.getString("last_container", "Format unbekannt")} · ${lastFailure.take(260)}",
-                    (5 + (index + 1) * 90 / queue.size).coerceIn(5, 95),
-                    "running"
-                )
+        update("Autonomes Lernen gestartet", "Laufzeit: " + (durationMs / 60000L) + " Minuten · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
+        while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline) {
+            checkStreamingStorage(allowMobileData)
+            val candidates = WebVideoCatalog.discover(10, page)
+            if (candidates.isEmpty()) {
+                emptyPages++
+                page++
+                prefs.edit().putInt("web_catalog_page", page).apply()
+                if (emptyPages >= 5) break
+                continue
             }
-        }
-        if (cancelled.get()) {
-            update("Autonomes Web-Training pausiert", "${trained} Videos gelernt · ${failed} Quellen übersprungen. Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
-        } else {
-            val pageFullyProcessed = candidates.all { it.id in completedSet }
-            val nextPage = if (pageFullyProcessed) (activePage + 1).coerceAtMost(50) else activePage
-            prefs.edit().putInt("web_catalog_page", nextPage).apply()
-            val summary = "${trained} Videos gelernt · ${failed} übersprungen · ${completedSet.size} erfolgreiche Quellen gespeichert · Katalogseite $nextPage vorgemerkt."
-            if (trained == 0 && failed > 0) {
-                update("Autonomes Web-Training ohne Lernvideo beendet", "$summary Letzter Fehler: ${lastFailure.take(320)}", 100, "failed")
-            } else {
-                update("Autonomes Web-Training abgeschlossen", "$summary Originalvideos und Frames werden nicht dauerhaft gespeichert.", 100, "completed")
+            emptyPages = 0
+            for (candidate in candidates) {
+                if (cancelled.get() || SystemClock.elapsedRealtime() >= deadline) break
+                val mediaKey = sha256Text(candidate.mediaUrl.trim().substringBefore("#"))
+                if (candidate.id in completedSet || candidate.id in rejectedSet || mediaKey in seenMedia) {
+                    skipped++
+                    continue
+                }
+                try {
+                    checkStreamingStorage(allowMobileData)
+                    processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                    completedSet.add(candidate.id)
+                    seenMedia.add(mediaKey)
+                    writeCatalogSet("web_catalog_completed_ids", completedSet)
+                    writeCatalogSet("web_catalog_seen_media", seenMedia)
+                    val records = JSONArray(prefs.getString("web_catalog_records", "[]") ?: "[]")
+                    records.put(JSONObject().put("id", candidate.id).put("media_key", mediaKey)
+                        .put("title", candidate.title).put("source", candidate.source)
+                        .put("source_page", candidate.sourcePage).put("media_url", safeDisplayUrl(candidate.mediaUrl))
+                        .put("license", candidate.license).put("status", "trained")
+                        .put("processed_at", System.currentTimeMillis()).put("raw_video_saved", false).put("frames_saved", false))
+                    prefs.edit().putString("web_catalog_records", records.toString()).apply()
+                    trained++
+                } catch (error: Throwable) {
+                    if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
+                    failed++
+                    lastFailure = error.message ?: error.javaClass.simpleName
+                    val permanent = lastFailure.contains("Nicht unterstützter oder nicht erkannter Videocontainer", true) ||
+                        lastFailure.contains("keine direkte Videodatei", true) ||
+                        lastFailure.contains("überschreitet das zulässige Downloadlimit", true)
+                    if (permanent) {
+                        rejectedSet.add(candidate.id)
+                        writeCatalogSet("web_catalog_rejected_ids", rejectedSet)
+                    }
+                    val failures = JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
+                    failures.put(JSONObject().put("id", candidate.id).put("title", candidate.title)
+                        .put("source", candidate.source).put("media_url", safeDisplayUrl(candidate.mediaUrl))
+                        .put("permanent", permanent).put("error", lastFailure).put("failed_at", System.currentTimeMillis()))
+                    while (failures.length() > 50) failures.remove(0)
+                    prefs.edit().putString("web_catalog_failures", failures.toString())
+                        .putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
+                    update("Video übersprungen", candidate.title + " · " + (if (permanent) "dauerhaft ausgeschlossen" else "erneuter Versuch möglich") + " · " + lastFailure.take(180), 10, "running")
+                }
             }
+            page++
+            prefs.edit().putInt("web_catalog_page", page).apply()
         }
+        val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 60000L
+        val summary = trained.toString() + " Videos gelernt · " + skipped + " bekannte Treffer übersprungen · " +
+            failed + " Fehler · Laufzeit " + elapsed + " Min."
+        update(if (cancelled.get()) "Autonomes Lernen pausiert" else "Autonomes Lernen beendet",
+            summary + if (lastFailure.isBlank()) "" else " Letzter Fehler: " + lastFailure.take(180),
+            100, if (cancelled.get()) "paused" else "completed")
     }
+
+    private fun readCatalogSet(key: String): MutableSet<String> {
+        val raw = prefs.getString(key, "[]") ?: "[]"
+        val array = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }.toMutableSet()
+    }
+
+    private fun writeCatalogSet(key: String, values: Set<String>) {
+        val array = JSONArray()
+        values.forEach { array.put(it) }
+        prefs.edit().putString(key, array.toString()).apply()
+    }
+
+    private fun sha256Text(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     /**
      * Imports a user-supplied, publicly reachable direct video-file URL.
@@ -1488,14 +1486,16 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_WEB_VIDEO_URL = "studio.zypher.rendernode.extra.WEB_VIDEO_URL"
         const val EXTRA_AUTONOMOUS_CATALOG = "studio.zypher.rendernode.extra.AUTONOMOUS_CATALOG"
         const val EXTRA_ALLOW_MOBILE_DATA = "studio.zypher.rendernode.extra.ALLOW_MOBILE_DATA"
+        const val EXTRA_RUN_DURATION_MS = "studio.zypher.rendernode.extra.RUN_DURATION_MS"
+        const val DEFAULT_AUTONOMOUS_DURATION_MS = 60L * 60L * 1000L
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
-        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = 20
+        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = Int.MAX_VALUE
         private const val MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
-        private const val FRAMES_PER_CLIP = 12
+        private const val FRAMES_PER_CLIP = 500
         private const val PREFS = "zypher_ondevice_training"
         private const val CHANNEL_ID = "zypher_ondevice_training"
         private const val NOTIFICATION_ID = 13013
