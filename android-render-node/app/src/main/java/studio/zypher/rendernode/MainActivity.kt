@@ -309,6 +309,25 @@ class MainActivity : Activity() {
     private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
+    private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
+    private var trainingStatusView: TextView? = null
+    private var trainingProgressView: ProgressBar? = null
+    private var trainingDetailView: TextView? = null
+    private var trainingStatusPollsRemaining = 0
+    private val trainingStatusPoll = object : Runnable {
+        override fun run() {
+            refreshOnDeviceStatus()
+            val state = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (!isFinishing && !isDestroyed &&
+                (state == "starting" || state == "running" || state == "cancelling" || trainingStatusPollsRemaining > 0)) {
+                if (trainingStatusPollsRemaining > 0) trainingStatusPollsRemaining--
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
+    private val trainingPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        mainHandler.post { refreshOnDeviceStatus() }
+    }
     private val permissionCode = 47008
     private val trainingVideoRequestCode = 47009
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
@@ -354,8 +373,72 @@ class MainActivity : Activity() {
         } else {
             registerReceiver(benchmarkReceiver, filter)
         }
+        trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
         updateDeviceStatus()
+        refreshOnDeviceStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshOnDeviceStatus()
+        val state = trainingPrefs.getString("status", "idle") ?: "idle"
+        if (state == "starting" || state == "running" || state == "cancelling") {
+            startTrainingStatusPolling()
+        }
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(trainingStatusPoll)
+        super.onPause()
+    }
+
+    private fun startTrainingStatusPolling() {
+        trainingStatusPollsRemaining = 10
+        mainHandler.removeCallbacks(trainingStatusPoll)
+        mainHandler.post(trainingStatusPoll)
+    }
+
+    private fun refreshOnDeviceStatus() {
+        val state = trainingPrefs.getString("status", "idle") ?: "idle"
+        val titleText = trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
+        val stateLabel = when (state) {
+            "idle" -> "Bereit"
+            "starting" -> "Wird gestartet"
+            "running" -> "Läuft"
+            "completed" -> "Abgeschlossen"
+            "failed" -> "Fehlgeschlagen"
+            "paused" -> "Pausiert"
+            "cancelling" -> "Pause angefordert"
+            "busy" -> "Bereits ein Lauf aktiv"
+            else -> state
+        }
+        trainingStatusView?.text = "$titleText · $stateLabel"
+        trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
+        trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
+    }
+
+    private fun beginTrainingStatus(title: String, message: String) {
+        trainingPrefs.edit()
+            .putString("run_id", java.util.UUID.randomUUID().toString())
+            .putString("title", title)
+            .putString("message", message)
+            .putString("status", "starting")
+            .putInt("progress", 0)
+            .putLong("updated_at", System.currentTimeMillis())
+            .apply()
+        startTrainingStatusPolling()
+        refreshOnDeviceStatus()
+    }
+
+    private fun setTrainingStartFailure(message: String) {
+        trainingPrefs.edit()
+            .putString("title", "Start fehlgeschlagen")
+            .putString("message", message)
+            .putString("status", "failed")
+            .putLong("updated_at", System.currentTimeMillis())
+            .apply()
+        refreshOnDeviceStatus()
     }
 
     @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
@@ -373,14 +456,22 @@ class MainActivity : Activity() {
             if ((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && granted != 0)
                 contentResolver.takePersistableUriPermission(uri, granted)
         }
+        val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+        if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+            Toast.makeText(this, "Ein Video-/Streaming-Lauf ist noch aktiv. Bitte erst dessen Abschluss abwarten.", Toast.LENGTH_LONG).show()
+            return
+        }
+        beginTrainingStatus("Lokales Testvideo ausgewählt", "Importauftrag angenommen. Warte auf den Android-Trainingsdienst …")
         val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
             .setAction(OnDeviceVideoTrainingService.ACTION_START)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_LOCAL_VIDEO_URI, uri.toString())
             .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
         try {
             startForegroundService(startIntent)
             Toast.makeText(this, "Lokaler Video-Test gestartet.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {
+            setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
             Toast.makeText(this, "Video-Test konnte nicht starten: ${error.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -578,34 +669,15 @@ class MainActivity : Activity() {
         val onDeviceCard = card()
         onDeviceCard.addView(text("ON-DEVICE STREAMING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Kein PC, kein externer Trainingsserver und keine Python-Installation. WLAN, mindestens 64 MB freier Speicher und ausreichender Akkustand werden vor dem Start geprüft.", 13f))
-        val trainingPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
+        trainingStatusView = trainingStatus
         val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = trainingPrefs.getInt("progress", 0)
         }
+        trainingProgressView = trainingProgress
         val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
-
-        fun refreshOnDeviceStatus() {
-            val state = trainingPrefs.getString("status", "idle") ?: "idle"
-            val titleText = trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
-            trainingStatus.text = "$titleText · $state"
-            trainingProgress.progress = trainingPrefs.getInt("progress", 0)
-            trainingDetail.text = trainingPrefs.getString("message", "") ?: ""
-        }
-
-        var startupPollsRemaining = 0
-        val statusPoll = object : Runnable {
-            override fun run() {
-                refreshOnDeviceStatus()
-                val state = trainingPrefs.getString("status", "") ?: ""
-                if (!isFinishing && !isDestroyed &&
-                    (state == "running" || state == "cancelling" || startupPollsRemaining > 0)) {
-                    if (startupPollsRemaining > 0) startupPollsRemaining--
-                    mainHandler.postDelayed(this, 2000L)
-                }
-            }
-        }
+        trainingDetailView = trainingDetail
 
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
             val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -624,16 +696,19 @@ class MainActivity : Activity() {
             12f, 0xFF9BAAC0.toInt()
         ))
         onDeviceCard.addView(action("STREAMING-LERNTEST STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            beginTrainingStatus("Streaming-Lernlauf wird gestartet", "Neuer Lauf angefordert. Warte auf den Android-Trainingsdienst …")
             val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
             try {
                 startForegroundService(startIntent)
-                trainingStatus.text = "Streaming-Lernlauf wird gestartet …"
-                startupPollsRemaining = 15
-                mainHandler.removeCallbacks(statusPoll)
-                mainHandler.post(statusPoll)
             } catch (error: Exception) {
-                trainingStatus.text = "Start fehlgeschlagen: ${error.message}"
+                setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
             }
         })
         onDeviceCard.addView(action("STREAMING PAUSIEREN") {
@@ -655,9 +730,9 @@ class MainActivity : Activity() {
         ))
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
-        if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") {
-            mainHandler.removeCallbacks(statusPoll)
-            mainHandler.post(statusPoll)
+        val trainingState = trainingPrefs.getString("status", "idle") ?: "idle"
+        if (trainingState == "starting" || trainingState == "running" || trainingState == "cancelling") {
+            startTrainingStatusPolling()
         }
         trainingContent.addView(text(
             "Hinweis: Dieser Prototyp validiert Streaming und ein kleines selbstüberwachtes Temporalmodell. Das große Zypher-Video-Modell und die Videogenerierung sind weiterhin nicht trainiert oder freigeschaltet.",
@@ -974,6 +1049,8 @@ class MainActivity : Activity() {
         if (!testRunning) worker.shutdownNow()
         mainHandler.removeCallbacks(benchmarkWatchdog)
         try { unregisterReceiver(benchmarkReceiver) } catch (_: IllegalArgumentException) { }
+        trainingPrefs.unregisterOnSharedPreferenceChangeListener(trainingPrefsListener)
+        mainHandler.removeCallbacks(trainingStatusPoll)
         server?.stop()
         server = null
         super.onDestroy()
