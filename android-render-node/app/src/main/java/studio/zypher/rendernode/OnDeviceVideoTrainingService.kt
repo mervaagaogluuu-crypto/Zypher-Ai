@@ -137,8 +137,19 @@ class OnDeviceVideoTrainingService : Service() {
                     retriever.setDataSource(dataSource)
                     durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
+                    var durationReader = "MediaMetadataRetriever"
                     if (durationMs < 250L) {
-                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime")
+                        // Some MP4 containers expose frames to MediaMetadataRetriever but
+                        // omit its duration metadata. Probe the same bounded HTTP source with
+                        // MediaExtractor, using a separate range reader so the retriever's
+                        // random-access state remains untouched.
+                        val fallback = readDurationWithMediaExtractor(videoUrl)
+                        durationMs = fallback.first
+                        if (mime == "unbekannt") mime = fallback.second
+                        durationReader = "MediaExtractor"
+                    }
+                    if (durationMs < 250L) {
+                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime · geprüft mit MediaMetadataRetriever und MediaExtractor")
                     }
 
                     val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
@@ -266,6 +277,32 @@ class OnDeviceVideoTrainingService : Service() {
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
+        }
+    }
+
+    /**
+     * Fallback duration probe for MP4s whose duration atom is not surfaced by
+     * MediaMetadataRetriever. MediaExtractor reads the container track format
+     * through the same bounded HTTP-range source; no file is materialized.
+     */
+    private fun readDurationWithMediaExtractor(videoUrl: String): Pair<Long, String> {
+        val probeSource = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(probeSource)
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (!mime.startsWith("video/")) continue
+                val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    format.getLong(MediaFormat.KEY_DURATION)
+                } else 0L
+                if (durationUs >= 250_000L) return (durationUs / 1000L) to mime
+            }
+            throw IllegalStateException("MediaExtractor findet keine Videospur mit gültiger Dauer.")
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+            try { probeSource.close() } catch (_: Exception) {}
         }
     }
 

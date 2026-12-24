@@ -1,6 +1,6 @@
 # Zypher AI Android App
 
-**App version:** 1.9.9 · **Version code:** 62  
+**App version:** 1.9.10 · **Version code:** 63  
 **Core:** 0.15 bounded streaming learning prototype · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
@@ -88,7 +88,7 @@ Core 0.10 produces provenance-tracked frame sequences, not latent tensors or a t
 
 - Reads approved public MP4 clips through HTTP byte ranges using Android `MediaDataSource`; sources without HTTP 206 range support are rejected rather than downloaded in full.
 - Keeps at most four 256-KB network blocks in an in-memory LRU cache (maximum 1 MiB of compressed source data).
-- Uses Android `MediaMetadataRetriever` to inspect sampled frames directly from the stream. Decoded bitmaps are reduced to 8×8 luminance features and recycled immediately.
+- Uses Android `MediaMetadataRetriever` to inspect sampled frames directly from the stream. If container duration metadata is missing, a separate `MediaExtractor` range probe reads the video-track duration without downloading or persisting the MP4. Decoded bitmaps are reduced to 8×8 luminance features and recycled immediately.
 - Trains a small self-supervised 64-to-64 temporal luminance predictor on-device using consecutive frames.
 - Persists only the compact model weights/bias, training-step count, resumable clip checkpoint and source/license provenance. It does not persist original videos, extracted frames or per-clip tensors.
 - The initial enabled source remains Animation2Code (CC BY 4.0), subject to dataset-card license and creator-provenance checks. This is a pipeline/learning proof of concept, not a trained diffusion model or video generator.

@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.9.9 Core 0.15 Streaming Learning Android Render Node
+name: Build Zypher AI 1.9.10 Core 0.15 Streaming Learning Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.15 validates bounded HTTP-range streaming, on-device learning and Android APK packaging.
 

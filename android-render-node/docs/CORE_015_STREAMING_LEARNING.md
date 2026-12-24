@@ -18,7 +18,10 @@ trainable model and resumable progress.
 4. Keep at most four 256-KiB blocks in an in-memory LRU (maximum 1 MiB of
    compressed source data). Android's media framework may have additional
    internal decoder buffers; the application does not write the source MP4.
-5. Decode up to 12 sampled frames per clip with `MediaMetadataRetriever`.
+5. Read duration with `MediaMetadataRetriever`. If it reports zero or missing
+   duration, probe the video track with a separate `MediaExtractor` backed by
+   another bounded HTTP-range reader. No complete file is downloaded.
+6. Decode up to 12 sampled frames per clip with `MediaMetadataRetriever`.
    Convert each frame to an 8×8 luminance feature vector and recycle the bitmap.
 6. Train a small 64-to-64 next-frame luminance predictor using online gradient
    descent.
@@ -61,6 +64,6 @@ than downloading the full file.
 ## Verification
 
 The CI contract test checks the no-full-download path, range enforcement,
-bounded application cache, frame-to-model path and weights/checkpoint-only
-persistence. The Android workflow then compiles the APK. Real codec/network
+bounded application cache, the MediaExtractor duration fallback, frame-to-model
+path and weights/checkpoint-only persistence. The Android workflow then compiles the APK. Real codec/network
 compatibility still requires testing on the Samsung Galaxy S26 Ultra.

@@ -14,6 +14,9 @@ stream_pipeline = service[start:end]
 checks = {
     "stream pipeline uses Android MediaDataSource": "HttpRangeMediaDataSource(videoUrl)" in stream_pipeline,
     "stream pipeline gives MediaMetadataRetriever the range source": "retriever.setDataSource(dataSource)" in stream_pipeline,
+    "zero-duration metadata uses MediaExtractor fallback": "readDurationWithMediaExtractor(videoUrl)" in stream_pipeline,
+    "duration fallback uses a separate bounded HTTP-range source": "HttpRangeMediaDataSource(videoUrl)" in service and "extractor.setDataSource(probeSource)" in service,
+    "duration fallback reads the video track duration in microseconds": "MediaFormat.KEY_DURATION" in service and "durationUs / 1000L" in service,
     "stream pipeline trains from decoded frames": "learner.observe(scaled)" in stream_pipeline,
     "stream pipeline persists model weights": "learner.save()" in stream_pipeline,
     "stream pipeline does not download the full video": "downloadFile(videoPath" not in stream_pipeline,
