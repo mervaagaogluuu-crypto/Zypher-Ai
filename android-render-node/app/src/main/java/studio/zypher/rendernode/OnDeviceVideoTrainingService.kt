@@ -461,6 +461,7 @@ class OnDeviceVideoTrainingService : Service() {
         var inputSamples = 0
         var decodedOutputs = 0
         var imageOutputs = 0
+        var nullImageOutputs = 0
         var lastSampleSize = -1
         var lastSampleTimeUs = -1L
         var lastSampleFlags = 0
@@ -484,15 +485,11 @@ class OnDeviceVideoTrainingService : Service() {
                     decoder = if (codecName == null) MediaCodec.createDecoderByType(trackMime)
                         else MediaCodec.createByCodecName(codecName)
 
-                    // Request image-compatible flexible YUV output where supported.
+                    // This app has minSdk 29. Android documents flexible YUV 4:2:0
+                    // output support for all video codecs on API 22+, and this is
+                    // required because frames are consumed through getOutputImage().
                     val flexibleYuv = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
-                    val supportsFlexibleYuv = try {
-                        decoder.codecInfo.getCapabilitiesForType(trackMime).colorFormats
-                            .any { it == flexibleYuv }
-                    } catch (_: Exception) { false }
-                    if (supportsFlexibleYuv) {
-                        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, flexibleYuv)
-                    }
+                    format.setInteger(MediaFormat.KEY_COLOR_FORMAT, flexibleYuv)
                     decoder.configure(format, null, null, 0)
                     decoder.start()
                     break
@@ -554,6 +551,9 @@ class OnDeviceVideoTrainingService : Service() {
                                 imageOutputs++
                                 targetIndex++
                             } finally { image.close() }
+                        } else {
+                            // Do not silently hide a decoder/output-format mismatch.
+                            nullImageOutputs++
                         }
                     }
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEos = true
@@ -566,7 +566,7 @@ class OnDeviceVideoTrainingService : Service() {
                 }
             }
             val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
-            return frames to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs images=$imageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
+            return frames to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs images=$imageOutputs nullImages=$nullImageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
         } catch (error: Throwable) {
             if (error is InterruptedException) throw error
             return 0 to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
@@ -590,17 +590,22 @@ class OnDeviceVideoTrainingService : Service() {
         val yBuffer = yPlane.buffer
         val uBuffer = uPlane.buffer
         val vBuffer = vPlane.buffer
-        val pixels = IntArray(width * height)
+        // Downsample while converting. Allocating a full-resolution ARGB array
+        // and bitmap for a 4K frame can exceed the app heap on a phone.
+        val ratio = minOf(1f, 384f / width, 384f / height)
+        val outputWidth = (width * ratio).toInt().coerceAtLeast(1)
+        val outputHeight = (height * ratio).toInt().coerceAtLeast(1)
+        val pixels = IntArray(outputWidth * outputHeight)
         var out = 0
-        for (row in 0 until height) {
-            val sourceY = row + crop.top
+        for (row in 0 until outputHeight) {
+            val sourceY = crop.top + (row * height / outputHeight)
             val yRow = sourceY * yPlane.rowStride
             val uvRow = (sourceY / 2) * uPlane.rowStride
-            for (col in 0 until width) {
-                val x = col + crop.left
+            val vRow = (sourceY / 2) * vPlane.rowStride
+            for (col in 0 until outputWidth) {
+                val x = crop.left + (col * width / outputWidth)
                 val yy = (yBuffer.get(yRow + x * yPlane.pixelStride).toInt() and 0xff) - 16
                 val u = (uBuffer.get(uvRow + (x / 2) * uPlane.pixelStride).toInt() and 0xff) - 128
-                val vRow = (sourceY / 2) * vPlane.rowStride
                 val v = (vBuffer.get(vRow + (x / 2) * vPlane.pixelStride).toInt() and 0xff) - 128
                 val y = yy.coerceAtLeast(0) * 298
                 val r = ((y + 409 * v + 128) shr 8).coerceIn(0, 255)
@@ -609,18 +614,12 @@ class OnDeviceVideoTrainingService : Service() {
                 pixels[out++] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
-        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(pixels, outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         try {
-            val scaled = if (width > 384 || height > 384) {
-                val ratio = minOf(384f / width, 384f / height)
-                Bitmap.createScaledBitmap(bitmap, (width * ratio).toInt().coerceAtLeast(1), (height * ratio).toInt().coerceAtLeast(1), true)
-            } else bitmap
-            try {
-                FileOutputStream(target).use { output ->
-                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw IllegalStateException("MediaCodec-JPEG konnte nicht geschrieben werden")
-                    output.fd.sync()
-                }
-            } finally { if (scaled !== bitmap) scaled.recycle() }
+            FileOutputStream(target).use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw IllegalStateException("MediaCodec-JPEG konnte nicht geschrieben werden")
+                output.fd.sync()
+            }
         } finally { bitmap.recycle() }
     }
 
