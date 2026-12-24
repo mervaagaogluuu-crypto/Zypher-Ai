@@ -745,7 +745,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("stream_mode", "verified_local_file")
                 .put("raw_video_saved", false)
                 .put("frames_saved", false)
-                .put("split", "test"))
+                .put("split", if (catalogCandidate != null) "train" else "test"))
             checkpoint.put("records", records)
             saveStreamingCheckpoint(checkpoint)
             update(
