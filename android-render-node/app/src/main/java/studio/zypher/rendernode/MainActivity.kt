@@ -926,7 +926,13 @@ class MainActivity : Activity() {
                         if (ogg != null) {
                             append("Ogg-Analyse: ").append(ogg.optInt("streamCount")).append(" logische Streams · ")
                                 .append(ogg.optInt("pagesScanned")).append(" Seiten untersucht · ")
-                                .append(ogg.optInt("bytesScanned")).append(" / ").append(ogg.optLong("fileBytes")).append(" Bytes gelesen · Scanlimit: 64 MiB\n")
+                                .append(ogg.optLong("fileBytes", probe.optLong("fileBytes"))).append(" Bytes gelesen · Scanlimit: 64 MiB\\n")
+                            append("Native Theora-Prüfung: ").append(if (ogg.optBoolean("nativeTheoraDecodeVerified")) {
+                                "bestanden · " + ogg.optInt("nativeTheoraFramesDecoded") + " echte Frames dekodiert"
+                            } else "nicht bestanden / nicht nachgewiesen").append("\\n")
+                            if (!ogg.optBoolean("nativeTheoraDecodeVerified")) {
+                                append("Native Decoder-Fehler: ").append(ogg.optString("nativeTheoraDecodeError", "Kein Detail verfügbar")).append("\\n")
+                            }
                             val streams = ogg.optJSONArray("streams") ?: org.json.JSONArray()
                             for (streamIndex in 0 until streams.length()) {
                                 val stream = streams.optJSONObject(streamIndex) ?: continue
