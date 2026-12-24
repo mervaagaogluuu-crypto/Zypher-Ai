@@ -39,6 +39,13 @@ checks = {
     "streaming training measures and verifies persisted parameter changes": "learner.measureChange(beforeModel)" in stream_pipeline and "persistedHash != modelDelta.afterSha256" in stream_pipeline,
     "streaming checkpoint records verified model fingerprint": '"model_sha256"' in stream_pipeline and '"model_persistence_verified", true' in stream_pipeline,
     "checkpoint explicitly records that videos and frames are not saved": '.put("raw_video_saved", false)' in stream_pipeline and '.put("frames_saved", false)' in stream_pipeline,
+    "web URL import is exposed in the Training UI": 'action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN")' in main and "EXTRA_WEB_VIDEO_URL" in main,
+    "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service,
+    "web downloader accepts only HTTP and HTTPS URLs without embedded credentials": 'scheme !in setOf("https", "http")' in service and "parsed.userInfo != null" in service,
+    "web downloader rejects non-video page content types": "contentType.startsWith(\"video/\")" in service and "Content-Type:" in service,
+    "web downloader enforces the 512 MiB size cap and disk reserve": "total > MAX_VIDEO_FILE_BYTES" in service and "64L * 1024L * 1024L" in service,
+    "web source is deleted after local processing": "finally {\n            downloaded.delete()" in service,
+    "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "geschützte Plattformstreams" in main,
 }
 
 main = (APP / "MainActivity.kt").read_text(encoding="utf-8")
