@@ -30,7 +30,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.28 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
+ * Core 0.29 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -46,7 +46,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.28 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.29 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -83,6 +83,8 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
                 .putString("status", "running")
                 .putInt("progress", 0)
+                .putLong("run_started_elapsed_ms", SystemClock.elapsedRealtime())
+                .putLong("run_finished_elapsed_ms", 0L)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
             val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData, intentDurationMs) }, "ZypherOnDeviceData")
@@ -838,7 +840,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (hasTheora) {
                 var decodedFrames = emptyList<TheoraDecoder.DecodedFrame>()
                 try {
-                    decodedFrames = TheoraDecoder.decodeFrames(file, 2, 64)
+                    decodedFrames = TheoraDecoder.decodeFrames(file, 24, 96)
                     val firstFrame = decodedFrames.firstOrNull()
                     val durationUs = firstFrame?.durationUs ?: 0L
                     oggAnalysis.put("nativeTheoraDecodeVerified", decodedFrames.size >= 2)
@@ -1889,9 +1891,13 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     private fun update(title: String, message: String, progress: Int, status: String) {
-        prefs.edit().putString("title", title).putString("message", message)
+        val editor = prefs.edit().putString("title", title).putString("message", message)
             .putInt("progress", progress).putString("status", status)
-            .putLong("updated_at", System.currentTimeMillis()).apply()
+            .putLong("updated_at", System.currentTimeMillis())
+        if (status == "completed" || status == "failed" || status == "paused") {
+            editor.putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
+        }
+        editor.apply()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification(title, message, progress))
     }
