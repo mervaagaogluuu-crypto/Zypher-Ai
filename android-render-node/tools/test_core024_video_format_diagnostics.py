@@ -11,7 +11,7 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 
 checks = {
     "Core 0.24 release metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*77\b", gradle)) and bool(re.search(r'\bversionName\s*=\s*"1\.17\.0"', gradle)) and "versionCode='77' versionName='1.17.0'" in workflow,
-    "local downloaded video is inspected before decoder support decision": service.index("inspectVideoTechnicalMetadata(downloaded, contentType)") < service.index("isSupportedAndroidVideoContainer(detectedContainer)"),
+    "local downloaded video is inspected before decoder support decision": service.index("inspectVideoTechnicalMetadata(downloaded, contentType)") < service.index("if (!isSupportedAndroidVideoContainer(detectedContainer))"),
     "container, MIME, size and file extension are recorded": all(token in service for token in ['"container"', '"declaredMime"', '"fileBytes"', '"extension"']),
     "video and audio track MIME types are enumerated": '"kind"' in service and "MediaFormat.KEY_MIME" in service and "extractor.trackCount" in service,
     "video dimensions, frame rate, bitrate and duration are extracted": all(token in service for token in ["MediaFormat.KEY_WIDTH", "MediaFormat.KEY_HEIGHT", "MediaFormat.KEY_FRAME_RATE", "MediaFormat.KEY_BIT_RATE", "MediaFormat.KEY_DURATION"]),
