@@ -452,6 +452,16 @@ class OnDeviceVideoTrainingService : Service() {
                     extractor.selectTrack(i)
                     decoder = if (codecName == null) MediaCodec.createDecoderByType(trackMime)
                         else MediaCodec.createByCodecName(codecName)
+
+                    // Request image-compatible flexible YUV output where supported.
+                    val flexibleYuv = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                    val supportsFlexibleYuv = try {
+                        decoder.codecInfo.getCapabilitiesForType(trackMime).colorFormats
+                            .any { it == flexibleYuv }
+                    } catch (_: Exception) { false }
+                    if (supportsFlexibleYuv) {
+                        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, flexibleYuv)
+                    }
                     decoder.configure(format, null, null, 0)
                     decoder.start()
                     break
