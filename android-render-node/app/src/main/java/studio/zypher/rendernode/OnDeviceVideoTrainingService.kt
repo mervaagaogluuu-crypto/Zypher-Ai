@@ -844,13 +844,13 @@ class OnDeviceVideoTrainingService : Service() {
                     oggAnalysis.put("nativeTheoraDecodeVerified", decodedFrames.size >= 2)
                         .put("nativeTheoraFramesDecoded", decodedFrames.size)
                         .put("nativeTheoraDurationUs", durationUs)
-                        .put("nativeTheoraWidth", firstFrame?.bitmap?.width ?: 0)
-                        .put("nativeTheoraHeight", firstFrame?.bitmap?.height ?: 0)
+                        .put("nativeTheoraWidth", firstFrame?.sourceWidth ?: 0)
+                        .put("nativeTheoraHeight", firstFrame?.sourceHeight ?: 0)
                         .put("nativeTheoraFrameRateNumerator", firstFrame?.frameRateNumerator ?: 0)
                         .put("nativeTheoraFrameRateDenominator", firstFrame?.frameRateDenominator ?: 1)
                     if (firstFrame != null) {
-                        report.put("width", firstFrame.bitmap.width)
-                            .put("height", firstFrame.bitmap.height)
+                        report.put("width", firstFrame.sourceWidth)
+                            .put("height", firstFrame.sourceHeight)
                             .put("durationMs", durationUs / 1000L)
                             .put("nativeTheoraFrameRate", firstFrame.frameRateNumerator.toString() + "/" + firstFrame.frameRateDenominator)
                     }
@@ -1187,8 +1187,8 @@ class OnDeviceVideoTrainingService : Service() {
                 if (isOgg) {
                     val firstFrame = theoraFrames.first()
                     mime = "video/theora"
-                    width = firstFrame.bitmap.width.toString()
-                    height = firstFrame.bitmap.height.toString()
+                    width = firstFrame.sourceWidth.toString()
+                    height = firstFrame.sourceHeight.toString()
                     durationMs = firstFrame.durationUs / 1000L
                 } else {
                     retriever!!.setDataSource(videoFile.absolutePath)
