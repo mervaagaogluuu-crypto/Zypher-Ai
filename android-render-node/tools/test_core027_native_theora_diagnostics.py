@@ -16,7 +16,8 @@ checks = {
     "Kotlin preserves native exception details for the inventory report": "nativeDecodeFrames" in KOTLIN_TEXT and "Theora-Softwaredecoder konnte den Ogg-Stream nicht öffnen" in KOTLIN_TEXT,
     "Inventory records the native decoder exception and requires two actual frames": "nativeTheoraDecodeError" in SERVICE and "decodedFrames.size >= 2" in SERVICE,
     "Internet Archive Ogg MIME types are accepted for content sniffing": all(token in SERVICE for token in ['"application/ogg"', '"application/x-ogg"', '"audio/ogg"', '".ogv"']),
-    "Web downloads persist HTTP, MIME, final URL and received-byte diagnostics": all(token in SERVICE for token in ['"last_download_http"', '"last_download_mime"', '"last_download_final_url"', '"last_download_bytes"', '"last_download_declared_bytes"']),
+    "Web downloads persist response diagnostics before MIME rejection and retain failures": all(token in SERVICE for token in ['"last_download_http"', '"last_download_mime"', '"last_download_final_url"', '"last_download_bytes"', '"last_download_declared_bytes"', '"last_download_error"', '"last_download_exception"']) and "connection.errorStream" in SERVICE,
+    "Source diagnostic UI displays HTTP, MIME, final URL, declared and received bytes plus exception": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ['"HTTP-Status: "', '"Antwort-MIME: "', '"Finale URL: "', '"Deklarierte Bytes: "', '"Download-Ausnahme: "', '"Download-Fehler: "']),
     "Ogg remains blocked until native Theora decoding is verified": 'optBoolean("nativeTheoraDecodeVerified", false) == true' in SERVICE,
     "Ogg scan reports actual bytes, configured limit and incomplete scans": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
 }
