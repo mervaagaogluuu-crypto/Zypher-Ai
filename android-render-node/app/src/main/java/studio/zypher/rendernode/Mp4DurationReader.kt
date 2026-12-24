@@ -15,7 +15,7 @@ internal object Mp4DurationReader {
     private const val MAX_MOOV_BYTES = 32L * 1024L * 1024L
     private const val HEADER_BYTES = 16
 
-    private data class Box(val type: String, val payload: Long, val end: Long)
+    private data class Box(val type: String, val start: Long, val payload: Long, val end: Long)
 
     fun read(source: MediaDataSource): Pair<Long, String> {
         val fileSize = source.size
@@ -33,7 +33,7 @@ internal object Mp4DurationReader {
             offset = box.end
         }
         val movie = moov ?: throw IOException("MP4 enthält keine auffindbare moov-Box (Dateigröße=$fileSize Bytes).")
-        val moovSize = movie.end - (movie.payload - headerSize(source, movie.payload))
+        val moovSize = movie.end - movie.start
         if (moovSize > MAX_MOOV_BYTES) throw IOException("MP4-moov-Metadaten überschreiten das 32-MB-Limit.")
         val movieChildren = children(source, movie)
         val mvhd = movieChildren.firstOrNull { it.type == "mvhd" }
@@ -53,12 +53,6 @@ internal object Mp4DurationReader {
             return movieDuration.first to "video/mp4"
         }
         throw IOException("MP4 moov-Box gefunden, aber mvhd/mdhd enthält keine gültige Dauer oder Videospur.")
-    }
-
-    private fun headerSize(source: MediaDataSource, payload: Long): Long {
-        val start = payload - 8L
-        val size32 = u32(read(source, start, 8), 0)
-        return if (size32 == 1L) 16L else 8L
     }
 
     private fun children(source: MediaDataSource, parent: Box): List<Box> {
@@ -98,7 +92,7 @@ internal object Mp4DurationReader {
         if (boxSize < headerSize || offset > parentEnd - boxSize) {
             throw IOException("Ungültige MP4-Box '$type' bei Byte $offset (Größe=$boxSize).")
         }
-        return Box(type, offset + headerSize, offset + boxSize)
+        return Box(type, offset, offset + headerSize, offset + boxSize)
     }
 
     private fun handlerType(source: MediaDataSource, box: Box): String {
