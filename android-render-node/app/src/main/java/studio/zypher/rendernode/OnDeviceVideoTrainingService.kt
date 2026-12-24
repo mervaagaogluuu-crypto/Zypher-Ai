@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.20 source-aware web ingestion and verifiable on-device learning.
+ * Core 0.21 source-aware web ingestion with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -43,7 +43,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.19 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.21 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -69,6 +69,7 @@ class OnDeviceVideoTrainingService : Service() {
             val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
             val webVideoUrl = intent.getStringExtra(EXTRA_WEB_VIDEO_URL)
             val autonomousCatalog = intent.getBooleanExtra(EXTRA_AUTONOMOUS_CATALOG, false)
+            val allowMobileData = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
@@ -80,7 +81,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .putInt("progress", 0)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
-            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog) }, "ZypherOnDeviceData")
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         } else if (intent?.action == ACTION_START && workerActive) {
@@ -89,13 +90,13 @@ class OnDeviceVideoTrainingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false, allowMobileData: Boolean = false) {
         try {
             // Recover temporary video files left behind by a force-stop or process crash.
             // Current-run files do not exist yet at this point.
             cleanupLegacyVideoArtifacts()
             if (autonomousCatalog) {
-                processAutonomousCatalog()
+                processAutonomousCatalog(allowMobileData)
                 return
             }
             if (!webVideoUrl.isNullOrBlank()) {
@@ -350,7 +351,7 @@ class OnDeviceVideoTrainingService : Service() {
         return "https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded"
     }
 
-    private fun checkStreamingStorage() {
+    private fun checkStreamingStorage(allowMobileData: Boolean = false) {
         val free = filesDir.usableSpace
         if (free < 64L * 1024L * 1024L) {
             throw IllegalStateException("Weniger als 64 MB freier Speicher. Streaming wird vorsorglich gestoppt.")
@@ -358,8 +359,15 @@ class OnDeviceVideoTrainingService : Service() {
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val network = connectivity.activeNetwork
         val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
-        if (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
-            throw IllegalStateException("Bitte WLAN verbinden. Streaming-Training startet nicht über mobile Daten.")
+        val onWifi = capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        val onCellular = capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        if (!onWifi && !(allowMobileData && onCellular)) {
+            val reason = if (onCellular) {
+                "Mobile Daten wurden für diesen Lauf nicht freigegeben. Bitte WLAN verbinden oder den Lauf mit ausdrücklicher Datenfreigabe neu starten."
+            } else {
+                "Keine geeignete Netzwerkverbindung. Bitte WLAN verbinden oder mobile Daten für diesen Lauf ausdrücklich freigeben."
+            }
+            throw IllegalStateException(reason)
         }
         val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra("level", -1) ?: -1
@@ -499,9 +507,10 @@ class OnDeviceVideoTrainingService : Service() {
      * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
      * Completed catalog IDs are checkpointed after each successful clip.
      */
-    private fun processAutonomousCatalog() {
-        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · WLAN erforderlich · maximal 4 Videos pro Lauf.", 2, "running")
-        checkStreamingStorage()
+    private fun processAutonomousCatalog(allowMobileData: Boolean) {
+        val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
+        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · $networkLabel · maximal 4 Videos pro Lauf.", 2, "running")
+        checkStreamingStorage(allowMobileData)
         val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
         var activePage = catalogPage
         var candidates = WebVideoCatalog.discover(8, catalogPage)
@@ -534,6 +543,7 @@ class OnDeviceVideoTrainingService : Service() {
                 "running"
             )
             try {
+                checkStreamingStorage(allowMobileData)
                 processPublicWebVideo(candidate.mediaUrl, false, candidate)
                 completedSet.add(candidate.id)
                 val updated = JSONArray()
@@ -623,7 +633,7 @@ class OnDeviceVideoTrainingService : Service() {
                 readTimeout = 30_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.13.0 (on-device video ingestion)")
+                setRequestProperty("User-Agent", "ZypherAI/1.14.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/octet-stream;q=0.9,*/*;q=0.1")
             }
             try {
@@ -1477,6 +1487,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_LOCAL_VIDEO_URI = "studio.zypher.rendernode.extra.LOCAL_VIDEO_URI"
         const val EXTRA_WEB_VIDEO_URL = "studio.zypher.rendernode.extra.WEB_VIDEO_URL"
         const val EXTRA_AUTONOMOUS_CATALOG = "studio.zypher.rendernode.extra.AUTONOMOUS_CATALOG"
+        const val EXTRA_ALLOW_MOBILE_DATA = "studio.zypher.rendernode.extra.ALLOW_MOBILE_DATA"
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"

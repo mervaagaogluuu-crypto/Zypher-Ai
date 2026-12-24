@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.20"
+            text = "ON-DEVICE AI  ·  CORE 0.21"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -697,15 +697,19 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
                 return@action
             }
+            val networkOptions = arrayOf("Nur WLAN verwenden", "Mobile Daten für diesen Lauf erlauben")
+            var allowMobileData = false
             AlertDialog.Builder(this)
-                .setTitle("Autonomes Web-Training")
-                .setMessage("Zypher durchsucht Internet Archive und Wikimedia Commons nach öffentlich verfügbaren Animationsvideos mit unterstützter Lizenz. Geeignete Dateien werden automatisch heruntergeladen, lokal verarbeitet und danach gelöscht. Es werden bis zu 16 Kandidaten geprüft und maximal 4 Videos pro Lauf mit jeweils höchstens 100 MB verarbeitet. WLAN und ausreichender Akkustand sind erforderlich. Keine Logins, DRM-Umgehung oder privaten Plattformfeeds.")
+                .setTitle("Netzwerkfreigabe für Web-Training")
+                .setMessage("Zypher durchsucht öffentliche Videokataloge und lädt passende Videos direkt auf dein Smartphone. Mobile Daten können je nach Videogröße Datenvolumen verbrauchen. Deine Auswahl gilt nur für diesen Trainingslauf.")
+                .setSingleChoiceItems(networkOptions, 0) { _, selected -> allowMobileData = selected == 1 }
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Suche und Lernen starten") { _, _ ->
                     beginTrainingStatus("Autonomes Web-Training", "Öffentliche Kataloge werden durchsucht. Geeignete Videos werden automatisch geladen und lokal gelernt …")
                     val catalogIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                         .setAction(OnDeviceVideoTrainingService.ACTION_START)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
                         .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
                     try {
                         startForegroundService(catalogIntent)
@@ -814,6 +818,34 @@ class MainActivity : Activity() {
                 .setPositiveButton("Schließen", null).setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Quellen- und Fehlerdiagnose", details))
+                }.show()
+        })
+        onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
+            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
+            val checkpoint = runCatching {
+                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
+            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+            val currentSnapshot = learner.captureSnapshot()
+            val savedHash = checkpoint.optString("model_sha256", "")
+            val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
+            val details = buildString {
+                append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
+                append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
+                append("Veränderte Parameter (letzter Clip): ")
+                    .append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("/")
+                    .append(checkpoint.optInt("model_parameter_count", 4160)).append("\n")
+                append("L2-Parameteränderung: ").append(checkpoint.optDouble("model_delta_l2_last_clip", 0.0)).append("\n")
+                append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
+                append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
+                append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
+                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
+            }
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.21").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Details kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
         onDeviceCard.addView(trainingStorage)

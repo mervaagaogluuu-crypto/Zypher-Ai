@@ -1,0 +1,33 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app" / "src" / "main"
+JAVA = APP / "java" / "studio" / "zypher" / "rendernode"
+service = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
+workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
+icon = APP / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml"
+icon_round = APP / "res" / "mipmap-anydpi-v26" / "ic_launcher_round.xml"
+foreground = APP / "res" / "drawable" / "zypher_icon_foreground.xml"
+colors = APP / "res" / "values" / "colors.xml"
+
+checks = {
+    "Core 0.21 app version metadata is consistent": "versionCode = 73" in gradle and 'versionName = "1.14.0"' in gradle and "versionCode='73' versionName='1.14.0'" in workflow,
+    "mobile data consent is explicitly asked for each autonomous run": "Mobile Daten für diesen Lauf erlauben" in main and "setSingleChoiceItems(networkOptions" in main,
+    "mobile data choice is passed to the foreground service": "EXTRA_ALLOW_MOBILE_DATA, allowMobileData" in main and "EXTRA_ALLOW_MOBILE_DATA" in service,
+    "cellular transport is rejected unless explicitly allowed": "TRANSPORT_CELLULAR" in service and "allowMobileData && onCellular" in service,
+    "network policy is rechecked before every autonomous candidate": service.count("checkStreamingStorage(allowMobileData)") >= 2,
+    "model status reads the durable checkpoint and reloads the learner": "streaming-checkpoint.json" in main and 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in main,
+    "model status displays size, steps, parameter changes, hashes and reload verification": all(token in main for token in ["Modellgröße:", "Trainingsschritte:", "Veränderte Parameter", "Gespeicherter Modellhash:", "Hash nach erneutem Laden:", "Wiederherstellung geprüft:"]),
+    "launcher manifest points to adaptive icon resources": 'android:icon="@mipmap/ic_launcher"' in manifest and 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest,
+    "adaptive launcher icon and violet Z foreground assets exist": icon.is_file() and icon_round.is_file() and foreground.is_file() and colors.is_file(),
+    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow and "feat/1.14.0-core-021-model-proof-mobile-data-icon" in workflow,
+}
+failed = [name for name, passed in checks.items() if not passed]
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Core 0.21 model proof/mobile-data/icon contract failed: " + "; ".join(failed))
+print(f"Core 0.21 contract PASS · {len(checks)} checks")
