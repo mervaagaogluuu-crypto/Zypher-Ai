@@ -12,7 +12,7 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 
 checks = {
     "Core 0.23 version code and name match": "versionCode = 79" in gradle and 'versionName = "1.19.0"' in gradle,
-    "UI advertises Core 0.23": "CORE 0.25" in main,
+    "UI advertises Core 0.26": "CORE 0.26" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
