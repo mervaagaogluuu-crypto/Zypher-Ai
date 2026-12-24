@@ -124,30 +124,29 @@ class OnDeviceVideoTrainingService : Service() {
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadata = fetchMetadata(metadataPath)
                 val effectiveLicense = validateRights(metadata, datasetRights.license)
-                val videoUrl = streamVideoUrl(videoPath)
-                val dataSource = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
+                val cachedVideo = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
+                val fileBytes = cachedVideo.length()
+                val videoSha256 = sha256(cachedVideo)
                 val retriever = MediaMetadataRetriever()
                 var extracted = 0
-                var streamBytes = 0L
+                var streamBytes = fileBytes
                 var durationMs = 0L
                 var mime = "unbekannt"
+                var durationReader = "MediaMetadataRetriever (lokale Cache-Datei)"
                 try {
-                    // MediaMetadataRetriever reads random byte ranges through our bounded
-                    // in-memory MediaDataSource. A server without HTTP 206 support is rejected.
-                    retriever.setDataSource(dataSource)
+                    // Decode only from a complete, size-checked local file. This removes
+                    // HTTP redirect/range semantics from Android's MP4 demuxer entirely.
+                    retriever.setDataSource(cachedVideo.absolutePath)
                     durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
-                    var durationReader = "MediaMetadataRetriever"
                     if (durationMs < 250L) {
-                        // Read ISO-BMFF timing atoms directly. Unlike platform extractors,
-                        // this also handles MP4s with a trailing moov atom after a large mdat.
-                        val fallback = readDurationFromMp4(videoUrl)
+                        val fallback = readDurationFromMp4(cachedVideo)
                         durationMs = fallback.first
                         if (mime == "unbekannt") mime = fallback.second
-                        durationReader = "MP4 mvhd/mdhd parser"
+                        durationReader = "ISO-BMFF mvhd/mdhd (lokale Cache-Datei)"
                     }
                     if (durationMs < 250L) {
-                        throw IllegalStateException("Stream ohne lesbare Videodauer: $clipId · Dauer=${durationMs}ms · MIME=$mime · geprüft mit MediaMetadataRetriever und ISO-BMFF mvhd/mdhd parser")
+                        throw IllegalStateException("Lokale MP4-Datei ohne lesbare Dauer: $clipId · Dauer=${durationMs}ms · MIME=$mime · Bytes=$fileBytes · SHA-256=$videoSha256 · Dauerleser=$durationReader")
                     }
 
                     val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
@@ -162,49 +161,32 @@ class OnDeviceVideoTrainingService : Service() {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
                         val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
                         var bitmap: Bitmap? = null
-                        var lastError: String? = null
                         for (option in options) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                                try {
-                                    bitmap = retriever.getScaledFrameAtTime(timeUs, option, 128, 128)
-                                } catch (error: Exception) {
-                                    lastError = error.message
-                                }
+                                try { bitmap = retriever.getScaledFrameAtTime(timeUs, option, 128, 128) } catch (_: Exception) {}
                             }
                             if (bitmap == null) {
-                                try {
-                                    bitmap = retriever.getFrameAtTime(timeUs, option)
-                                } catch (error: Exception) {
-                                    lastError = error.message
-                                }
+                                try { bitmap = retriever.getFrameAtTime(timeUs, option) } catch (_: Exception) {}
                             }
                             if (bitmap != null) break
                         }
                         val original = bitmap ?: continue
                         val scaled = if (original.width > 128 || original.height > 128) {
                             val ratio = minOf(128f / original.width, 128f / original.height)
-                            Bitmap.createScaledBitmap(
-                                original,
-                                (original.width * ratio).toInt().coerceAtLeast(1),
-                                (original.height * ratio).toInt().coerceAtLeast(1),
-                                true
-                            ).also { if (it !== original) original.recycle() }
+                            Bitmap.createScaledBitmap(original, (original.width * ratio).toInt().coerceAtLeast(1),
+                                (original.height * ratio).toInt().coerceAtLeast(1), true)
+                                .also { if (it !== original) original.recycle() }
                         } else original
-                        try {
-                            learner.observe(scaled)
-                            extracted++
-                        } finally {
-                            scaled.recycle()
-                        }
+                        try { learner.observe(scaled); extracted++ } finally { scaled.recycle() }
                     }
                     learner.endClip()
                     if (extracted < 2) {
-                        throw IllegalStateException("Zu wenige Frames aus HTTP-Stream extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · HTTP-Range-Bytes=${dataSource.networkBytesRead}")
+                        throw IllegalStateException("Zu wenige Frames aus lokaler Cache-Datei extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}x${retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)} · Bytes=$fileBytes · SHA-256=$videoSha256")
                     }
-                    streamBytes = dataSource.networkBytesRead
                 } finally {
                     try { retriever.release() } catch (_: Exception) {}
-                    dataSource.close()
+                    if (!cachedVideo.delete()) cachedVideo.deleteOnExit()
+                    File(cachedVideo.absolutePath + ".part").delete()
                 }
 
                 learner.save()
@@ -229,8 +211,11 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("license", effectiveLicense)
                     .put("license_source", if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
                     .put("dataset_revision", datasetRights.revision)
-                    .put("stream_mode", "http_range")
-                    .put("streamed_bytes", streamBytes)
+                    .put("stream_mode", "verified_local_cache")
+                    .put("downloaded_bytes", streamBytes)
+                    .put("video_file_bytes", fileBytes)
+                    .put("video_sha256", videoSha256)
+                    .put("duration_reader", durationReader)
                     .put("frame_count_processed", extracted)
                     .put("training_steps_after_clip", learner.trainingSteps)
                     .put("model_file", "streaming-temporal-model-v001.bin")
@@ -283,8 +268,8 @@ class OnDeviceVideoTrainingService : Service() {
      * byte ranges. It finds moov even when it follows a large mdat, then reads
      * mvhd/mdhd timing fields without asking Android extractors to infer them.
      */
-    private fun readDurationFromMp4(videoUrl: String): Pair<Long, String> {
-        val source = HttpRangeMediaDataSource(videoUrl) { cancelled.get() }
+    private fun readDurationFromMp4(videoFile: File): Pair<Long, String> {
+        val source = FileMediaDataSource(videoFile)
         return try {
             Mp4DurationReader.read(source)
         } finally {
@@ -465,7 +450,7 @@ class OnDeviceVideoTrainingService : Service() {
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
             val connection = (URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
-                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
+                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.13")
             }
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -500,7 +485,16 @@ class OnDeviceVideoTrainingService : Service() {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
             if (code == 200 && offset > 0) { part.delete(); offset = 0 }
-            var expectedFileLength = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
+            val declaredLength = connection.getHeaderFieldLong("Content-Length", -1L)
+            val declaredTotal = if (code == 206) {
+                val header = connection.getHeaderField("Content-Range") ?: ""
+                Regex("^bytes\\s+\\d+-\\d+/(\\d+)$").find(header)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
+            } else declaredLength
+            if (declaredTotal > MAX_VIDEO_FILE_BYTES) {
+                part.delete()
+                throw IllegalStateException("Video überschreitet das lokale Cache-Limit von 512 MB: $declaredTotal Bytes.")
+            }
+            var expectedFileLength = declaredLength.takeIf { it >= 0L }
             if (code == 206) {
                 val range = connection.getHeaderField("Content-Range")
                     ?: throw IllegalStateException("Fortsetzungsdownload ohne Content-Range-Header: $path")
@@ -523,6 +517,9 @@ class OnDeviceVideoTrainingService : Service() {
                         if (cancelled.get()) throw InterruptedException("Import pausiert")
                         val count = input.read(buffer)
                         if (count < 0) break
+                        if (part.length() + count > MAX_VIDEO_FILE_BYTES) {
+                            throw IllegalStateException("Video überschreitet das lokale Cache-Limit von 512 MB: $path")
+                        }
                         output.write(buffer, 0, count)
                     }
                     output.fd.sync()
@@ -1008,6 +1005,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
+        private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 12
         private const val PREFS = "zypher_ondevice_training"
         private const val CHANNEL_ID = "zypher_ondevice_training"
