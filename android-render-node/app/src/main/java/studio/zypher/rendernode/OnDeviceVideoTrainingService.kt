@@ -568,11 +568,13 @@ class OnDeviceVideoTrainingService : Service() {
         } catch (error: Throwable) {
             parseError = error.message ?: error.javaClass.simpleName
         }
-        val scanLimitReached = file.length() > bytesScanned.toLong()
+        val completeRead = bytesScanned.toLong() == file.length()
+        val scanLimitReached = !completeRead
         val pageLimitReached = pages >= 10000 && parseOffset < data.size
         val parseComplete = parseError.isBlank() && !pageLimitReached && parseOffset + 27 > data.size
         result.put("pagesScanned", pages)
             .put("bytesScanned", bytesScanned)
+            .put("completeRead", completeRead)
             .put("fileBytes", file.length())
             .put("requestedBytes", requestedBytes)
             .put("readCalls", readCalls)
@@ -583,7 +585,7 @@ class OnDeviceVideoTrainingService : Service() {
             .put("scanLimitReached", scanLimitReached)
             .put("streams", streams)
             .put("streamCount", streams.length())
-            .put("complete", readError.isBlank() && parseComplete && streams.length() > 0 && !scanLimitReached)
+            .put("complete", completeRead && readError.isBlank() && parseComplete && streams.length() > 0 && !scanLimitReached)
             .put("parseError", parseError)
         return result
     }
