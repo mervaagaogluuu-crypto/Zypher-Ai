@@ -19,6 +19,8 @@ checks = {
     "Native Theora decoder requests granule positions and converts them to timestamps":
         "th_decode_packetin(stream->decoder, &packet, &granulePosition)" in native and
         "th_granule_time(stream->decoder, granulePosition)" in native,
+    "Native Theora support is only confirmed after reading the complete file":
+        "inputReachedEof" in native and "frames.size() < 2 || !inputReachedEof" in native,
     "Native frame payload carries width, height, timestamp, frame rate and duration":
         "std::vector<uint8_t> payload(40 + rgb.size())" in native and
         "payload.data() + 32" in native and "payload.data() + 40" in native and "durationUs" in native,
