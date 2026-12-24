@@ -90,6 +90,9 @@ class OnDeviceVideoTrainingService : Service() {
 
     private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null) {
         try {
+            // Recover temporary video files left behind by a force-stop or process crash.
+            // Current-run files do not exist yet at this point.
+            cleanupLegacyVideoArtifacts()
             if (!webVideoUrl.isNullOrBlank()) {
                 processPublicWebVideo(webVideoUrl, testMode)
                 return
@@ -100,8 +103,6 @@ class OnDeviceVideoTrainingService : Service() {
             }
             update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
             checkStreamingStorage()
-            cleanupLegacyVideoArtifacts()
-
             val checkpoint = loadStreamingCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
@@ -374,6 +375,7 @@ class OnDeviceVideoTrainingService : Service() {
             file.isFile && (
                 file.name.endsWith(".animation.mp4") ||
                 file.name.endsWith(".animation.mp4.part") ||
+                file.name.startsWith("zypher_web_") ||
                 file.name.endsWith(".import") ||
                 file.name.endsWith(".metadata.json") ||
                 file.name.endsWith(".metadata.json.part")
