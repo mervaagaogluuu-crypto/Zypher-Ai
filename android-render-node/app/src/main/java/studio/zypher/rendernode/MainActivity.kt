@@ -919,6 +919,11 @@ class MainActivity : Activity() {
                         append("Dauer: ").append(probe.optString("durationMs", "unbekannt")).append(" ms · Auflösung: ")
                             .append(probe.optString("width", "?")).append("×").append(probe.optString("height", "?"))
                             .append(" · Bitrate: ").append(probe.optString("bitRate", "unbekannt")).append(" Bit/s\n")
+                        if (probe.has("nativeTheoraFrameRate")) {
+                            append("Native Theora-Metadaten: ").append(probe.optString("nativeTheoraFrameRate"))
+                                .append(" FPS · Zeitbasis aus Ogg-Granule-Positionen · Dauer ")
+                                .append(probe.optLong("durationMs")).append(" ms\\n")
+                        }
                         val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
                         for (trackIndex in 0 until tracks.length()) {
                             val track = tracks.optJSONObject(trackIndex) ?: continue
@@ -971,7 +976,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.27").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.28").setMessage(details)
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
@@ -998,7 +1003,7 @@ class MainActivity : Activity() {
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
             }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.27").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.28").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
