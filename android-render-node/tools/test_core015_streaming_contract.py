@@ -63,7 +63,7 @@ checks.update({
     "web downloader rejects non-video page content types": 'contentType.startsWith("video/")' in service and "Content-Type:" in service,
     "web downloader enforces the 512 MiB size cap and disk reserve": "total > MAX_VIDEO_FILE_BYTES" in service and "64L * 1024L * 1024L" in service,
     "web source is deleted after local processing": "downloaded.delete()" in service and "finally" in service,
-    "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "geschützte Plattformstreams" in main,
+    "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "plattformstreams" in main.lower() and "drm" in main.lower(),
     "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
     "training UI listens for status changes from the background service": "registerOnSharedPreferenceChangeListener(trainingPrefsListener)" in main,
     "every new local import resets status and progress": "beginTrainingStatus(\"Lokales Testvideo ausgewählt\"" in main and 'putString("status", "starting")' in main and 'putInt("progress", 0)' in main,
