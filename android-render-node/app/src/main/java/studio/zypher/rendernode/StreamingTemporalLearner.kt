@@ -1,0 +1,163 @@
+package studio.zypher.rendernode
+
+import android.graphics.Bitmap
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.math.tanh
+
+/**
+ * Small on-device proof-of-concept learner.
+ *
+ * It trains a 64-to-64 temporal luminance predictor from consecutive streamed
+ * frames. Only model weights, bias and the training-step counter are persisted.
+ * No frame, video, embedding or per-clip tensor is written to disk.
+ *
+ * This is a genuine trainable toy model for validating the streaming lifecycle,
+ * not Zypher's future diffusion/video-generation model.
+ */
+internal class StreamingTemporalLearner(private val directory: File) {
+    companion object {
+        private const val MAGIC = 0x5A595031 // ZYP1
+        private const val FORMAT_VERSION = 1
+        private const val SIDE = 8
+        private const val FEATURES = SIDE * SIDE
+        private const val LEARNING_RATE = 0.015f
+        private const val WEIGHT_DECAY = 0.0001f
+    }
+
+    private val weights = FloatArray(FEATURES * FEATURES)
+    private val bias = FloatArray(FEATURES)
+    private var previous: FloatArray? = null
+    var trainingSteps: Long = 0L
+        private set
+    var lastLoss: Float = 0f
+        private set
+
+    private val modelFile = File(directory, "streaming-temporal-model-v001.bin")
+
+    init {
+        directory.mkdirs()
+        load()
+    }
+
+    fun beginClip() {
+        previous = null
+    }
+
+    /** Returns true when this frame completed one self-supervised training step. */
+    fun observe(bitmap: Bitmap): Boolean {
+        val current = toFeatures(bitmap)
+        val prior = previous
+        previous = current
+        if (prior == null) return false
+        train(prior, current)
+        return true
+    }
+
+    fun endClip() {
+        previous = null
+    }
+
+    fun save() {
+        directory.mkdirs()
+        val temporary = File(modelFile.absolutePath + ".tmp")
+        DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
+            output.writeInt(MAGIC)
+            output.writeInt(FORMAT_VERSION)
+            output.writeLong(trainingSteps)
+            output.writeFloat(lastLoss)
+            weights.forEach(output::writeFloat)
+            bias.forEach(output::writeFloat)
+            output.flush()
+        }
+        try {
+            Files.move(
+                temporary.toPath(),
+                modelFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (error: Exception) {
+            temporary.delete()
+            throw IllegalStateException("Modellgewichte konnten nicht atomar gespeichert werden.", error)
+        }
+    }
+
+    fun modelBytes(): Long = if (modelFile.isFile) modelFile.length() else 0L
+
+    private fun toFeatures(bitmap: Bitmap): FloatArray {
+        val result = FloatArray(FEATURES)
+        for (gy in 0 until SIDE) {
+            for (gx in 0 until SIDE) {
+                val left = gx * bitmap.width / SIDE
+                val right = ((gx + 1) * bitmap.width / SIDE).coerceAtLeast(left + 1)
+                val top = gy * bitmap.height / SIDE
+                val bottom = ((gy + 1) * bitmap.height / SIDE).coerceAtLeast(top + 1)
+                var total = 0f
+                var samples = 0
+                val stepX = ((right - left) / 4).coerceAtLeast(1)
+                val stepY = ((bottom - top) / 4).coerceAtLeast(1)
+                var y = top
+                while (y < bottom) {
+                    var x = left
+                    while (x < right) {
+                        val color = bitmap.getPixel(x.coerceAtMost(bitmap.width - 1), y.coerceAtMost(bitmap.height - 1))
+                        val red = (color shr 16) and 0xFF
+                        val green = (color shr 8) and 0xFF
+                        val blue = color and 0xFF
+                        total += (0.2126f * red + 0.7152f * green + 0.0722f * blue) / 127.5f - 1f
+                        samples++
+                        x += stepX
+                    }
+                    y += stepY
+                }
+                result[gy * SIDE + gx] = if (samples > 0) total / samples else 0f
+            }
+        }
+        return result
+    }
+
+    private fun train(input: FloatArray, target: FloatArray) {
+        var loss = 0f
+        for (row in 0 until FEATURES) {
+            val base = row * FEATURES
+            var activation = bias[row]
+            for (column in 0 until FEATURES) activation += weights[base + column] * input[column]
+            val prediction = tanh(activation)
+            val error = prediction - target[row]
+            loss += error * error
+            val gradient = (2f / FEATURES) * error * (1f - prediction * prediction)
+            for (column in 0 until FEATURES) {
+                val index = base + column
+                weights[index] -= LEARNING_RATE * (gradient * input[column] + WEIGHT_DECAY * weights[index])
+            }
+            bias[row] -= LEARNING_RATE * gradient
+        }
+        lastLoss = loss / FEATURES
+        trainingSteps++
+    }
+
+    private fun load() {
+        if (!modelFile.isFile) return
+        try {
+            DataInputStream(BufferedInputStream(modelFile.inputStream())).use { input ->
+                if (input.readInt() != MAGIC || input.readInt() != FORMAT_VERSION) return
+                trainingSteps = input.readLong().coerceAtLeast(0L)
+                lastLoss = input.readFloat()
+                for (i in weights.indices) weights[i] = input.readFloat()
+                for (i in bias.indices) bias[i] = input.readFloat()
+            }
+        } catch (_: Exception) {
+            trainingSteps = 0L
+            lastLoss = 0f
+            weights.fill(0f)
+            bias.fill(0f)
+        }
+    }
+}
