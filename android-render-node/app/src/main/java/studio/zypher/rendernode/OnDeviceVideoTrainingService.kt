@@ -479,26 +479,25 @@ class OnDeviceVideoTrainingService : Service() {
         var readError = ""
         var parseError = ""
         val requestedBytes = minOf(file.length(), 64L * 1024L * 1024L)
+        val readBuffer = ByteArray(requestedBytes.toInt())
         val data = try {
             file.inputStream().use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                var remaining = requestedBytes.toInt()
-                while (remaining > 0) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                while (bytesScanned < readBuffer.size) {
+                    val count = input.read(readBuffer, bytesScanned, readBuffer.size - bytesScanned)
                     if (count < 0) break
-                    if (count == 0) continue
+                    if (count == 0) {
+                        readError = "Dateistream lieferte unerwartet 0 Bytes bei einem nichtleeren Leseauftrag."
+                        break
+                    }
                     readCalls++
-                    output.write(buffer, 0, count)
-                    remaining -= count
+                    bytesScanned += count
                 }
-                output.toByteArray()
             }
+            if (bytesScanned == readBuffer.size) readBuffer else readBuffer.copyOf(bytesScanned)
         } catch (error: Throwable) {
             readError = error.message ?: error.javaClass.simpleName
-            ByteArray(0)
+            readBuffer.copyOf(bytesScanned)
         }
-        bytesScanned = data.size
         fun u8(index: Int): Int = data[index].toInt() and 0xFF
         fun u32le(index: Int): Long =
             u8(index).toLong() or (u8(index + 1).toLong() shl 8) or
