@@ -14,7 +14,7 @@ checks = {
     "Ogg scan remains memory-bounded at 64 MiB": "64L * 1024L * 1024L" in service and "var remaining = minOf(file.length()" in service,
     "Ogg report exposes actual file size and scan-limit status": all(token in service for token in ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
     "Complete scan requires the entire file to have been read": "bytesScanned.toLong() == file.length()" in service,
-    "Theora and Vorbis identification remain enabled": all(token in service for ['"theora"', '"vorbis"']),
+    "Theora and Vorbis identification remain enabled": all(token in service for token in ['"theora"', '"vorbis"']),
     "Web and local Ogg containers are admitted only through the Theora software decoder path": 'container == "Ogg"' in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")] and "TheoraDecoder.decodeFrames" in service,
     "Inventory distinguishes Android MediaCodec from Zypher native Theora support": '"androidDecoderAvailable"' in service and '"zypherSoftwareDecoderAvailable"' in service and '"Zypher libtheoradec (ARM64)"' in service,
     "Local Ogg/Theora imports route through the native software decoder": 'TheoraDecoder.decodeFrames(videoFile, FRAMES_PER_CLIP, 128)' in service and 'val isOgg = detectVideoContainer(videoFile) == "Ogg"' in service,
