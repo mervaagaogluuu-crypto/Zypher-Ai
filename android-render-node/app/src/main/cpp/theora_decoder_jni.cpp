@@ -197,7 +197,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 int width = 0, height = 0;
                 const std::vector<uint8_t> rgb = makeRgb(yuv, stream->info, dimensionLimit, width, height);
                 if (rgb.empty()) { ++rgbErrors; continue; }
-                std::vector<uint8_t> payload(32 + rgb.size());
+                std::vector<uint8_t> payload(40 + rgb.size());
                 payload[0] = static_cast<uint8_t>(width & 0xff);
                 payload[1] = static_cast<uint8_t>((width >> 8) & 0xff);
                 payload[2] = static_cast<uint8_t>((width >> 16) & 0xff);
@@ -206,12 +206,16 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 payload[5] = static_cast<uint8_t>((height >> 8) & 0xff);
                 payload[6] = static_cast<uint8_t>((height >> 16) & 0xff);
                 payload[7] = static_cast<uint8_t>((height >> 24) & 0xff);
-                std::memcpy(payload.data() + 8, &timestampUs, sizeof(timestampUs));
-                std::memcpy(payload.data() + 16, &fpsNum, sizeof(fpsNum));
-                std::memcpy(payload.data() + 20, &fpsDen, sizeof(fpsDen));
+                                const int sourceWidth = static_cast<int>(stream->info.pic_width);
+                const int sourceHeight = static_cast<int>(stream->info.pic_height);
+                std::memcpy(payload.data() + 8, &sourceWidth, sizeof(sourceWidth));
+                std::memcpy(payload.data() + 12, &sourceHeight, sizeof(sourceHeight));
+                std::memcpy(payload.data() + 16, &timestampUs, sizeof(timestampUs));
+                std::memcpy(payload.data() + 24, &fpsNum, sizeof(fpsNum));
+                std::memcpy(payload.data() + 28, &fpsDen, sizeof(fpsDen));
                 const uint64_t durationPlaceholder = 0;
-                std::memcpy(payload.data() + 24, &durationPlaceholder, sizeof(durationPlaceholder));
-                std::memcpy(payload.data() + 32, rgb.data(), rgb.size());
+                std::memcpy(payload.data() + 32, &durationPlaceholder, sizeof(durationPlaceholder));
+                std::memcpy(payload.data() + 40, rgb.data(), rgb.size());
                 ++candidateFrames;
                 jbyteArray frame = env->NewByteArray(static_cast<jsize>(payload.size()));
                 if (!frame) { stop = true; break; }
@@ -251,7 +255,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     for (jbyteArray frame : frames) {
         jbyte durationBytes[8];
         std::memcpy(durationBytes, &durationUs, sizeof(durationUs));
-        env->SetByteArrayRegion(frame, 24, 8, durationBytes);
+        env->SetByteArrayRegion(frame, 32, 8, durationBytes);
     }
 
     std::vector<size_t> order(frames.size());
