@@ -1,0 +1,189 @@
+#include <jni.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <ogg/ogg.h>
+#include <theora/theoradec.h>
+
+namespace {
+struct StreamState {
+    int serial = 0;
+    bool initialized = false;
+    bool rejected = false;
+    bool candidate = false;
+    int headers = 0;
+    ogg_stream_state ogg{};
+    th_info info{};
+    th_comment comment{};
+    th_setup_info* setup = nullptr;
+    th_dec_ctx* decoder = nullptr;
+
+    explicit StreamState(int value) : serial(value) {
+        initialized = ogg_stream_init(&ogg, serial) == 0;
+        th_info_init(&info);
+        th_comment_init(&comment);
+    }
+    ~StreamState() {
+        if (decoder) th_decode_free(decoder);
+        if (setup) th_setup_free(setup);
+        th_comment_clear(&comment);
+        th_info_clear(&info);
+        if (initialized) ogg_stream_clear(&ogg);
+    }
+};
+
+inline uint8_t clamp8(int value) {
+    return static_cast<uint8_t>(std::max(0, std::min(255, value)));
+}
+
+std::vector<uint8_t> makeRgb(const th_ycbcr_buffer& yuv, const th_info& info, int maxDimension,
+                             int& outWidth, int& outHeight) {
+    const int sourceWidth = static_cast<int>(info.pic_width);
+    const int sourceHeight = static_cast<int>(info.pic_height);
+    if (sourceWidth <= 0 || sourceHeight <= 0 || sourceWidth > 8192 || sourceHeight > 8192) return {};
+    const float scale = std::min(1.0f, static_cast<float>(maxDimension) /
+        static_cast<float>(std::max(sourceWidth, sourceHeight)));
+    outWidth = std::max(1, static_cast<int>(sourceWidth * scale));
+    outHeight = std::max(1, static_cast<int>(sourceHeight * scale));
+    std::vector<uint8_t> rgb(static_cast<size_t>(outWidth) * outHeight * 3);
+
+    int chromaShiftX = 0, chromaShiftY = 0;
+    if (info.pixel_fmt == TH_PF_420) { chromaShiftX = 1; chromaShiftY = 1; }
+    else if (info.pixel_fmt == TH_PF_422) { chromaShiftX = 1; }
+    else if (info.pixel_fmt != TH_PF_444 && info.pixel_fmt != TH_PF_400) return {};
+
+    const int cropX = static_cast<int>(info.pic_x);
+    const int cropY = static_cast<int>(info.pic_y);
+    for (int dy = 0; dy < outHeight; ++dy) {
+        const int sy = cropY + std::min(sourceHeight - 1, dy * sourceHeight / outHeight);
+        const int yRow = sy;
+        const int cRow = sy >> chromaShiftY;
+        for (int dx = 0; dx < outWidth; ++dx) {
+            const int sx = cropX + std::min(sourceWidth - 1, dx * sourceWidth / outWidth);
+            const int yValue = yuv[0].data[yRow * yuv[0].stride + sx];
+            const int uValue = info.pixel_fmt == TH_PF_400 ? 128 :
+                yuv[1].data[cRow * yuv[1].stride + (sx >> chromaShiftX)];
+            const int vValue = info.pixel_fmt == TH_PF_400 ? 128 :
+                yuv[2].data[cRow * yuv[2].stride + (sx >> chromaShiftX)];
+            const int c = std::max(0, yValue - 16);
+            const int d = uValue - 128;
+            const int e = vValue - 128;
+            const size_t offset = (static_cast<size_t>(dy) * outWidth + dx) * 3;
+            rgb[offset] = clamp8((298 * c + 409 * e + 128) >> 8);
+            rgb[offset + 1] = clamp8((298 * c - 100 * d - 208 * e + 128) >> 8);
+            rgb[offset + 2] = clamp8((298 * c + 516 * d + 128) >> 8);
+        }
+    }
+    return rgb;
+}
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
+        JNIEnv* env, jobject /* this */, jstring path, jint maxFrames, jint maxDimension) {
+    if (!path) return nullptr;
+    const char* rawPath = env->GetStringUTFChars(path, nullptr);
+    if (!rawPath) return nullptr;
+    FILE* input = std::fopen(rawPath, "rb");
+    env->ReleaseStringUTFChars(path, rawPath);
+    if (!input) return nullptr;
+
+    const int frameLimit = std::max(2, std::min(500, static_cast<int>(maxFrames)));
+    const int dimensionLimit = std::max(32, std::min(256, static_cast<int>(maxDimension)));
+    ogg_sync_state sync{};
+    if (ogg_sync_init(&sync) != 0) { std::fclose(input); return nullptr; }
+    std::vector<StreamState*> streams;
+    std::vector<jbyteArray> frames;
+    int decodedFrames = 0;
+    bool stop = false;
+
+    while (!stop && frames.size() < static_cast<size_t>(frameLimit)) {
+        char* buffer = ogg_sync_buffer(&sync, 64 * 1024);
+        const long bytes = static_cast<long>(std::fread(buffer, 1, 64 * 1024, input));
+        if (bytes <= 0) break;
+        ogg_sync_wrote(&sync, bytes);
+        ogg_page page{};
+        while (!stop && frames.size() < static_cast<size_t>(frameLimit) &&
+               ogg_sync_pageout(&sync, &page) == 1) {
+            const int serial = ogg_page_serialno(&page);
+            StreamState* stream = nullptr;
+            for (auto* candidate : streams) if (candidate->serial == serial) { stream = candidate; break; }
+            if (!stream && ogg_page_bos(&page)) {
+                stream = new StreamState(serial);
+                if (!stream->initialized) { delete stream; stream = nullptr; }
+                else streams.push_back(stream);
+            }
+            if (!stream || stream->rejected) continue;
+            if (ogg_stream_pagein(&stream->ogg, &page) != 0) continue;
+            ogg_packet packet{};
+            while (!stop && frames.size() < static_cast<size_t>(frameLimit) &&
+                   ogg_stream_packetout(&stream->ogg, &packet) == 1) {
+                if (!stream->candidate) {
+                    if (packet.bytes < 7 || static_cast<uint8_t>(packet.packet[0]) != 0x80 ||
+                        std::memcmp(packet.packet + 1, "theora", 6) != 0) {
+                        stream->rejected = true;
+                        break;
+                    }
+                    stream->candidate = true;
+                }
+                if (stream->headers < 3) {
+                    const int headerResult = th_decode_headerin(&stream->info, &stream->comment,
+                                                                 &stream->setup, &packet);
+                    if (headerResult <= 0) { stream->rejected = true; break; }
+                    ++stream->headers;
+                    if (stream->headers == 3) {
+                        stream->decoder = th_decode_alloc(&stream->info, stream->setup);
+                        if (stream->setup) { th_setup_free(stream->setup); stream->setup = nullptr; }
+                        if (!stream->decoder) { stream->rejected = true; break; }
+                    }
+                    continue;
+                }
+                if (!stream->decoder) continue;
+                const int decodeResult = th_decode_packetin(stream->decoder, &packet, nullptr);
+                if (decodeResult < 0) continue;
+                ++decodedFrames;
+                const int fpsNum = std::max(1, static_cast<int>(stream->info.fps_numerator));
+                const int fpsDen = std::max(1, static_cast<int>(stream->info.fps_denominator));
+                const int sampleEvery = std::max(1, fpsNum / (2 * fpsDen));
+                if (decodedFrames % sampleEvery != 0) continue;
+
+                th_ycbcr_buffer yuv{};
+                if (th_decode_ycbcr_out(stream->decoder, yuv) != 0) continue;
+                int width = 0, height = 0;
+                const std::vector<uint8_t> rgb = makeRgb(yuv, stream->info, dimensionLimit, width, height);
+                if (rgb.empty()) continue;
+                std::vector<uint8_t> payload(8 + rgb.size());
+                payload[0] = static_cast<uint8_t>(width & 0xff);
+                payload[1] = static_cast<uint8_t>((width >> 8) & 0xff);
+                payload[2] = static_cast<uint8_t>((width >> 16) & 0xff);
+                payload[3] = static_cast<uint8_t>((width >> 24) & 0xff);
+                payload[4] = static_cast<uint8_t>(height & 0xff);
+                payload[5] = static_cast<uint8_t>((height >> 8) & 0xff);
+                payload[6] = static_cast<uint8_t>((height >> 16) & 0xff);
+                payload[7] = static_cast<uint8_t>((height >> 24) & 0xff);
+                std::memcpy(payload.data() + 8, rgb.data(), rgb.size());
+                jbyteArray frame = env->NewByteArray(static_cast<jsize>(payload.size()));
+                if (!frame) { stop = true; break; }
+                env->SetByteArrayRegion(frame, 0, static_cast<jsize>(payload.size()),
+                                        reinterpret_cast<const jbyte*>(payload.data()));
+                frames.push_back(frame);
+            }
+        }
+    }
+
+    for (auto* stream : streams) delete stream;
+    ogg_sync_clear(&sync);
+    std::fclose(input);
+
+    jclass byteArrayClass = env->FindClass("[B");
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(frames.size()), byteArrayClass, nullptr);
+    for (jsize i = 0; result && i < static_cast<jsize>(frames.size()); ++i) {
+        env->SetObjectArrayElement(result, i, frames[static_cast<size_t>(i)]);
+        env->DeleteLocalRef(frames[static_cast<size_t>(i)]);
+    }
+    return result;
+}
