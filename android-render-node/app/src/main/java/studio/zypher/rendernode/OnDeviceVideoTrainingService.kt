@@ -509,11 +509,11 @@ class OnDeviceVideoTrainingService : Service() {
      */
     private fun processAutonomousCatalog(allowMobileData: Boolean) {
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
-        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · $networkLabel · maximal 4 Videos pro Lauf.", 2, "running")
+        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · $networkLabel · maximal 20 Videos pro Lauf.", 2, "running")
         checkStreamingStorage(allowMobileData)
         val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
         var activePage = catalogPage
-        var candidates = WebVideoCatalog.discover(8, catalogPage)
+        var candidates = WebVideoCatalog.discover(10, catalogPage)
         if (candidates.isEmpty()) {
             throw IllegalStateException("Keine passenden, öffentlich abrufbaren Videos mit unterstützter Lizenz gefunden.")
         }
@@ -523,7 +523,7 @@ class OnDeviceVideoTrainingService : Service() {
         var queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
         if (queue.isEmpty() && catalogPage < 50) {
             val nextPage = catalogPage + 1
-            candidates = WebVideoCatalog.discover(8, nextPage)
+            candidates = WebVideoCatalog.discover(10, nextPage)
             queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
             if (queue.isNotEmpty()) activePage = nextPage
         }
@@ -1492,7 +1492,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
-        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4
+        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = 20
         private const val MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 12
