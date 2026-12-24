@@ -28,7 +28,7 @@ checks = {
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
-    "CI builds the Core 0.19 branch and checks matching package version": "feat/1.12.0-core-019-autonomous-video-discovery" in workflow and "versionCode='71' versionName='1.12.0'" in workflow,
+    "CI builds the Core 0.20 branch and checks matching package version": "feat/1.13.0-core-020-source-diagnostics-clean-ui" in workflow and "versionCode='72' versionName='1.13.0'" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
