@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <sstream>
@@ -122,6 +123,8 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     int pageCount = 0, syncErrors = 0, packetCount = 0, headerErrors = 0, decoderAllocErrors = 0;
     int packetDecodeErrors = 0, ycbcrErrors = 0, rgbErrors = 0;
     size_t candidateFrames = 0;
+    uint64_t maxTimestampUs = 0;
+    int outputFpsNum = 0, outputFpsDen = 1;
     uint32_t reservoirState = 0x5a17c9e3u;
     bool stop = false;
 
@@ -172,11 +175,20 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                     continue;
                 }
                 if (!stream->decoder) continue;
-                const int decodeResult = th_decode_packetin(stream->decoder, &packet, nullptr);
+                ogg_int64_t granulePosition = -1;
+                const int decodeResult = th_decode_packetin(stream->decoder, &packet, &granulePosition);
                 if (decodeResult < 0) { ++packetDecodeErrors; continue; }
                 ++decodedFrames;
                 const int fpsNum = std::max(1, static_cast<int>(stream->info.fps_numerator));
                 const int fpsDen = std::max(1, static_cast<int>(stream->info.fps_denominator));
+                outputFpsNum = fpsNum;
+                outputFpsDen = fpsDen;
+                double frameSeconds = granulePosition >= 0 ? th_granule_time(stream->decoder, granulePosition) : -1.0;
+                if (!std::isfinite(frameSeconds) || frameSeconds < 0.0) {
+                    frameSeconds = static_cast<double>(decodedFrames - 1) * fpsDen / fpsNum;
+                }
+                const uint64_t timestampUs = static_cast<uint64_t>(std::max(0.0, frameSeconds) * 1000000.0);
+                maxTimestampUs = std::max(maxTimestampUs, timestampUs);
                 const int sampleEvery = std::max(1, fpsNum / (2 * fpsDen));
                 if (decodedFrames % sampleEvery != 0) continue;
 
@@ -185,7 +197,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 int width = 0, height = 0;
                 const std::vector<uint8_t> rgb = makeRgb(yuv, stream->info, dimensionLimit, width, height);
                 if (rgb.empty()) { ++rgbErrors; continue; }
-                std::vector<uint8_t> payload(8 + rgb.size());
+                std::vector<uint8_t> payload(32 + rgb.size());
                 payload[0] = static_cast<uint8_t>(width & 0xff);
                 payload[1] = static_cast<uint8_t>((width >> 8) & 0xff);
                 payload[2] = static_cast<uint8_t>((width >> 16) & 0xff);
@@ -194,7 +206,12 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 payload[5] = static_cast<uint8_t>((height >> 8) & 0xff);
                 payload[6] = static_cast<uint8_t>((height >> 16) & 0xff);
                 payload[7] = static_cast<uint8_t>((height >> 24) & 0xff);
-                std::memcpy(payload.data() + 8, rgb.data(), rgb.size());
+                std::memcpy(payload.data() + 8, &timestampUs, sizeof(timestampUs));
+                std::memcpy(payload.data() + 16, &fpsNum, sizeof(fpsNum));
+                std::memcpy(payload.data() + 20, &fpsDen, sizeof(fpsDen));
+                const uint64_t durationPlaceholder = 0;
+                std::memcpy(payload.data() + 24, &durationPlaceholder, sizeof(durationPlaceholder));
+                std::memcpy(payload.data() + 32, rgb.data(), rgb.size());
                 ++candidateFrames;
                 jbyteArray frame = env->NewByteArray(static_cast<jsize>(payload.size()));
                 if (!frame) { stop = true; break; }
@@ -228,6 +245,14 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     for (auto* stream : streams) delete stream;
     ogg_sync_clear(&sync);
     std::fclose(input);
+
+    const uint64_t frameDurationUs = outputFpsNum > 0 ? (1000000ULL * static_cast<uint64_t>(outputFpsDen)) / static_cast<uint64_t>(outputFpsNum) : 0ULL;
+    const uint64_t durationUs = maxTimestampUs + frameDurationUs;
+    for (jbyteArray frame : frames) {
+        jbyte durationBytes[8];
+        std::memcpy(durationBytes, &durationUs, sizeof(durationUs));
+        env->SetByteArrayRegion(frame, 24, 8, durationBytes);
+    }
 
     std::vector<size_t> order(frames.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
