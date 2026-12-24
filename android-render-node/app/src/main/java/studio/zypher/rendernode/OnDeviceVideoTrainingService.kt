@@ -290,9 +290,13 @@ class OnDeviceVideoTrainingService : Service() {
             }
         } catch (error: Throwable) {
             if (cancelled.get() || error is InterruptedException || error is java.io.InterruptedIOException) {
-                update("Streaming pausiert", "Checkpoint und Modellgewichte bleiben erhalten. Beim nächsten Start wird fortgesetzt.", prefs.getInt("progress", 0), "paused")
+                update(if (autonomousCatalog) "Autonomes Web-Training pausiert" else "Streaming pausiert", "Checkpoint und Modellgewichte bleiben erhalten. Beim nächsten Start wird fortgesetzt.", prefs.getInt("progress", 0), "paused")
             } else {
-                val failureTitle = if (!localVideoUri.isNullOrBlank()) "Lokaler Videoimport fehlgeschlagen" else "Streaming fehlgeschlagen"
+                val failureTitle = when {
+                    autonomousCatalog -> "Autonomes Web-Training fehlgeschlagen"
+                    !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport fehlgeschlagen"
+                    else -> "Streaming fehlgeschlagen"
+                }
                 update(failureTitle, error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
             }
         } finally {
