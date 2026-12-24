@@ -10,7 +10,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.26 version metadata is 1.19.0 / 79": bool(re.search(r"\\bversionCode\\s*=\\s*79\\b", gradle)) and bool(re.search(r'versionName\\s*=\\s*"1\\.19\\.0"', gradle)) and "versionCode='79' versionName='1.19.0'" in workflow,
+    "Core 0.26 version metadata is 1.19.0 / 79": bool(re.search(r"\bversionCode\s*=\s*79\b", gradle)) and bool(re.search(r'versionName\s*=\s*"1\.19\.0"', gradle)) and "versionCode='79' versionName='1.19.0'" in workflow,
     "Ogg scan remains memory-bounded at 64 MiB": "64L * 1024L * 1024L" in service and "var remaining = minOf(file.length()" in service,
     "Ogg report exposes actual file size and scan-limit status": all(token in service for ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
     "Complete scan requires the entire file to have been read": "bytesScanned.toLong() == file.length()" in service,
