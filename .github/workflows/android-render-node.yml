@@ -86,7 +86,7 @@ jobs:
           python test_core024_video_format_diagnostics.py
           python test_core025_ogg_codec_diagnostics.py
           python test_core026_ogg_full_scan_contract.py
-          python android-render-node/tools/test_core027_native_theora_diagnostics.py
+          python tools/test_core027_native_theora_diagnostics.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
