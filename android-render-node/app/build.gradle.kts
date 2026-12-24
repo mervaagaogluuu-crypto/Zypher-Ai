@@ -11,9 +11,11 @@ android {
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("zypher-debug.keystore")
-            storePassword = "zypher-debug-store-2026"
+            // Never keep signing credentials in the repository. CI supplies these
+            // values through protected GitHub Actions secrets.
+            storePassword = providers.environmentVariable("ZYPHER_DEBUG_STORE_PASSWORD").orNull ?: ""
             keyAlias = "zypher-debug"
-            keyPassword = "zypher-debug-key-2026"
+            keyPassword = providers.environmentVariable("ZYPHER_DEBUG_KEY_PASSWORD").orNull ?: ""
         }
     }
 
