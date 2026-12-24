@@ -16,6 +16,7 @@ checks = {
     "source URLs are displayed without query or fragment tokens": "safeDisplayUrl" in service and "parsed.path, null, null" in service,
     "one incompatible candidate does not abort the autonomous queue": "catch (error: Throwable)" in service and "Webvideo übersprungen" in service and "web_catalog_failures" in service,
     "failure history is bounded": "while (failureRecords.length() > 20) failureRecords.remove(0)" in service,
+    "per-candidate failures are visible in the source detail dialog": 'putString("last_error", lastFailure)' in service,
     "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
     "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
     "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("STREAMING PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),

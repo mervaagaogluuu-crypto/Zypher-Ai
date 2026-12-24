@@ -559,6 +559,7 @@ class OnDeviceVideoTrainingService : Service() {
                 if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                 failed++
                 lastFailure = error.message ?: error.javaClass.simpleName
+                prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
                 val failureRecords = JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
                 failureRecords.put(JSONObject()
                     .put("title", candidate.title)
