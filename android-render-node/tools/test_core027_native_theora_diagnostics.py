@@ -24,7 +24,7 @@ checks = {
     "Ogg scan reports read, parse offsets and both read/page/scan limits": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"requestedBytes"', '"readCalls"', '"readError"', '"parseOffsetBytes"', '"pageLimitReached"', '"scanLimitBytes"', '"scanLimitReached"']),
     "Video inventory exposes Ogg read counts, parser offset and read errors": all(token in (APP / "java" / "studio" / "zypher" / "rendernode" / "MainActivity.kt").read_text(encoding="utf-8") for token in ['"Lesevorgang: "', '"Parserposition: "', '"Ogg-Lesefehler: "']),
     "Ogg scan cannot report complete after a read or parser limit": '"complete", readError.isBlank() && parseComplete && streams.length() > 0 && !scanLimitReached' in SERVICE and "val pageLimitReached = pages >= 10000 && parseOffset < data.size" in SERVICE,
-    "Ogg scan uses one bounded allocation and detects zero-byte read stalls": "val readBuffer = ByteArray(requestedBytes.toInt())" in SERVICE and "readError = \"Dateistream lieferte unerwartet 0 Bytes" in SERVICE and "val output = java.io.ByteArrayOutputStream()" not in SERVICE[ SERVICE.indexOf("private fun inspectOggLogicalStreams"):SERVICE.indexOf("private fun detectVideoContainer")],
+    "Ogg scan uses one bounded allocation and detects zero-byte read stalls": "val readBuffer = ByteArray(requestedBytes.toInt())" in SERVICE and "readError = \"Dateistream lieferte unerwartet 0 Bytes" in SERVICE and "val output = java.io.ByteArrayOutputStream()" not in SERVICE[ SERVICE[SERVICE.index("private fun inspectOggLogicalStreams"):SERVICE.index("private fun detectVideoContainer")]],
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
