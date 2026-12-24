@@ -943,7 +943,7 @@ class OnDeviceVideoTrainingService : Service() {
                     val errorBody = runCatching {
                         connection.errorStream?.bufferedReader()?.use { it.readText().take(512) }.orEmpty()
                     }.getOrDefault("")
-                    throw IllegalStateException("Webquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} · MIME: ${responseMime.ifBlank { "unbekannt" }} · deklariert: $responseLength Bytes · Antwort: ${errorBody.replace(Regex("\\s+"), " ").take(240)}")
+                    throw IllegalStateException("Webquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} · Content-Type: ${responseMime.ifBlank { "unbekannt" }} · deklariert: $responseLength Bytes · Antwort: ${errorBody.replace(Regex("\\s+"), " ").take(240)}")
                 }
                 val finalUrl = java.net.URI(connection.url.toString())
                 if (finalUrl.scheme?.lowercase() !in setOf("https", "http") || finalUrl.host.isNullOrBlank() ||
