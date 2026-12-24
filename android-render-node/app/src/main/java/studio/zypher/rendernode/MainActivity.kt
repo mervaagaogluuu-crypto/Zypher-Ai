@@ -493,7 +493,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.16"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.17"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -637,7 +637,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.16 adds a user-selected local video test path alongside the on-device dataset pipeline. Legacy
+        // Core 0.17 adds verifiable parameter-delta and persistence checks to local video learning alongside the on-device dataset pipeline. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -646,7 +646,7 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Local + Streaming Learning"))
         val core015Card = card()
-        core015Card.addView(text("CORE 0.16 · LOCAL + STREAMING LEARNING ENGINE", 11f, 0xFF9BAAC0.toInt()))
+        core015Card.addView(text("CORE 0.17 · VERIFIABLE ON-DEVICE LEARNING", 11f, 0xFF9BAAC0.toInt()))
         core015Card.addView(text("Videos ansehen, verarbeiten und Wissen behalten", 18f, 0xFFF4F7FB.toInt()))
         core015Card.addView(text(
             "Freigegebene Datensatzvideos werden vollständig in einen geprüften lokalen Cache geladen und anschließend auf dem Smartphone decodiert. Eigene Videos können zusätzlich direkt aus dem Gerätespeicher importiert werden. Temporäre Dateien werden nach der Verarbeitung gelöscht.",
@@ -657,11 +657,11 @@ class MainActivity : Activity() {
             13f
         ))
         core015Card.addView(text(
-            "Experimentelles Lernen: Ein kleines 64×64-Temporalmodell lernt die Helligkeitsveränderung zwischen aufeinanderfolgenden Frames direkt auf dem Smartphone. Das ist ein echter Trainings-Prototyp, aber noch kein trainierter Video-Generator.",
+            "Echtes, messbares Training: Ein kleines 64×64-Temporalmodell lernt die Helligkeitsveränderung zwischen aufeinanderfolgenden Frames. Vorher-/Nachher-Hashes, geänderte Parameter und die L2-Änderung werden pro Clip gemessen. Anschließend wird das gespeicherte Modell neu geladen und sein Hash verifiziert. Das ist ein echter Trainings-Prototyp, aber noch kein Video-Generator.",
             13f
         ))
         core015Card.addView(text(
-            "Dauerhaft gespeichert werden nur Modellgewichte, Lernschritte, Checkpoint und Quellen-/Lizenznachweise. Originalvideos und extrahierte Frames werden nicht als Dateien abgelegt.",
+            "Dauerhaft gespeichert werden nur Modellgewichte, Lernschritte, Modellprüfsummen, Trainingsmetriken, Checkpoint und Quellen-/Lizenznachweise. Originalvideos und extrahierte Frames werden nicht als Dateien abgelegt.",
             12f
         ))
         trainingContent.addView(core015Card)
