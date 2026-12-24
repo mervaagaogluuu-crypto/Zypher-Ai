@@ -650,7 +650,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.18 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
+        // Core 0.19 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -659,7 +659,7 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Local + Streaming Learning"))
         val core015Card = card()
-        core015Card.addView(text("CORE 0.18 · WEB VIDEO INGESTION + VERIFIABLE LEARNING", 11f, 0xFF9BAAC0.toInt()))
+        core015Card.addView(text("CORE 0.19 · WEB VIDEO INGESTION + VERIFIABLE LEARNING", 11f, 0xFF9BAAC0.toInt()))
         core015Card.addView(text("Videos ansehen, verarbeiten und Wissen behalten", 18f, 0xFFF4F7FB.toInt()))
         core015Card.addView(text(
             "Freigegebene Datensatzvideos werden vollständig in einen geprüften lokalen Cache geladen und anschließend auf dem Smartphone decodiert. Eigene Videos können zusätzlich direkt aus dem Gerätespeicher importiert werden. Temporäre Dateien werden nach der Verarbeitung gelöscht.",
