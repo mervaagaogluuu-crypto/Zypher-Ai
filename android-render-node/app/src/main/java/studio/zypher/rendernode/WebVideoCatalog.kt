@@ -55,7 +55,7 @@ internal object WebVideoCatalog {
                     val size = file.optString("size").toLongOrNull() ?: 0L
                     (name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".ogv")) &&
                         (format.contains("mpeg4") || format.contains("webm") || format.contains("ogg") || name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".ogv")) &&
-                        size in 1_024L..(512L * 1024L * 1024L)
+                        size in 1_024L..(100L * 1024L * 1024L)
                 } ?: continue
             val name = media.optString("name")
             val title = doc.optString("title").ifBlank { identifier }
