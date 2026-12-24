@@ -836,18 +836,31 @@ class OnDeviceVideoTrainingService : Service() {
             val streams = oggAnalysis.optJSONArray("streams") ?: JSONArray()
             val hasTheora = (0 until streams.length()).any { streams.optJSONObject(it)?.optString("codec") == "Theora" }
             if (hasTheora) {
-                var decodedFrames = emptyList<Bitmap>()
+                var decodedFrames = emptyList<TheoraDecoder.DecodedFrame>()
                 try {
                     decodedFrames = TheoraDecoder.decodeFrames(file, 2, 64)
+                    val firstFrame = decodedFrames.firstOrNull()
+                    val durationUs = firstFrame?.durationUs ?: 0L
                     oggAnalysis.put("nativeTheoraDecodeVerified", decodedFrames.size >= 2)
                         .put("nativeTheoraFramesDecoded", decodedFrames.size)
+                        .put("nativeTheoraDurationUs", durationUs)
+                        .put("nativeTheoraWidth", firstFrame?.bitmap?.width ?: 0)
+                        .put("nativeTheoraHeight", firstFrame?.bitmap?.height ?: 0)
+                        .put("nativeTheoraFrameRateNumerator", firstFrame?.frameRateNumerator ?: 0)
+                        .put("nativeTheoraFrameRateDenominator", firstFrame?.frameRateDenominator ?: 1)
+                    if (firstFrame != null) {
+                        report.put("width", firstFrame.bitmap.width)
+                            .put("height", firstFrame.bitmap.height)
+                            .put("durationMs", durationUs / 1000L)
+                            .put("nativeTheoraFrameRate", firstFrame.frameRateNumerator.toString() + "/" + firstFrame.frameRateDenominator)
+                    }
                     if (decodedFrames.size < 2) oggAnalysis.put("nativeTheoraDecodeError", "Der native Decoder lieferte weniger als zwei vollständige Frames.")
                 } catch (error: Throwable) {
                     oggAnalysis.put("nativeTheoraDecodeVerified", false)
                         .put("nativeTheoraFramesDecoded", 0)
                         .put("nativeTheoraDecodeError", error.message ?: error.javaClass.simpleName)
                 } finally {
-                    decodedFrames.forEach { runCatching { it.recycle() } }
+                    decodedFrames.forEach { runCatching { it.bitmap.recycle() } }
                 }
             } else {
                 oggAnalysis.put("nativeTheoraDecodeVerified", false)
@@ -886,13 +899,25 @@ class OnDeviceVideoTrainingService : Service() {
         probe: JSONObject,
         candidate: WebVideoCatalog.Candidate?,
         status: String,
+        contentSha256: String = "",
         failure: String = ""
     ) {
+        val title = candidate?.title ?: probe.optString("fileName", "Lokale Videodatei")
+        val mediaUrl = candidate?.mediaUrl?.trim()?.substringBefore("#").orEmpty()
+        val sourcePage = candidate?.sourcePage.orEmpty()
+        val sourceId = candidate?.id.orEmpty()
+        val identityKey = contentSha256.ifBlank {
+            sha256Text(mediaUrl.ifBlank { sourcePage.ifBlank { title + "|" + (candidate?.source ?: "") } })
+        }
         val record = JSONObject()
             .put("timestamp", System.currentTimeMillis())
-            .put("title", candidate?.title ?: probe.optString("fileName", "Lokale Videodatei"))
+            .put("title", title)
             .put("source", candidate?.source ?: "Direkt-/Lokaler Import")
-            .put("sourcePage", candidate?.sourcePage.orEmpty())
+            .put("sourcePage", sourcePage)
+            .put("mediaUrl", mediaUrl)
+            .put("sourceId", sourceId)
+            .put("contentSha256", contentSha256)
+            .put("identityKey", identityKey)
             .put("status", status)
             .put("failure", failure)
             .put("probe", probe)
@@ -900,10 +925,22 @@ class OnDeviceVideoTrainingService : Service() {
             JSONArray(prefs.getString("video_format_inventory", "[]") ?: "[]")
         }.getOrElse { JSONArray() }
         val next = JSONArray()
-        for (index in (previous.length() - 99).coerceAtLeast(0) until previous.length()) {
-            previous.optJSONObject(index)?.let { next.put(it) }
+        for (index in 0 until previous.length()) {
+            val old = previous.optJSONObject(index) ?: continue
+            val oldHash = old.optString("contentSha256")
+            val oldMediaUrl = old.optString("mediaUrl").trim().substringBefore("#")
+            val oldSourceId = old.optString("sourceId")
+            val legacySameSource = sourceId.isNotBlank() && oldSourceId.isBlank() &&
+                old.optString("title") == title && old.optString("sourcePage") == sourcePage
+            val duplicate = (contentSha256.isNotBlank() && oldHash == contentSha256) ||
+                (mediaUrl.isNotBlank() && oldMediaUrl == mediaUrl) ||
+                (sourceId.isNotBlank() && oldSourceId == sourceId) || legacySameSource ||
+                (candidate == null && contentSha256.isNotBlank() && oldHash.isBlank() &&
+                    old.optString("title") == title && old.optJSONObject("probe")?.optLong("fileBytes") == probe.optLong("fileBytes"))
+            if (!duplicate) next.put(old)
         }
         next.put(record)
+        while (next.length() > 100) next.remove(0)
         prefs.edit()
             .putString("last_video_probe", probe.toString())
             .putString("video_format_inventory", next.toString())
@@ -926,7 +963,7 @@ class OnDeviceVideoTrainingService : Service() {
                 readTimeout = 30_000
                 instanceFollowRedirects = false
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.19.1 (on-device video ingestion)")
+                setRequestProperty("User-Agent", "ZypherAI/1.20.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
             }
             val code = try {
@@ -1063,7 +1100,7 @@ class OnDeviceVideoTrainingService : Service() {
                     persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container", reason)
                     throw IllegalStateException("$reason Quelle: ${catalogCandidate?.source ?: host}.")
                 }
-                persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected")
+                persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected", contentSha256)
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
             } finally {
                 connection.disconnect()
@@ -1133,16 +1170,17 @@ class OnDeviceVideoTrainingService : Service() {
 
             val isOgg = detectVideoContainer(videoFile) == "Ogg"
             val theoraFrames = if (isOgg) {
-                update("Ogg/Theora wird dekodiert", "Xiph-Softwaredecoder · ARM64 · lokale Frame-Aufbereitung.", 14, "running")
+                update("Ogg/Theora wird dekodiert", "Xiph-Softwaredecoder · ARM64 · zeitgestempelte Frame-Aufbereitung.", 14, "running")
                 TheoraDecoder.decodeFrames(videoFile, FRAMES_PER_CLIP, 128)
             } else emptyList()
             val retriever = if (isOgg) null else MediaMetadataRetriever()
             try {
                 if (isOgg) {
+                    val firstFrame = theoraFrames.first()
                     mime = "video/theora"
-                    width = theoraFrames.first().width.toString()
-                    height = theoraFrames.first().height.toString()
-                    durationMs = 0L // Native Theora decoder currently reports frame samples, not a duration estimate.
+                    width = firstFrame.bitmap.width.toString()
+                    height = firstFrame.bitmap.height.toString()
+                    durationMs = firstFrame.durationUs / 1000L
                 } else {
                     retriever!!.setDataSource(videoFile.absolutePath)
                     durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
@@ -1173,8 +1211,8 @@ class OnDeviceVideoTrainingService : Service() {
                 try {
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
-                        val timeUs = if (isOgg) 0L else ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
-                        var bitmap: Bitmap? = if (isOgg) theoraFrames.getOrNull(i) else null
+                        val timeUs = if (isOgg) theoraFrames.getOrNull(i)?.timestampUs ?: 0L else ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
+                        var bitmap: Bitmap? = if (isOgg) theoraFrames.getOrNull(i)?.bitmap else null
                         if (!isOgg) {
                             for (option in options) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -1220,7 +1258,7 @@ class OnDeviceVideoTrainingService : Service() {
                 modelDelta = delta
             } finally {
                 try { retriever?.release() } catch (_: Exception) {}
-                theoraFrames.forEach { if (!it.isRecycled) runCatching { it.recycle() } }
+                theoraFrames.forEach { if (!it.bitmap.isRecycled) runCatching { it.bitmap.recycle() } }
             }
 
             val checkpoint = loadStreamingCheckpoint()
@@ -1257,6 +1295,8 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("video_sha256", digest)
                 .put("video_file_bytes", videoFile.length())
                 .put("video_duration_ms", durationMs)
+                .put("video_frame_rate", if (isOgg) theoraFrames.first().frameRateNumerator.toString() + "/" + theoraFrames.first().frameRateDenominator else "")
+                .put("video_frame_timestamps_us", if (isOgg) JSONArray(theoraFrames.map { it.timestampUs }) else JSONArray())
                 .put("video_mime", mime)
                 .put("video_width", width)
                 .put("video_height", height)
