@@ -145,7 +145,7 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("source_id", SOURCE_ID)
                     .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
                     .put("creator_url", metadata.getString("url"))
-                    .put("license", metadata.optString("license", "CC-BY-4.0"))
+                    .put("license", metadata.getString("license"))
                     .put("sha256", digest)
                     .put("frame_count", frameCount)
                     .put("frames_directory", "frames/$clipId")
@@ -209,7 +209,7 @@ class OnDeviceVideoTrainingService : Service() {
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
             val connection = (URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
-                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             }
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -237,21 +237,28 @@ class OnDeviceVideoTrainingService : Service() {
         var offset = if (part.exists()) part.length() else 0L
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000; readTimeout = 60000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
         }
         try {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
             if (code == 200 && offset > 0) { part.delete(); offset = 0 }
+            var expectedFileLength = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
             if (code == 206) {
                 val range = connection.getHeaderField("Content-Range")
                     ?: throw IllegalStateException("Fortsetzungsdownload ohne Content-Range-Header: $path")
-                val rangeStart = Regex("^bytes\\s+(\\d+)-").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                if (rangeStart != offset) {
+                val match = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$").find(range)
+                val rangeStart = match?.groupValues?.getOrNull(1)?.toLongOrNull()
+                val rangeEnd = match?.groupValues?.getOrNull(2)?.toLongOrNull()
+                val totalLength = match?.groupValues?.getOrNull(3)?.toLongOrNull()
+                if (rangeStart != offset || rangeEnd == null || totalLength == null || rangeEnd < rangeStart || rangeEnd + 1L != totalLength) {
                     part.delete()
-                    throw IllegalStateException("Fortsetzungsdownload passt nicht zum lokalen Checkpoint: erwartet Byte $offset, erhalten $range")
+                    throw IllegalStateException("Ungültiger oder unvollständiger Content-Range beim Fortsetzen: erwartet ab Byte $offset bis Dateiende, erhalten $range")
                 }
+                expectedFileLength = totalLength
+            } else if (offset == 0L) {
+                expectedFileLength = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
             }
             connection.inputStream.use { input ->
                 FileOutputStream(part, offset > 0).use { output ->
@@ -264,6 +271,9 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                     output.fd.sync()
                 }
+            }
+            if (expectedFileLength != null && part.length() != expectedFileLength) {
+                throw IllegalStateException("Download unvollständig: erwartet $expectedFileLength Bytes, lokal ${part.length()} Bytes: $path")
             }
             if (!part.renameTo(destination)) throw IllegalStateException("Temporäre Datei konnte nicht übernommen werden.")
             return destination
