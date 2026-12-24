@@ -395,7 +395,7 @@ class OnDeviceVideoTrainingService : Service() {
             var codecDiagnostic = ""
             if (extracted < 2) {
                 // MetadataRetriever can expose MP4 metadata while returning no frames.
-                val fallback = extractFramesWithMediaCodec(video, staging, count, durationMs)
+                val fallback = extractFramesWithMediaCodec(video, staging, count, durationMs, mime)
                 extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
                 codecDiagnostic = fallback.second
             }
@@ -421,7 +421,7 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
 
-    private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long): Pair<Int, String> {
+    private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long, mime: String): Pair<Int, String> {
         // Some Android devices select a hardware AVC decoder that accepts the
         // track but cancels its pending output request for unusual/single-sample
         // MP4 files. Retry with Android's software AVC decoders when available.
