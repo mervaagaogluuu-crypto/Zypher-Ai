@@ -742,6 +742,7 @@ class OnDeviceVideoTrainingService : Service() {
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
+                        if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                         val count = source.read(buffer)
                         if (count < 0) break
                         if (videoFile.length() + count > MAX_VIDEO_FILE_BYTES) {
