@@ -442,6 +442,7 @@ class OnDeviceVideoTrainingService : Service() {
         update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · maximal 16 Kandidaten.", 2, "running")
         checkLocalVideoStorage()
         val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
+        var activePage = catalogPage
         var candidates = WebVideoCatalog.discover(8, catalogPage)
         if (candidates.isEmpty()) {
             throw IllegalStateException("Keine passenden, öffentlich abrufbaren Videos mit unterstützter Lizenz gefunden.")
@@ -454,7 +455,7 @@ class OnDeviceVideoTrainingService : Service() {
             val nextPage = catalogPage + 1
             candidates = WebVideoCatalog.discover(8, nextPage)
             queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
-            if (queue.isNotEmpty()) prefs.edit().putInt("web_catalog_page", nextPage).apply()
+            if (queue.isNotEmpty()) activePage = nextPage
         }
         if (queue.isEmpty()) {
             update("Katalogseite ohne neue Treffer", "${completedSet.size} Videos abgeschlossen · aktuell keine neuen lizenzierten Treffer auf den geprüften Katalogseiten.", 100, "completed")
@@ -494,8 +495,9 @@ class OnDeviceVideoTrainingService : Service() {
         if (cancelled.get()) {
             update("Autonomes Web-Training pausiert", "${trained} Videos abgeschlossen. Bereits gespeicherte Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
         } else {
-            prefs.edit().putInt("web_catalog_page", (prefs.getInt("web_catalog_page", catalogPage) + 1).coerceAtMost(50)).apply()
-            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Katalogseite ${prefs.getInt("web_catalog_page", catalogPage)} für Fortsetzung vorgemerkt · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
+            val nextPage = (activePage + 1).coerceAtMost(50)
+            prefs.edit().putInt("web_catalog_page", nextPage).apply()
+            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Katalogseite $nextPage für Fortsetzung vorgemerkt · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
         }
     }
 
