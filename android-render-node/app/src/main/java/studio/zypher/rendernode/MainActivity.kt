@@ -776,7 +776,12 @@ class MainActivity : Activity() {
                 setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
             }
         })
-        advancedTrainingOptions.addView(action("STREAMING PAUSIEREN") {
+        onDeviceCard.addView(action("WEITERE IMPORTOPTIONEN ANZEIGEN") {
+            val show = advancedTrainingOptions.visibility != View.VISIBLE
+            advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
+        })
+        onDeviceCard.addView(advancedTrainingOptions)
+        onDeviceCard.addView(action("STREAMING PAUSIEREN") {
             val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
             try {
@@ -786,12 +791,6 @@ class MainActivity : Activity() {
                 trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
             }
         })
-
-        onDeviceCard.addView(action("WEITERE IMPORTOPTIONEN ANZEIGEN") {
-            val show = advancedTrainingOptions.visibility != View.VISIBLE
-            advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
-        })
-        onDeviceCard.addView(advancedTrainingOptions)
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingDetail)

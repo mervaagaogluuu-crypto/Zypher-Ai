@@ -297,7 +297,9 @@ class OnDeviceVideoTrainingService : Service() {
                     !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport fehlgeschlagen"
                     else -> "Streaming fehlgeschlagen"
                 }
-                update(failureTitle, error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+                val failureMessage = error.message ?: error.javaClass.simpleName
+                prefs.edit().putString("last_error", failureMessage).putLong("last_error_at", System.currentTimeMillis()).apply()
+                update(failureTitle, failureMessage, prefs.getInt("progress", 0), "failed")
             }
         } finally {
             workerActive = false
