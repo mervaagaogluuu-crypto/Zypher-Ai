@@ -441,16 +441,23 @@ class OnDeviceVideoTrainingService : Service() {
     private fun processAutonomousCatalog() {
         update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · maximal 16 Kandidaten.", 2, "running")
         checkLocalVideoStorage()
-        val candidates = WebVideoCatalog.discover(8)
+        val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
+        var candidates = WebVideoCatalog.discover(8, catalogPage)
         if (candidates.isEmpty()) {
             throw IllegalStateException("Keine passenden, öffentlich abrufbaren Videos mit unterstützter Lizenz gefunden.")
         }
         val completedRaw = prefs.getString("web_catalog_completed_ids", "[]") ?: "[]"
         val completedIds = runCatching { JSONArray(completedRaw) }.getOrElse { JSONArray() }
         val completedSet = (0 until completedIds.length()).map { completedIds.optString(it) }.toMutableSet()
-        val queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+        var queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+        if (queue.isEmpty() && catalogPage < 50) {
+            val nextPage = catalogPage + 1
+            candidates = WebVideoCatalog.discover(8, nextPage)
+            queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+            if (queue.isNotEmpty()) prefs.edit().putInt("web_catalog_page", nextPage).apply()
+        }
         if (queue.isEmpty()) {
-            update("Katalog bereits verarbeitet", "${completedSet.size} Katalogvideos wurden bereits erfolgreich verarbeitet. Neue öffentliche Treffer werden bei späteren Läufen gesucht.", 100, "completed")
+            update("Katalogseite ohne neue Treffer", "${completedSet.size} Videos abgeschlossen · aktuell keine neuen lizenzierten Treffer auf den geprüften Katalogseiten.", 100, "completed")
             return
         }
         var trained = 0
@@ -487,7 +494,8 @@ class OnDeviceVideoTrainingService : Service() {
         if (cancelled.get()) {
             update("Autonomes Web-Training pausiert", "${trained} Videos abgeschlossen. Bereits gespeicherte Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
         } else {
-            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
+            prefs.edit().putInt("web_catalog_page", (prefs.getInt("web_catalog_page", catalogPage) + 1).coerceAtMost(50)).apply()
+            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Katalogseite ${prefs.getInt("web_catalog_page", catalogPage)} für Fortsetzung vorgemerkt · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
         }
     }
 
