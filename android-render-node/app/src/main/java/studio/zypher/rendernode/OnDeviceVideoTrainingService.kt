@@ -587,7 +587,7 @@ class OnDeviceVideoTrainingService : Service() {
 
     private fun isSupportedAndroidVideoContainer(container: String): Boolean =
         container == "MP4/ISO-BMFF" || container == "ISO-BMFF" ||
-            container == "WebM/Matroska (EBML)"
+            container == "WebM/Matroska (EBML)" || container == "Ogg"
 
     private fun saveWebSourceContext(
         candidate: WebVideoCatalog.Candidate?,
