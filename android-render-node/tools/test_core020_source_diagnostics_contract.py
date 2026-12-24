@@ -11,7 +11,7 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 checks = {
     "Core 0.27 diagnostics contract accepts the current app release metadata": "versionCode = 80" in gradle and 'versionName = "1.19.1"' in gradle and "versionCode='80' versionName='1.19.1'" in workflow,
     "actual video container is detected from file signature": "detectVideoContainer(downloaded)" in service and 'ascii.startsWith("OggS")' in service and "EBML" in service and 'ascii.substring(4, 8) == "ftyp"' in service,
-    "unsupported containers are rejected before the Android decoder": "isSupportedAndroidVideoContainer(detectedContainer)" in service and "Nicht unterstützter oder nicht erkannter Videocontainer" in service,
+    "unsupported containers are rejected before the Android decoder": "isSupportedAndroidVideoContainer(detectedContainer, formatProbe)" in service and "Nicht unterstützter oder nicht erkannter Videocontainer" in service,
     "web source title and source page survive processing errors": "last_source_title" in service and "last_source_page" in service and "last_media_url" in service and "saveWebSourceContext" in service,
     "source URLs are displayed without query or fragment tokens": "safeDisplayUrl" in service and "parsed.path, null, null" in service,
     "one incompatible candidate does not abort the autonomous queue": "catch (error: Throwable)" in service and "Video übersprungen" in service and "web_catalog_failures" in service,
