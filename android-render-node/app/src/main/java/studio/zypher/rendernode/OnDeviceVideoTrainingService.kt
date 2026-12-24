@@ -524,6 +524,7 @@ class OnDeviceVideoTrainingService : Service() {
         if (isPrivateNetworkHost(host)) {
             throw IllegalArgumentException("Lokale/private Netzwerkadressen sind als Webvideoquelle nicht erlaubt.")
         }
+        val maxDownloadBytes = if (catalogCandidate != null) MAX_AUTONOMOUS_VIDEO_FILE_BYTES else MAX_VIDEO_FILE_BYTES
         val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
         try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal 512 MB · temporärer Gerätespeicher.", 5, "running")
@@ -548,7 +549,7 @@ class OnDeviceVideoTrainingService : Service() {
                     throw IllegalStateException("Die URL liefert keine direkte Videodatei (Content-Type: ${contentType.ifBlank { "unbekannt" }}). Webseiten wie Facebook-/YouTube-Watchseiten sind keine direkten Videodateien.")
                 }
                 val declared = connection.contentLengthLong
-                if (declared > MAX_VIDEO_FILE_BYTES) throw IllegalStateException("Webvideo überschreitet das Limit von 512 MB.")
+                if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit.")
                 connection.inputStream.use { input ->
                     FileOutputStream(downloaded).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -558,7 +559,7 @@ class OnDeviceVideoTrainingService : Service() {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            if (total > MAX_VIDEO_FILE_BYTES) throw IllegalStateException("Webvideo überschreitet das Limit von 512 MB.")
+                            if (total > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit.")
                             if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
@@ -1377,6 +1378,7 @@ class OnDeviceVideoTrainingService : Service() {
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
         private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4
+        private const val MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 12
         private const val PREFS = "zypher_ondevice_training"
