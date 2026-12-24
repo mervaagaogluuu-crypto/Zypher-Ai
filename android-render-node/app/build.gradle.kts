@@ -13,9 +13,13 @@ android {
             storeFile = rootProject.file("zypher-debug.keystore")
             // Never keep signing credentials in the repository. CI supplies these
             // values through protected GitHub Actions secrets.
-            storePassword = "zypher-debug-store-2026"
+            storePassword = providers.gradleProperty("ZYPHER_DEBUG_STORE_PASSWORD")
+                .orElse(providers.environmentVariable("ZYPHER_DEBUG_STORE_PASSWORD"))
+                .orNull ?: throw GradleException("Missing ZYPHER_DEBUG_STORE_PASSWORD; refusing to build with embedded signing credentials.")
             keyAlias = "zypher-debug"
-            keyPassword = "zypher-debug-key-2026"
+            keyPassword = providers.gradleProperty("ZYPHER_DEBUG_KEY_PASSWORD")
+                .orElse(providers.environmentVariable("ZYPHER_DEBUG_KEY_PASSWORD"))
+                .orNull ?: throw GradleException("Missing ZYPHER_DEBUG_KEY_PASSWORD; refusing to build with embedded signing credentials.")
         }
     }
 
