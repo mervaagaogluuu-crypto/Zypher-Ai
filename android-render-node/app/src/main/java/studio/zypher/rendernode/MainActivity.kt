@@ -366,12 +366,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
             return
         }
-        val prefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
-        val testMode = prefs.getBoolean("test_mode_enabled", false)
-        if (!testMode) {
-            Toast.makeText(this, "Bitte zuerst den sichtbar markierten TESTMODUS aktivieren.", Toast.LENGTH_LONG).show()
-            return
-        }
+        // User-selected clips are unverified test material and are marked as such.
+        val testMode = true
         runCatching {
             val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
             if ((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && granted != 0)
@@ -406,7 +402,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.15"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.16"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -550,19 +546,19 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.15 is the bounded on-device streaming learning workspace. Legacy
+        // Core 0.16 adds a user-selected local video test path alongside the on-device dataset pipeline. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Streaming Learning"))
+        trainingContent.addView(title("Local + Streaming Learning"))
         val core015Card = card()
-        core015Card.addView(text("CORE 0.15 · STREAMING LEARNING ENGINE", 11f, 0xFF9BAAC0.toInt()))
+        core015Card.addView(text("CORE 0.16 · LOCAL + STREAMING LEARNING ENGINE", 11f, 0xFF9BAAC0.toInt()))
         core015Card.addView(text("Videos ansehen, verarbeiten und Wissen behalten", 18f, 0xFFF4F7FB.toInt()))
         core015Card.addView(text(
-            "Freigegebene Videos werden per HTTP-Range direkt aus der Quelle gelesen. Es wird keine vollständige Videodatei gespeichert. Der Netzwerkpuffer ist auf vier Blöcke zu je 256 KB begrenzt.",
+            "Freigegebene Datensatzvideos werden vollständig in einen geprüften lokalen Cache geladen und anschließend auf dem Smartphone decodiert. Eigene Videos können zusätzlich direkt aus dem Gerätespeicher importiert werden. Temporäre Dateien werden nach der Verarbeitung gelöscht.",
             13f
         ))
         core015Card.addView(text(
@@ -611,6 +607,22 @@ class MainActivity : Activity() {
             }
         }
 
+        onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "video/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            try {
+                startActivityForResult(picker, trainingVideoRequestCode)
+            } catch (error: Exception) {
+                trainingStatus.text = "Videoauswahl konnte nicht geöffnet werden: ${error.message}"
+            }
+        })
+        onDeviceCard.addView(text(
+            "Eigene Videos werden lokal auf dem Smartphone geprüft und im TESTMODUS verarbeitet. Die MP4-Datei wird nur temporär zwischengespeichert; Modellgewichte und Checkpoint bleiben erhalten.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
         onDeviceCard.addView(action("STREAMING-LERNTEST STARTEN") {
             val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_START)
