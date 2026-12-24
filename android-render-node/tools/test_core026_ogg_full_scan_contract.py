@@ -25,6 +25,7 @@ checks = {
     "Vorbis-only Ogg files are not treated as video by the Theora decoder": 'std::memcmp(packet.packet + 1, "theora", 6)' in (APP / "cpp" / "theora_decoder_jni.cpp").read_text(encoding="utf-8"),
     "UI reports scanned bytes against full file size": 'ogg.optLong("fileBytes", probe.optLong("fileBytes"))' in main and "Scanlimit: 64 MiB" in main,
     "Native Theora probe must decode at least two frames before Ogg is admitted": "nativeTheoraDecodeVerified" in service and "decodedFrames.size >= 2" in service and "probe.optJSONObject(\"oggAnalysis\")?.optBoolean(\"nativeTheoraDecodeVerified\", false) == true" in service,
+    "Only legacy unsupported-Ogg rejections are reopened for retry": "historicalFailures" in service and "isLegacyOggRejection" in service and "rejectedSet.remove(failure.optString(\"id\"))" in service,
     "Inventory reports native Theora decode verification and its error": "Native Theora-Prüfung:" in main and "nativeTheoraDecodeError" in main,
     "Core 0.27 contract runs in CI": "test_core026_ogg_full_scan_contract.py" in workflow,
 }
