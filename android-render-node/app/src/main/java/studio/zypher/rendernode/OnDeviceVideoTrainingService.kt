@@ -439,8 +439,8 @@ class OnDeviceVideoTrainingService : Service() {
      * Completed catalog IDs are checkpointed after each successful clip.
      */
     private fun processAutonomousCatalog() {
-        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · maximal 16 Kandidaten.", 2, "running")
-        checkLocalVideoStorage()
+        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · WLAN erforderlich · maximal 4 Videos pro Lauf.", 2, "running")
+        checkStreamingStorage()
         val catalogPage = prefs.getInt("web_catalog_page", 1).coerceIn(1, 50)
         var activePage = catalogPage
         var candidates = WebVideoCatalog.discover(8, catalogPage)
@@ -450,7 +450,7 @@ class OnDeviceVideoTrainingService : Service() {
         val completedRaw = prefs.getString("web_catalog_completed_ids", "[]") ?: "[]"
         val completedIds = runCatching { JSONArray(completedRaw) }.getOrElse { JSONArray() }
         val completedSet = (0 until completedIds.length()).map { completedIds.optString(it) }.toMutableSet()
-        var queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+        var queue = candidates.filter { it.id !in completedSet }.take(MAX_AUTONOMOUS_VIDEOS_PER_RUN)
         if (queue.isEmpty() && catalogPage < 50) {
             val nextPage = catalogPage + 1
             candidates = WebVideoCatalog.discover(8, nextPage)
@@ -1371,6 +1371,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
+        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 12
         private const val PREFS = "zypher_ondevice_training"
