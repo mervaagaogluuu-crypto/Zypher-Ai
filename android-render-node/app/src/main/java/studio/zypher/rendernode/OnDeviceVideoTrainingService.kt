@@ -641,7 +641,7 @@ class OnDeviceVideoTrainingService : Service() {
         }
         val maxDownloadBytes = if (catalogCandidate != null) MAX_AUTONOMOUS_VIDEO_FILE_BYTES else MAX_VIDEO_FILE_BYTES
         val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
-        try {
+        return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
             val connection = (java.net.URL(rawUrl.trim()).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
