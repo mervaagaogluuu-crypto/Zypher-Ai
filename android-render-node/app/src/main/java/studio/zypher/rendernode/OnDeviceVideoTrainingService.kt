@@ -475,9 +475,25 @@ class OnDeviceVideoTrainingService : Service() {
                             lastSampleSize = size
                             lastSampleTimeUs = extractor.sampleTime
                             lastSampleFlags = extractor.sampleFlags
-                            decoder.queueInputBuffer(inputIndex, 0, size, lastSampleTimeUs.coerceAtLeast(0L), lastSampleFlags)
+                            // MediaExtractor and MediaCodec use different flag bitmasks.
+                            // Passing sampleFlags through unchanged can turn
+                            // SAMPLE_FLAG_PARTIAL_FRAME (0x4) into
+                            // BUFFER_FLAG_END_OF_STREAM (0x4), truncating decode.
+                            if ((lastSampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
+                                throw IllegalStateException("Verschlüsseltes Video-Sample kann ohne Crypto-Konfiguration nicht decodiert werden")
+                            }
+                            var codecFlags = 0
+                            if ((lastSampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                (lastSampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                            }
+                            decoder.queueInputBuffer(inputIndex, 0, size, lastSampleTimeUs.coerceAtLeast(0L), codecFlags)
                             inputSamples++
-                            if (!extractor.advance()) fedEos = false
+                            // Keep feeding until readSampleData returns -1; only then
+                            // queue the decoder EOS flag. Do not copy extractor flags.
                         }
                     }
                 }
