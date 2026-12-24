@@ -557,76 +557,47 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Video-Datenpipeline"))
-        val core013Card = card()
-        core013Card.addView(text("CORE 0.14 · ON-DEVICE VIDEO PIPELINE", 11f, 0xFF9BAAC0.toInt()))
-        core013Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
-        core013Card.addView(text(
-            "Core 0.14 lädt freigegebene Clips direkt auf das Smartphone, extrahiert Frames mit Android MediaMetadataRetriever und speichert Checkpoints lokal. Kein PC und kein externer Trainingsserver erforderlich.",
+        trainingContent.addView(title("Streaming Learning"))
+        val core015Card = card()
+        core015Card.addView(text("CORE 0.15 · STREAMING LEARNING ENGINE", 11f, 0xFF9BAAC0.toInt()))
+        core015Card.addView(text("Videos ansehen, verarbeiten und Wissen behalten", 18f, 0xFFF4F7FB.toInt()))
+        core015Card.addView(text(
+            "Freigegebene Videos werden per HTTP-Range direkt aus der Quelle gelesen. Es wird keine vollständige Videodatei gespeichert. Der Netzwerkpuffer ist auf vier Blöcke zu je 256 KB begrenzt.",
             13f
         ))
-        core013Card.addView(text(
-            "Aktive Startquelle: Animation2Code · CC BY 4.0 · 1.069 Webanimations-Beispiele. Diese Quelle testet zeitliche Animation und Bewegungsaufbereitung, enthält aber kein Anime-Kampfmaterial.",
+        core015Card.addView(text(
+            "Startquelle: Animation2Code · CC BY 4.0 · öffentliche Webanimationen. Die offizielle Dataset-Lizenz und die Creator-Provenienz werden automatisch geprüft. Quellen ohne HTTP-Range-Unterstützung werden abgelehnt, statt sie komplett herunterzuladen.",
             13f
         ))
-        core013Card.addView(text(
-            "Anime-Daten: noch keine Quelle mit geklärten kommerziellen KI-Trainingsrechten freigegeben. Nicht-kommerzielle oder rechtlich ungeklärte Quellen werden automatisch blockiert.",
+        core015Card.addView(text(
+            "Experimentelles Lernen: Ein kleines 64×64-Temporalmodell lernt die Helligkeitsveränderung zwischen aufeinanderfolgenden Frames direkt auf dem Smartphone. Das ist ein echter Trainings-Prototyp, aber noch kein trainierter Video-Generator.",
             13f
         ))
-        core013Card.addView(text(
-            "On-Device-Pipeline: Lizenzfilter, Creator-Provenienz, SHA-256-Deduplizierung und lokale Checkpoint-Wiederaufnahme. Frame-Sequenzen sind noch keine Modell-Latents.",
+        core015Card.addView(text(
+            "Dauerhaft gespeichert werden nur Modellgewichte, Lernschritte, Checkpoint und Quellen-/Lizenznachweise. Originalvideos und extrahierte Frames werden nicht als Dateien abgelegt.",
             12f
         ))
-        core013Card.addView(text(
-            "Encoder-Status: Video-Encoder, Decoder und Conditioning-Encoder liegen als untrainierte Architektur vor. Noch nicht integriert: produktive Latent-Erzeugung, trainierte Gewichte und Videogenerierung.",
-            12f
-        ))
-        trainingContent.addView(core013Card)
-        val pipelineSteps = card()
-        pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
-        pipelineSteps.addView(text(
-            "1. Quelle auswählen oder Galerie-Video importieren\n" +
-            "2. Lizenz, kommerzielle Nutzung und KI-Training prüfen\n" +
-            "3. Clips per SHA-256 deduplizieren\n" +
-            "4. Dauer, Auflösung und Bildrate erfassen\n" +
-            "5. Frames normalisieren und Herkunftsmanifest schreiben\n" +
-            "6. Nach Integration der eigenen Encoder: Latents erzeugen und trainieren",
-            13f
-        ))
-        trainingContent.addView(pipelineSteps)
+        trainingContent.addView(core015Card)
+
         val onDeviceCard = card()
-        onDeviceCard.addView(text("ON-DEVICE TRAINING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Datendownload und Frame-Aufbereitung laufen direkt auf diesem Smartphone. Kein PC, kein externer Server und keine Python-Installation erforderlich.", 13f))
+        onDeviceCard.addView(text("ON-DEVICE STREAMING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Kein PC, kein externer Trainingsserver und keine Python-Installation. WLAN, mindestens 64 MB freier Speicher und ausreichender Akkustand werden vor dem Start geprüft.", 13f))
         val trainingPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
-        var testModeEnabled = trainingPrefs.getBoolean("test_mode_enabled", false)
-        lateinit var testModeButton: Button
-        testModeButton = action(if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN") {
-            testModeEnabled = !testModeEnabled
-            trainingPrefs.edit().putBoolean("test_mode_enabled", testModeEnabled).apply()
-            testModeButton.text = if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN"
-            Toast.makeText(this, if (testModeEnabled) "TESTMODUS aktiv: Lizenzprüfung wird nur in diesem Testlauf umgangen. Rechte bleiben ungeprüft." else "Produktions-Lizenzprüfung wieder aktiv.", Toast.LENGTH_LONG).show()
+        val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
+        val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = trainingPrefs.getInt("progress", 0)
         }
-        onDeviceCard.addView(testModeButton)
-        onDeviceCard.addView(text("TESTMODUS erlaubt lokale Galerie-Videos und technische Tests externer Datensätze ohne Lizenzfreigabe. Herkunft wird protokolliert; der Modus erteilt keine Nutzungsrechte und ist nicht für Releases gedacht.", 11f, 0xFFFFC56B.toInt()))
-        onDeviceCard.addView(action("VIDEO AUS GALERIE AUSWÄHLEN") {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "video/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-            try { startActivityForResult(pick, trainingVideoRequestCode) }
-            catch (error: Exception) { Toast.makeText(this, "Galerie-Auswahl nicht verfügbar: ${error.message}", Toast.LENGTH_LONG).show() }
-        })
-        val trainingStatus = text("Noch kein Import gestartet.", 12f)
-        val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = trainingPrefs.getInt("progress", 0) }
         val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
+
         fun refreshOnDeviceStatus() {
             val state = trainingPrefs.getString("status", "idle") ?: "idle"
-            val titleText = trainingPrefs.getString("title", "Noch kein Import gestartet") ?: "Noch kein Import gestartet"
+            val titleText = trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
             trainingStatus.text = "$titleText · $state"
             trainingProgress.progress = trainingPrefs.getInt("progress", 0)
             trainingDetail.text = trainingPrefs.getString("message", "") ?: ""
         }
+
         var startupPollsRemaining = 0
         val statusPoll = object : Runnable {
             override fun run() {
@@ -639,29 +610,37 @@ class MainActivity : Activity() {
                 }
             }
         }
-        onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
+
+        onDeviceCard.addView(action("STREAMING-LERNTEST STARTEN") {
             val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_START)
-                .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, testModeEnabled)
             try {
                 startForegroundService(startIntent)
-                trainingStatus.text = "Lokaler Import wird gestartet …"
-                startupPollsRemaining = 10
+                trainingStatus.text = "Streaming-Lernlauf wird gestartet …"
+                startupPollsRemaining = 15
                 mainHandler.removeCallbacks(statusPoll)
                 mainHandler.post(statusPoll)
+            } catch (error: Exception) {
+                trainingStatus.text = "Start fehlgeschlagen: ${error.message}"
             }
-            catch (error: Exception) { trainingStatus.text = "Start fehlgeschlagen: ${error.message}" }
         })
-        onDeviceCard.addView(action("IMPORT PAUSIEREN") {
-            val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP)
-            try { startService(stopIntent); trainingStatus.text = "Pause angefordert …" }
-            catch (error: Exception) { trainingStatus.text = "Pause fehlgeschlagen: ${error.message}" }
+        onDeviceCard.addView(action("STREAMING PAUSIEREN") {
+            val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+                .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
+            try {
+                startService(stopIntent)
+                trainingStatus.text = "Pause angefordert …"
+            } catch (error: Exception) {
+                trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
+            }
         })
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingDetail)
-        onDeviceCard.addView(text("Pro Durchlauf maximal 25 Clips mit jeweils bis zu 12 Frames. Checkpoints erlauben die Fortsetzung. Bei wenig Speicher oder kritischer Temperatur wird sicher gestoppt.", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Wichtig: Das ist lokale Datenerfassung und Frame-Aufbereitung. Das Training eines großen Video-Modells und die Videogenerierung sind damit noch nicht freigeschaltet.", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text(
+            "Testumfang: maximal 25 Clips pro Lauf und bis zu 12 Analyseframes pro Clip. Beim Pausieren bleiben die Modellgewichte und der letzte abgeschlossene Clip erhalten.",
+            11f, 0xFF9BAAC0.toInt()
+        ))
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") {
@@ -669,7 +648,7 @@ class MainActivity : Activity() {
             mainHandler.post(statusPoll)
         }
         trainingContent.addView(text(
-            "Hinweis: Die Datenaufbereitung läuft lokal auf diesem Smartphone als sichtbarer Android-Vordergrunddienst. Sie schaltet keine Videogenerierung vorzeitig frei.",
+            "Hinweis: Dieser Prototyp validiert Streaming und ein kleines selbstüberwachtes Temporalmodell. Das große Zypher-Video-Modell und die Videogenerierung sind weiterhin nicht trainiert oder freigeschaltet.",
             12f, 0xFF9BAAC0.toInt()
         ))
         val trainingPage = scrollPage(trainingContent)
