@@ -310,6 +310,7 @@ class MainActivity : Activity() {
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
     private val permissionCode = 47008
+    private val trainingVideoRequestCode = 47009
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -355,6 +356,37 @@ class MainActivity : Activity() {
         }
         startLocalServer()
         updateDeviceStatus()
+    }
+
+    @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != trainingVideoRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: run {
+            Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+        val testMode = prefs.getBoolean("test_mode_enabled", false)
+        if (!testMode) {
+            Toast.makeText(this, "Bitte zuerst den sichtbar markierten TESTMODUS aktivieren.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if ((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && granted != 0)
+                contentResolver.takePersistableUriPermission(uri, granted)
+        }
+        val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+            .setAction(OnDeviceVideoTrainingService.ACTION_START)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_LOCAL_VIDEO_URI, uri.toString())
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
+        try {
+            startForegroundService(startIntent)
+            Toast.makeText(this, "Lokaler Video-Test gestartet.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Video-Test konnte nicht starten: ${error.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun buildDashboard() {
@@ -518,7 +550,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.13 is the single on-device video training workspace. Legacy
+        // Core 0.14 is the single on-device video data preparation workspace. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -527,10 +559,10 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Video-Datenpipeline"))
         val core013Card = card()
-        core013Card.addView(text("CORE 0.13 · ON-DEVICE VIDEO PIPELINE", 11f, 0xFF9BAAC0.toInt()))
+        core013Card.addView(text("CORE 0.14 · ON-DEVICE VIDEO PIPELINE", 11f, 0xFF9BAAC0.toInt()))
         core013Card.addView(text("Automatische Datenerfassung und Aufbereitung", 18f, 0xFFF4F7FB.toInt()))
         core013Card.addView(text(
-            "Core 0.13 lädt freigegebene Clips direkt auf das Smartphone, extrahiert Frames mit Android MediaMetadataRetriever und speichert Checkpoints lokal. Kein PC und kein externer Trainingsserver erforderlich.",
+            "Core 0.14 lädt freigegebene Clips direkt auf das Smartphone, extrahiert Frames mit Android MediaMetadataRetriever und speichert Checkpoints lokal. Kein PC und kein externer Trainingsserver erforderlich.",
             13f
         ))
         core013Card.addView(text(
@@ -553,7 +585,7 @@ class MainActivity : Activity() {
         val pipelineSteps = card()
         pipelineSteps.addView(text("ABLAUF", 11f, 0xFF9BAAC0.toInt()))
         pipelineSteps.addView(text(
-            "1. Freigegebene Quelle auswählen und herunterladen\n" +
+            "1. Quelle auswählen oder Galerie-Video importieren\n" +
             "2. Lizenz, kommerzielle Nutzung und KI-Training prüfen\n" +
             "3. Clips per SHA-256 deduplizieren\n" +
             "4. Dauer, Auflösung und Bildrate erfassen\n" +
@@ -566,6 +598,24 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("ON-DEVICE TRAINING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Datendownload und Frame-Aufbereitung laufen direkt auf diesem Smartphone. Kein PC, kein externer Server und keine Python-Installation erforderlich.", 13f))
         val trainingPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+        var testModeEnabled = trainingPrefs.getBoolean("test_mode_enabled", false)
+        val testModeButton = action(if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN") {
+            testModeEnabled = !testModeEnabled
+            trainingPrefs.edit().putBoolean("test_mode_enabled", testModeEnabled).apply()
+            it.text = if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN"
+            Toast.makeText(this, if (testModeEnabled) "TESTMODUS aktiv: Lizenzprüfung wird nur in diesem Testlauf umgangen. Rechte bleiben ungeprüft." else "Produktions-Lizenzprüfung wieder aktiv.", Toast.LENGTH_LONG).show()
+        }
+        onDeviceCard.addView(testModeButton)
+        onDeviceCard.addView(text("TESTMODUS erlaubt lokale Galerie-Videos und technische Tests externer Datensätze ohne Lizenzfreigabe. Herkunft wird protokolliert; der Modus erteilt keine Nutzungsrechte und ist nicht für Releases gedacht.", 11f, 0xFFFFC56B.toInt()))
+        onDeviceCard.addView(action("VIDEO AUS GALERIE AUSWÄHLEN") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "video/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            try { startActivityForResult(pick, trainingVideoRequestCode) }
+            catch (error: Exception) { Toast.makeText(this, "Galerie-Auswahl nicht verfügbar: ${error.message}", Toast.LENGTH_LONG).show() }
+        })
         val trainingStatus = text("Noch kein Import gestartet.", 12f)
         val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = trainingPrefs.getInt("progress", 0) }
         val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
@@ -589,7 +639,9 @@ class MainActivity : Activity() {
             }
         }
         onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
-            val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_START)
+            val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+                .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, testModeEnabled)
             try {
                 startForegroundService(startIntent)
                 trainingStatus.text = "Lokaler Import wird gestartet …"
