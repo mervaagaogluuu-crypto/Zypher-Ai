@@ -306,14 +306,28 @@ class OnDeviceVideoTrainingService : Service() {
                 val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
                 var bitmap: Bitmap? = null
                 for (option in options) {
-                    try {
-                        bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                            retriever.getScaledFrameAtTime(timeUs, option, 384, 384)
-                        } else {
-                            retriever.getFrameAtTime(timeUs, option)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        try {
+                            bitmap = retriever.getScaledFrameAtTime(timeUs, option, 384, 384)
+                        } catch (error: Exception) {
+                            lastDecodeError = "Scaled ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
                         }
-                    } catch (error: Exception) {
-                        lastDecodeError = "${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+                        // Some Android codec paths expose metadata but fail to return
+                        // scaled frames. Retry the same timestamp through the platform's
+                        // regular decoder before moving to another sync-frame option.
+                        if (bitmap == null) {
+                            try {
+                                bitmap = retriever.getFrameAtTime(timeUs, option)
+                            } catch (error: Exception) {
+                                lastDecodeError = "Unscaled ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+                            }
+                        }
+                    } else {
+                        try {
+                            bitmap = retriever.getFrameAtTime(timeUs, option)
+                        } catch (error: Exception) {
+                            lastDecodeError = "${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+                        }
                     }
                     if (bitmap != null) break
                 }
