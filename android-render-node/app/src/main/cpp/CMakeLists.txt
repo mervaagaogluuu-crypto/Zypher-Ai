@@ -40,8 +40,8 @@ find_library(MATH_LIB m REQUIRED)
 target_link_libraries(zypher_vulkan_probe PRIVATE
     ${VULKAN_LIB}
     ${LOG_LIB}
-    ${MATH_LIB}
     zypher_theoradec
     zypher_ogg
+    ${MATH_LIB}
 )
 target_compile_features(zypher_vulkan_probe PRIVATE cxx_std_17)
