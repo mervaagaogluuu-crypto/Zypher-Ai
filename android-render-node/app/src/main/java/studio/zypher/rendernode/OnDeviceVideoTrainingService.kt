@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.16 local + dataset video learning prototype.
+ * Core 0.17 verifiable local + dataset video learning prototype.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
