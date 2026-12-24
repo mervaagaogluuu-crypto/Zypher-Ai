@@ -19,7 +19,7 @@ trainable model and resumable progress.
    compressed source data). Android's media framework may have additional
    internal decoder buffers; the application does not write the source MP4.
 5. Read duration with `MediaMetadataRetriever`. If it reports zero or missing
-   duration, probe the video track with a separate `MediaExtractor` backed by
+   duration, probe the video track with a separate `ISO-BMFF `moov`/`mvhd`/`mdhd` parser backed by
    another bounded HTTP-range reader. No complete file is downloaded.
 6. Decode up to 12 sampled frames per clip with `MediaMetadataRetriever`.
    Convert each frame to an 8×8 luminance feature vector and recycle the bitmap.
