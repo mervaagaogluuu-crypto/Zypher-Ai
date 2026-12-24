@@ -47,6 +47,7 @@ checks.update({
     "local import persists learned model weights": "activeLearner.save()" in local_import and "activeLearner.modelBytes()" in local_import,
     "local import enforces the 512 MiB file cap": "MAX_VIDEO_FILE_BYTES" in local_import,
     "local import protects a 64 MiB free-space reserve": "64L * 1024L * 1024L" in local_import,
+    "local import does not require Wi-Fi": "checkLocalVideoStorage()" in local_import and "checkStreamingStorage()" not in local_import,
     "local import records SHA-256 and unverified provenance": "sha256(videoFile)" in local_import and '"USER_SUPPLIED_UNVERIFIED"' in local_import,
     "local import does not persist raw video or frames": '.put("raw_video_saved", false)' in local_import and '.put("frames_saved", false)' in local_import,
     "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
