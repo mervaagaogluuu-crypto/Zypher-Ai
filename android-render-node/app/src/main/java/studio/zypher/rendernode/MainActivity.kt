@@ -854,7 +854,23 @@ class MainActivity : Activity() {
                 append("Medienadresse: ").append(trainingPrefs.getString("last_media_url", "–")).append('\n')
                 append("Container: ").append(trainingPrefs.getString("last_container", "–")).append('\n')
                 append("MIME: ").append(trainingPrefs.getString("last_mime", "–")).append('\n')
-                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
+                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\\n")
+                val probe = runCatching { org.json.JSONObject(trainingPrefs.getString("last_video_probe", "{}") ?: "{}") }.getOrElse { org.json.JSONObject() }
+                if (probe.length() > 0) {
+                    append("Videoformat-Analyse: ").append(probe.optString("container", "unbekannt"))
+                        .append(" · Tracks: ").append(probe.optInt("trackCount")).append("\\n")
+                    val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
+                    for (index in 0 until tracks.length()) {
+                        val track = tracks.optJSONObject(index) ?: continue
+                        append("  ").append(track.optString("kind")).append(": ").append(track.optString("mime"))
+                        if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
+                        if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
+                        if (track.has("decoderAvailable")) append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) "vorhanden" else "nicht gefunden")
+                        append("\\n")
+                    }
+                    val probeError = probe.optString("extractorError").ifBlank { probe.optString("retrieverError") }
+                    if (probeError.isNotBlank()) append("Analysehinweis: ").append(probeError).append("\\n")
+                }
                 val error = trainingPrefs.getString("last_error", "").orEmpty()
                 if (error.isNotBlank()) append("\nLetzter Fehler:\n").append(error)
                 val failures = runCatching { org.json.JSONArray(trainingPrefs.getString("web_catalog_failures", "[]") ?: "[]") }.getOrNull()
@@ -866,6 +882,45 @@ class MainActivity : Activity() {
                 .setPositiveButton("Schließen", null).setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Quellen- und Fehlerdiagnose", details))
+                }.show()
+        })
+        onDeviceCard.addView(action("VIDEOFORMAT-INVENTAR ANZEIGEN") {
+            val inventory = runCatching {
+                org.json.JSONArray(trainingPrefs.getString("video_format_inventory", "[]") ?: "[]")
+            }.getOrElse { org.json.JSONArray() }
+            val details = buildString {
+                append("Erfasste Videodateien: ").append(inventory.length()).append("\n\n")
+                if (inventory.length() == 0) {
+                    append("Noch keine Videodatei wurde technisch untersucht.")
+                } else {
+                    val start = (inventory.length() - 30).coerceAtLeast(0)
+                    for (index in start until inventory.length()) {
+                        val item = inventory.optJSONObject(index) ?: continue
+                        val probe = item.optJSONObject("probe") ?: org.json.JSONObject()
+                        append(index + 1).append(". ").append(item.optString("title")).append("\n")
+                        append("Quelle: ").append(item.optString("source")).append(" · Status: ").append(item.optString("status")).append("\n")
+                        append("Container: ").append(probe.optString("container", "unbekannt"))
+                            .append(" · MIME: ").append(probe.optString("declaredMime", "unbekannt")).append("\n")
+                        append("Größe: ").append(probe.optLong("fileBytes")).append(" Bytes · Tracks: ").append(probe.optInt("trackCount")).append("\n")
+                        val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
+                        for (trackIndex in 0 until tracks.length()) {
+                            val track = tracks.optJSONObject(trackIndex) ?: continue
+                            append("  ").append(track.optString("kind")).append(": ").append(track.optString("mime"))
+                            if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
+                            if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
+                            if (track.has("decoderAvailable")) append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) "vorhanden" else "nicht gefunden")
+                            append("\n")
+                        }
+                        val failure = item.optString("failure")
+                        if (failure.isNotBlank()) append("Fehler: ").append(failure).append("\n")
+                        append("\n")
+                    }
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.24").setMessage(details)
+                .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
                 }.show()
         })
         onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
