@@ -50,3 +50,14 @@ and a license-aware queue are separate implementation steps.
 
 All frame decoding and model updates remain on the Android device. The internet
 is used only to discover or retrieve allowed source files.
+
+
+## Temporary storage policy
+
+- Direct web-video downloads are written only to the app-private cache directory.
+- The downloaded source is deleted in a `finally` block after the local processing attempt, including failure and cancellation paths.
+- The second temporary local-import copy is also deleted in its own `finally` block.
+- A force-stop or process crash can prevent `finally` from running. On the next training-service start, stale web downloads and temporary video copies are removed before a new job begins.
+- The Training screen reports the current size of tracked temporary video-cache files. This is a live cache estimate, not a device-wide storage meter.
+- Model weights, checkpoints, training metrics, hashes and source/license provenance remain persistent. Original videos and extracted frame files do not.
+- Cleanup must never delete model weights or checkpoints. If model persistence verification fails, the run is marked failed and the source is still cleaned up; the model checkpoint is not treated as verified.
