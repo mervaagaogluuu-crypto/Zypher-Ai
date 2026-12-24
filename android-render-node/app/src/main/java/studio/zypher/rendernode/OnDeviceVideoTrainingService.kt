@@ -521,7 +521,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val offset = parseOffset
                 if (data[offset] != 'O'.code.toByte() || data[offset + 1] != 'g'.code.toByte() ||
                     data[offset + 2] != 'g'.code.toByte() || data[offset + 3] != 'S'.code.toByte()) {
-                    offset++
+                    parseOffset++
                     continue
                 }
                 val serial = u32le(offset + 14)
