@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mervaagaogluuu-crypto.github.io/Zypher-Ai/sitemap.xml
