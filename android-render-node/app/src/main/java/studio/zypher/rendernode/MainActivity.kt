@@ -926,7 +926,7 @@ class MainActivity : Activity() {
                         if (ogg != null) {
                             append("Ogg-Analyse: ").append(ogg.optInt("streamCount")).append(" logische Streams · ")
                                 .append(ogg.optInt("pagesScanned")).append(" Seiten untersucht · ")
-                                .append(ogg.optLong("fileBytes", probe.optLong("fileBytes"))).append(" Bytes gelesen · Scanlimit: 64 MiB\\n")
+                                .append(ogg.optInt("bytesScanned")).append(" / ").append(ogg.optLong("fileBytes", probe.optLong("fileBytes"))).append(" Bytes gelesen · Scanlimit: 64 MiB\\n")
                             append("Native Theora-Prüfung: ").append(if (ogg.optBoolean("nativeTheoraDecodeVerified")) {
                                 "bestanden · " + ogg.optInt("nativeTheoraFramesDecoded") + " echte Frames dekodiert"
                             } else "nicht bestanden / nicht nachgewiesen").append("\\n")
