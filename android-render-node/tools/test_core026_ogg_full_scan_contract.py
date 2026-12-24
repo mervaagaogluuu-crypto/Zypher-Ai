@@ -11,9 +11,9 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 
 checks = {
     "Core 0.27 version metadata is 1.19.1 / 80": bool(re.search(r"\bversionCode\s*=\s*80\b", gradle)) and bool(re.search(r'versionName\s*=\s*"1\.19\.1"', gradle)) and "versionCode='80' versionName='1.19.1'" in workflow,
-    "Ogg scan remains memory-bounded at 64 MiB": "64L * 1024L * 1024L" in service and "var remaining = minOf(file.length()" in service,
+    "Ogg scan remains memory-bounded at 64 MiB with one allocation sized to the bounded request": "requestedBytes = minOf(file.length(), 64L * 1024L * 1024L)" in service and "val readBuffer = ByteArray(requestedBytes.toInt())" in service,
     "Ogg report exposes actual file size and scan-limit status": all(token in service for token in ['"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
-    "Complete scan requires the entire file to have been read": "bytesScanned.toLong() == file.length()" in service,
+    "Complete scan requires an exact full-file read and exposes that fact": "val completeRead = bytesScanned.toLong() == file.length()" in service and ".put(\"completeRead\", completeRead)" in service and '"complete", completeRead && readError.isBlank()' in service,
     "Theora and Vorbis identification remain enabled": all(token in service for token in ['"theora"', '"vorbis"']),
     "Web and local Ogg containers are admitted only through the Theora software decoder path": 'container == "Ogg"' in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")] and "TheoraDecoder.decodeFrames" in service,
     "Inventory distinguishes Android MediaCodec from Zypher native Theora support": '"androidDecoderAvailable"' in service and '"zypherSoftwareDecoderAvailable"' in service and '"Zypher libtheoradec (ARM64)"' in service,
