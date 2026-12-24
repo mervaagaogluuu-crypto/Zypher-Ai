@@ -9,18 +9,35 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
  * Small on-device proof-of-concept learner.
  *
  * It trains a 64-to-64 temporal luminance predictor from consecutive streamed
- * frames. Only model weights, bias and the training-step counter are persisted.
+ * frames. Only model weights, bias and training metrics are persisted.
  * No frame, video, embedding or per-clip tensor is written to disk.
  *
- * This is a genuine trainable toy model for validating the streaming lifecycle,
+ * This is a genuine trainable toy model for validating the learning lifecycle,
  * not Zypher's future diffusion/video-generation model.
  */
+internal data class TemporalModelSnapshot(
+    val sha256: String,
+    val parameterL2Norm: Double,
+    internal val weights: FloatArray,
+    internal val bias: FloatArray
+)
+
+internal data class TemporalModelDelta(
+    val beforeSha256: String,
+    val afterSha256: String,
+    val changedParameters: Int,
+    val parameterCount: Int,
+    val l2Delta: Double
+)
+
 internal class StreamingTemporalLearner(private val directory: File) {
     companion object {
         private const val MAGIC = 0x5A595031 // ZYP1
@@ -62,6 +79,55 @@ internal class StreamingTemporalLearner(private val directory: File) {
 
     fun endClip() {
         previous = null
+    }
+
+    /** Captures a copy of every trainable parameter and a stable content hash. */
+    fun captureSnapshot(): TemporalModelSnapshot {
+        val weightCopy = weights.clone()
+        val biasCopy = bias.clone()
+        val digest = MessageDigest.getInstance("SHA-256")
+        var squaredNorm = 0.0
+        fun add(values: FloatArray) {
+            for (value in values) {
+                val bits = java.lang.Float.floatToIntBits(value)
+                digest.update((bits ushr 24).toByte())
+                digest.update((bits ushr 16).toByte())
+                digest.update((bits ushr 8).toByte())
+                digest.update(bits.toByte())
+                squaredNorm += value.toDouble() * value.toDouble()
+            }
+        }
+        add(weightCopy)
+        add(biasCopy)
+        val hash = digest.digest().joinToString("") { "%02x".format(it) }
+        return TemporalModelSnapshot(hash, sqrt(squaredNorm), weightCopy, biasCopy)
+    }
+
+    /** Measures actual parameter movement, not merely a counter increment. */
+    fun measureChange(before: TemporalModelSnapshot): TemporalModelDelta {
+        require(before.weights.size == weights.size && before.bias.size == bias.size) {
+            "Modell-Snapshot passt nicht zur aktuellen Parameterstruktur."
+        }
+        var changed = 0
+        var squaredDelta = 0.0
+        for (i in weights.indices) {
+            val delta = weights[i].toDouble() - before.weights[i].toDouble()
+            if (weights[i] != before.weights[i]) changed++
+            squaredDelta += delta * delta
+        }
+        for (i in bias.indices) {
+            val delta = bias[i].toDouble() - before.bias[i].toDouble()
+            if (bias[i] != before.bias[i]) changed++
+            squaredDelta += delta * delta
+        }
+        val after = captureSnapshot()
+        return TemporalModelDelta(
+            beforeSha256 = before.sha256,
+            afterSha256 = after.sha256,
+            changedParameters = changed,
+            parameterCount = weights.size + bias.size,
+            l2Delta = sqrt(squaredDelta)
+        )
     }
 
     fun save() {
