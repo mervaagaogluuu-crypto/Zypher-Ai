@@ -33,8 +33,6 @@ checks = {
     "source reader sends HTTP Range headers": 'setRequestProperty("Range", "bytes=$start-$end")' in range_source,
     "source reader rejects full-download fallback": "Vollständiger Download wird nicht zugelassen" in range_source,
     "model persists only compact weights and counters": "streaming-temporal-model-v001.bin" in learner and "trainingSteps" in learner,
-    "learner captures parameter snapshots with SHA-256 fingerprints": "fun captureSnapshot()" in learner and "MessageDigest.getInstance(\"SHA-256\")" in learner,
-    "learner computes changed parameter count and L2 delta": "fun measureChange(before: TemporalModelSnapshot)" in learner and "changedParameters" in learner and "l2Delta" in learner,
     "local training compares before and after model parameters": "val beforeModel = activeLearner.captureSnapshot()" in local_import and "activeLearner.measureChange(beforeModel)" in local_import,
     "local training verifies persisted weights by reloading and hashing": "persistedHash != delta.afterSha256" in local_import and "model_persistence_verified" in local_import,
     "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
@@ -48,6 +46,11 @@ local_start = service.index("private fun processUserSelectedVideo(")
 local_end = service.index("private fun checkStorage(", local_start)
 local_import = service[local_start:local_end]
 checks.update({
+    "learner captures parameter snapshots with SHA-256 fingerprints": "fun captureSnapshot()" in learner and "MessageDigest.getInstance(\"SHA-256\")" in learner,
+    "learner computes changed parameter count and L2 delta": "fun measureChange(before: TemporalModelSnapshot)" in learner and "changedParameters" in learner and "l2Delta" in learner,
+    "local training compares before and after model parameters": "val beforeModel = activeLearner.captureSnapshot()" in local_import and "activeLearner.measureChange(beforeModel)" in local_import,
+    "local training verifies persisted weights by reloading and hashing": "persistedHash != delta.afterSha256" in local_import and "model_persistence_verified" in local_import,
+    "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
     "local video picker is exposed in the Training UI": 'action("EIGENES TESTVIDEO IMPORTIEREN")' in main and "Intent.ACTION_OPEN_DOCUMENT" in main,
     "selected local video reaches the on-device service": "EXTRA_LOCAL_VIDEO_URI, uri.toString()" in main and "processUserSelectedVideo(localVideoUri, testMode)" in service,
     "local import uses the Core 0.16 streaming learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observe(scaled)" in local_import,
@@ -66,6 +69,8 @@ checks.update({
     "service resets stale failure state when a new run starts": 'putString("status", "running")' in service and 'putInt("progress", 0)' in service,
     "service timestamps every status update": 'putLong("updated_at", System.currentTimeMillis())' in service,
     "service reports a second concurrent start instead of silently ignoring it": 'else if (intent?.action == ACTION_START && workerActive)' in service and '"busy"' in service,
+    "streaming training measures and verifies persisted parameter changes": "learner.measureChange(beforeModel)" in stream_pipeline and "persistedHash != modelDelta.afterSha256" in stream_pipeline,
+    "streaming checkpoint records verified model fingerprint": '"model_sha256"' in stream_pipeline and '"model_persistence_verified", true' in stream_pipeline,
 })
 
 failed = [name for name, passed in checks.items() if not passed]
