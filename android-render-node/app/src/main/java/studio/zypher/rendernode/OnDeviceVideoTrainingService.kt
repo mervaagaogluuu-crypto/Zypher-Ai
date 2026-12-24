@@ -79,7 +79,8 @@ class OnDeviceVideoTrainingService : Service() {
     private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean) {
         try {
             if (!localVideoUri.isNullOrBlank()) {
-                throw IllegalStateException("Der lokale Dateiimport ist in Core 0.15 deaktiviert. Verwende den Streaming-Datenpfad.")
+                processUserSelectedVideo(localVideoUri, testMode)
+                return
             }
             update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
             checkStreamingStorage()
@@ -373,52 +374,166 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
+    /**
+     * Imports one user-selected clip into the Core 0.16 on-device learner.
+     * The source file is temporary; decoded frames stay in memory.
+     */
     private fun processUserSelectedVideo(uriString: String, testMode: Boolean) {
-        if (!testMode) throw IllegalStateException("Galerie-Videos dürfen in dieser Version nur im sichtbar aktivierten TESTMODUS verarbeitet werden.")
-        update("Lokales Testvideo wird vorbereitet", "Video aus der Android-Galerie wird lokal eingelesen.", 2, "running")
+        if (!testMode) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
+        update("Eigenes Testvideo wird vorbereitet", "Lokaler Import · Speicher, Akku und Videodatei werden geprüft.", 1, "running")
         checkStorage(requireWifi = false)
+
         val uri = android.net.Uri.parse(uriString)
         val clipId = "local_" + System.currentTimeMillis().toString()
-        val videoFile = File(cacheDir, "$clipId.import")
+        val videoFile = File(cacheDir, "$clipId.animation.mp4")
+        var extracted = 0
+        var durationMs = 0L
+        var mime = contentResolver.getType(uri) ?: "unbekannt"
+        var width = "?"
+        var height = "?"
+        var digest = ""
+        var learner: StreamingTemporalLearner? = null
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Android konnte das ausgewählte Video nicht öffnen.")
             input.use { source ->
                 FileOutputStream(videoFile).use { output ->
-                    source.copyTo(output, 64 * 1024)
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (videoFile.length() + count > MAX_VIDEO_FILE_BYTES) {
+                            throw IllegalStateException("Das ausgewählte Video überschreitet das Limit von 512 MB.")
+                        }
+                        if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
+                            throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
+                        }
+                        output.write(buffer, 0, count)
+                    }
                     output.fd.sync()
                 }
             }
-            if (videoFile.length() < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig (${videoFile.length()} Bytes).")
-            val digest = sha256(videoFile)
-            val frameCount = extractFrames(videoFile, clipId)
-            val checkpoint = loadCheckpoint()
+            val fileBytes = videoFile.length()
+            if (fileBytes < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig ($fileBytes Bytes).")
+            digest = sha256(videoFile)
+            update("Eigenes Video lokal gespeichert", "\${fileBytes / 1024} KB · SHA-256 berechnet · MP4 wird analysiert.", 12, "running")
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(videoFile.absolutePath)
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: mime
+                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
+                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
+                if (durationMs < 250L) {
+                    val fallback = readDurationFromMp4(videoFile)
+                    durationMs = fallback.first
+                    if (mime == "unbekannt") mime = fallback.second
+                }
+                if (durationMs < 250L) {
+                    throw IllegalStateException("Lokale MP4-Datei ohne gültige Videodauer: Dauer=\${durationMs}ms · MIME=$mime · Auflösung=\${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                }
+
+                val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
+                val options = intArrayOf(
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MediaMetadataRetriever.OPTION_CLOSEST,
+                    MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                    MediaMetadataRetriever.OPTION_NEXT_SYNC
+                )
+                val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+                learner = activeLearner
+                activeLearner.beginClip()
+                try {
+                    for (i in 0 until count) {
+                        if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
+                        val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
+                        var bitmap: Bitmap? = null
+                        for (option in options) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                try { bitmap = retriever.getScaledFrameAtTime(timeUs, option, 128, 128) } catch (_: Exception) {}
+                            }
+                            if (bitmap == null) {
+                                try { bitmap = retriever.getFrameAtTime(timeUs, option) } catch (_: Exception) {}
+                            }
+                            if (bitmap != null) break
+                        }
+                        val original = bitmap ?: continue
+                        val scaled = if (original.width > 128 || original.height > 128) {
+                            val ratio = minOf(128f / original.width, 128f / original.height)
+                            Bitmap.createScaledBitmap(
+                                original,
+                                (original.width * ratio).toInt().coerceAtLeast(1),
+                                (original.height * ratio).toInt().coerceAtLeast(1),
+                                true
+                            ).also { if (it !== original) original.recycle() }
+                        } else original
+                        try {
+                            activeLearner.observe(scaled)
+                            extracted++
+                        } finally {
+                            scaled.recycle()
+                        }
+                        val frameProgress = 15 + ((i + 1) * 70 / count)
+                        update("Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · \${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
+                    }
+                } finally {
+                    activeLearner.endClip()
+                }
+                if (extracted < 2) {
+                    throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=\${durationMs}ms · MIME=$mime · Auflösung=\${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                }
+                activeLearner.save()
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+
+            val checkpoint = loadStreamingCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             completed.put(clipId)
             checkpoint.put("completed", completed)
-            val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
-            index.put(digest, clipId)
-            checkpoint.put("sha256", index)
-            checkpoint.put("pipeline", "zypher-on-device-v0.14")
+            checkpoint.put("source", "mixed_local_and_anim2code")
+            checkpoint.put("pipeline", "zypher-streaming-learning-v0.16")
+            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
+            checkpoint.put("training_steps", activeLearner.trainingSteps)
+            checkpoint.put("last_loss", activeLearner.lastLoss.toDouble())
+            checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
+            checkpoint.put("model_bytes", activeLearner.modelBytes())
             val records = checkpoint.optJSONArray("records") ?: JSONArray()
             records.put(JSONObject()
                 .put("clip_id", clipId)
                 .put("source_id", "user_selected_local")
+                .put("source_url", uri.toString())
                 .put("source_uri_scheme", uri.scheme ?: "unknown")
                 .put("source_display_name", uri.lastPathSegment ?: "selected-video")
                 .put("license", "USER_SUPPLIED_UNVERIFIED")
-                .put("license_source", "test_mode_user_selected")
+                .put("license_source", "user_selected_test_video")
                 .put("test_mode", true)
-                .put("sha256", digest)
-                .put("file_bytes", videoFile.length())
-                .put("frame_count", frameCount)
-                .put("frames_directory", "frames/$clipId")
+                .put("video_sha256", digest)
+                .put("video_file_bytes", videoFile.length())
+                .put("video_duration_ms", durationMs)
+                .put("video_mime", mime)
+                .put("video_width", width)
+                .put("video_height", height)
+                .put("frame_count_processed", extracted)
+                .put("training_steps_after_clip", activeLearner.trainingSteps)
+                .put("model_file", "streaming-temporal-model-v001.bin")
+                .put("stream_mode", "verified_local_file")
+                .put("raw_video_saved", false)
+                .put("frames_saved", false)
                 .put("split", "test"))
             checkpoint.put("records", records)
-            saveCheckpoint(checkpoint)
-            update("Lokales Testvideo aufbereitet", "$frameCount echte Frames lokal gespeichert · $clipId", 100, "completed")
+            saveStreamingCheckpoint(checkpoint)
+            update(
+                "Eigenes Testvideo verarbeitet",
+                "$extracted Frames · \${activeLearner.trainingSteps} Lernschritte insgesamt · Modell \${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
+                100,
+                "completed"
+            )
         } finally {
             videoFile.delete()
+            File(videoFile.absolutePath + ".part").delete()
         }
     }
 
