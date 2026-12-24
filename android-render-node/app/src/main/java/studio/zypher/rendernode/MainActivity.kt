@@ -718,7 +718,7 @@ class MainActivity : Activity() {
             }
             AlertDialog.Builder(this)
                 .setTitle("Autonomes Web-Training")
-                .setMessage("Zypher durchsucht Internet Archive und Wikimedia Commons nach öffentlich verfügbaren Animationsvideos mit unterstützter Lizenz. Geeignete Dateien werden automatisch heruntergeladen, lokal verarbeitet und danach gelöscht. Maximal 16 Kandidaten pro Lauf. Keine Logins, DRM-Umgehung oder privaten Plattformfeeds.")
+                .setMessage("Zypher durchsucht Internet Archive und Wikimedia Commons nach öffentlich verfügbaren Animationsvideos mit unterstützter Lizenz. Geeignete Dateien werden automatisch heruntergeladen, lokal verarbeitet und danach gelöscht. Es werden bis zu 16 Kandidaten geprüft und maximal 4 Videos pro Lauf mit jeweils höchstens 100 MB verarbeitet. WLAN und ausreichender Akkustand sind erforderlich. Keine Logins, DRM-Umgehung oder privaten Plattformfeeds.")
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Suche und Lernen starten") { _, _ ->
                     beginTrainingStatus("Autonomes Web-Training", "Öffentliche Kataloge werden durchsucht. Geeignete Videos werden automatisch geladen und lokal gelernt …")
@@ -735,7 +735,7 @@ class MainActivity : Activity() {
                 .show()
         })
         onDeviceCard.addView(text(
-            "Core 0.19: automatische Suche in öffentlichen Videokatalogen, Lizenzfilter und lokale Trainingswarteschlange. Internet Archive und Wikimedia Commons sind die ersten Adapter. Treffer und Lizenzangaben werden protokolliert; Originalvideos und Frames werden nicht dauerhaft gespeichert.",
+            "Core 0.19: automatische Suche in öffentlichen Videokatalogen, Lizenzfilter und lokale Trainingswarteschlange (maximal 4 Videos pro Lauf, 100 MB je Video, WLAN erforderlich). Internet Archive und Wikimedia Commons sind die ersten Adapter. Treffer und Lizenzangaben werden protokolliert; Originalvideos und Frames werden nicht dauerhaft gespeichert.",
             12f, 0xFF9BAAC0.toInt()
         ))
         onDeviceCard.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
