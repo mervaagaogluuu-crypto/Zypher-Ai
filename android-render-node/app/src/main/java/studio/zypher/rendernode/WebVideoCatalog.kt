@@ -2,6 +2,7 @@ package studio.zypher.rendernode
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -127,8 +128,20 @@ internal object WebVideoCatalog {
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Katalogantwort HTTP $code")
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(2_000_000) }
-            return JSONObject(body)
+            val bodyBytes = connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 2_000_000) throw IllegalStateException("Katalogantwort überschreitet das 2-MB-Limit.")
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return JSONObject(bodyBytes.toString(Charsets.UTF_8))
         } finally {
             connection.disconnect()
         }
@@ -136,7 +149,7 @@ internal object WebVideoCatalog {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun encodePath(value: String): String = value.split('/').joinToString("/") { enc(it) }
+    private fun encodePath(value: String): String = value.split('/').joinToString("/") { enc(it).replace("+", "%20") }
 
     private fun htmlText(value: String): String = value
         .replace(Regex("<[^>]*>"), " ")
