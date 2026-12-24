@@ -65,7 +65,10 @@ std::vector<uint8_t> makeRgb(const th_ycbcr_buffer& yuv, const th_info& info, in
     const int cropX = static_cast<int>(info.pic_x);
     const int cropY = static_cast<int>(info.pic_y);
     if (!yuv[0].data || !yuv[1].data || !yuv[2].data ||
-        yuv[0].stride <= 0 || yuv[1].stride <= 0 || yuv[2].stride <= 0 ||
+        yuv[0].stride < yuv[0].width || yuv[1].stride < yuv[1].width ||
+        yuv[2].stride < yuv[2].width || yuv[0].width <= 0 ||
+        yuv[1].width <= 0 || yuv[2].width <= 0 ||
+        yuv[0].height <= 0 || yuv[1].height <= 0 || yuv[2].height <= 0 ||
         cropX < 0 || cropY < 0 ||
         cropX + sourceWidth > yuv[0].width || cropY + sourceHeight > yuv[0].height) return {};
     const int chromaWidth = (sourceWidth + (1 << chromaShiftX) - 1) >> chromaShiftX;
