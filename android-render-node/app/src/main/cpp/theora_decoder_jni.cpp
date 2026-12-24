@@ -96,6 +96,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     if (ogg_sync_init(&sync) != 0) { std::fclose(input); return nullptr; }
     std::vector<StreamState*> streams;
     std::vector<jbyteArray> frames;
+    std::vector<size_t> frameOrder;
     int decodedFrames = 0;
     size_t candidateFrames = 0;
     uint32_t reservoirState = 0x5a17c9e3u;
@@ -171,6 +172,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                                         reinterpret_cast<const jbyte*>(payload.data()));
                 if (frames.size() < static_cast<size_t>(frameLimit)) {
                     frames.push_back(frame);
+                    frameOrder.push_back(candidateFrames);
                 } else {
                     // Reservoir sampling keeps representative frames from the entire clip
                     // while bounding native/JNI memory to maxFrames thumbnails.
@@ -181,6 +183,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                     if (slot < static_cast<size_t>(frameLimit)) {
                         env->DeleteLocalRef(frames[slot]);
                         frames[slot] = frame;
+                        frameOrder[slot] = candidateFrames;
                     } else {
                         env->DeleteLocalRef(frame);
                     }
@@ -193,11 +196,17 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     ogg_sync_clear(&sync);
     std::fclose(input);
 
+    std::vector<size_t> order(frames.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t left, size_t right) {
+        return frameOrder[left] < frameOrder[right];
+    });
     jclass byteArrayClass = env->FindClass("[B");
     jobjectArray result = env->NewObjectArray(static_cast<jsize>(frames.size()), byteArrayClass, nullptr);
-    for (jsize i = 0; result && i < static_cast<jsize>(frames.size()); ++i) {
-        env->SetObjectArrayElement(result, i, frames[static_cast<size_t>(i)]);
-        env->DeleteLocalRef(frames[static_cast<size_t>(i)]);
+    for (jsize i = 0; result && i < static_cast<jsize>(order.size()); ++i) {
+        const size_t index = order[static_cast<size_t>(i)];
+        env->SetObjectArrayElement(result, i, frames[index]);
     }
+    for (jbyteArray frame : frames) env->DeleteLocalRef(frame);
     return result;
 }
