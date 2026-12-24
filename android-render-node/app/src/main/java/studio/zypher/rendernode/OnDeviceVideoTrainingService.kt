@@ -30,7 +30,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.24 source-aware web ingestion and video format diagnostics with explicit mobile-data consent and verifiable on-device learning.
+ * Core 0.25 source-aware ingestion and bounded Ogg codec diagnostics with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -46,7 +46,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.21 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.25 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
