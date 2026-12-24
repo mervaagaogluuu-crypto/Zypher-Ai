@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.24"
+            text = "ON-DEVICE AI  ·  CORE 0.25"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -922,13 +922,31 @@ class MainActivity : Activity() {
                             }
                             append("\n")
                         }
+                        val ogg = probe.optJSONObject("oggAnalysis")
+                        if (ogg != null) {
+                            append("Ogg-Analyse: ").append(ogg.optInt("streamCount")).append(" logische Streams · ")
+                                .append(ogg.optInt("pagesScanned")).append(" Seiten untersucht · ")
+                                .append(ogg.optInt("bytesScanned")).append(" Bytes gelesen\\n")
+                            val streams = ogg.optJSONArray("streams") ?: org.json.JSONArray()
+                            for (streamIndex in 0 until streams.length()) {
+                                val stream = streams.optJSONObject(streamIndex) ?: continue
+                                val decoderNames = stream.optJSONArray("decoderNames") ?: org.json.JSONArray()
+                                append("  Ogg-Codec: ").append(stream.optString("codec")).append(" · ")
+                                    .append(stream.optString("mime")).append(" · Decoder: ")
+                                    .append(if (stream.optBoolean("decoderAvailable")) {
+                                        (0 until decoderNames.length()).mapNotNull { decoderNames.optString(it).takeIf { name -> name.isNotBlank() } }.joinToString(", ")
+                                    } else "nicht gefunden")
+                                    .append(" · Header: ").append(stream.optString("headerHex")).append("\\n")
+                            }
+                            if (!ogg.optBoolean("complete")) append("Ogg-Analyse unvollständig: ").append(ogg.optString("parseError", "Kein Codec-Header erkannt")).append("\\n")
+                        }
                         val failure = item.optString("failure")
                         if (failure.isNotBlank()) append("Fehler: ").append(failure).append("\n")
                         append("\n")
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.24").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.25").setMessage(details)
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
@@ -955,7 +973,7 @@ class MainActivity : Activity() {
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
             }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.24").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.25").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
