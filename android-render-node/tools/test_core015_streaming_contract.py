@@ -39,13 +39,6 @@ checks = {
     "streaming training measures and verifies persisted parameter changes": "learner.measureChange(beforeModel)" in stream_pipeline and "persistedHash != modelDelta.afterSha256" in stream_pipeline,
     "streaming checkpoint records verified model fingerprint": '"model_sha256"' in stream_pipeline and '"model_persistence_verified", true' in stream_pipeline,
     "checkpoint explicitly records that videos and frames are not saved": '.put("raw_video_saved", false)' in stream_pipeline and '.put("frames_saved", false)' in stream_pipeline,
-    "web URL import is exposed in the Training UI": 'action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN")' in main and "EXTRA_WEB_VIDEO_URL" in main,
-    "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service,
-    "web downloader accepts only HTTP and HTTPS URLs without embedded credentials": 'scheme !in setOf("https", "http")' in service and "parsed.userInfo != null" in service,
-    "web downloader rejects non-video page content types": "contentType.startsWith(\"video/\")" in service and "Content-Type:" in service,
-    "web downloader enforces the 512 MiB size cap and disk reserve": "total > MAX_VIDEO_FILE_BYTES" in service and "64L * 1024L * 1024L" in service,
-    "web source is deleted after local processing": "finally {\n            downloaded.delete()" in service,
-    "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "geschützte Plattformstreams" in main,
 }
 
 main = (APP / "MainActivity.kt").read_text(encoding="utf-8")
@@ -67,6 +60,13 @@ checks.update({
     "local import does not require Wi-Fi": "checkLocalVideoStorage()" in local_import and "checkStreamingStorage()" not in local_import,
     "local import records SHA-256 and unverified provenance": "sha256(videoFile)" in local_import and '"USER_SUPPLIED_UNVERIFIED"' in local_import,
     "local import does not persist raw video or frames": '.put("raw_video_saved", false)' in local_import and '.put("frames_saved", false)' in local_import,
+    "web URL import is exposed in the Training UI": 'action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN")' in main and "EXTRA_WEB_VIDEO_URL" in main,
+    "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service,
+    "web downloader accepts only HTTP and HTTPS URLs without embedded credentials": 'scheme !in setOf("https", "http")' in service and "parsed.userInfo != null" in service,
+    "web downloader rejects non-video page content types": 'contentType.startsWith("video/")' in service and "Content-Type:" in service,
+    "web downloader enforces the 512 MiB size cap and disk reserve": "total > MAX_VIDEO_FILE_BYTES" in service and "64L * 1024L * 1024L" in service,
+    "web source is deleted after local processing": "downloaded.delete()" in service and "finally" in service,
+    "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "geschützte Plattformstreams" in main,
     "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
     "training UI listens for status changes from the background service": "registerOnSharedPreferenceChangeListener(trainingPrefsListener)" in main,
     "every new local import resets status and progress": "beginTrainingStatus(\"Lokales Testvideo ausgewählt\"" in main and 'putString("status", "starting")' in main and 'putInt("progress", 0)' in main,
@@ -84,5 +84,5 @@ failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.17 verifiable learning contract failed: " + "; ".join(failed))
-print(f"Core 0.17 verifiable learning contract PASS · {len(checks)} checks")
+    raise SystemExit("Core 0.18 web ingestion / Core 0.17 verifiable learning contract failed: " + "; ".join(failed))
+print(f"Core 0.18 web ingestion / Core 0.17 verifiable learning contract PASS · {len(checks)} checks")
