@@ -576,18 +576,27 @@ class MainActivity : Activity() {
             trainingProgress.progress = trainingPrefs.getInt("progress", 0)
             trainingDetail.text = trainingPrefs.getString("message", "") ?: ""
         }
+        var startupPollsRemaining = 0
         val statusPoll = object : Runnable {
             override fun run() {
                 refreshOnDeviceStatus()
+                val state = trainingPrefs.getString("status", "") ?: ""
                 if (!isFinishing && !isDestroyed &&
-                    (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling")) {
+                    (state == "running" || state == "cancelling" || startupPollsRemaining > 0)) {
+                    if (startupPollsRemaining > 0) startupPollsRemaining--
                     mainHandler.postDelayed(this, 2000L)
                 }
             }
         }
         onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
             val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_START)
-            try { startForegroundService(startIntent); trainingStatus.text = "Lokaler Import wird gestartet …"; mainHandler.removeCallbacks(statusPoll); mainHandler.post(statusPoll) }
+            try {
+                startForegroundService(startIntent)
+                trainingStatus.text = "Lokaler Import wird gestartet …"
+                startupPollsRemaining = 10
+                mainHandler.removeCallbacks(statusPoll)
+                mainHandler.post(statusPoll)
+            }
             catch (error: Exception) { trainingStatus.text = "Start fehlgeschlagen: ${error.message}" }
         })
         onDeviceCard.addView(action("IMPORT PAUSIEREN") {
