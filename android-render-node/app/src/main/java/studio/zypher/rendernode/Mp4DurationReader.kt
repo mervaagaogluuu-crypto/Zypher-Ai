@@ -104,7 +104,14 @@ internal object Mp4DurationReader {
     private fun parseDuration(source: MediaDataSource, box: Box): Pair<Long, Long>? {
         val prefix = read(source, box.payload, 4)
         val version = prefix[0].toInt() and 0xff
-        val timing = if (version == 1) read(source, box.payload + 4L, 24)
+        // Version 1 stores 64-bit creation/modification timestamps, a 32-bit
+        // timescale, and an 64-bit duration: 28 bytes after version/flags.
+        // Reading only 24 bytes silently truncated the duration to four bytes
+        // and made ordinary v1 mvhd/mdhd boxes look like zero-duration tracks.
+        if (version != 0 && version != 1) {
+            throw IOException("Unsupported MP4 timing version " + version + " in '" + box.type + "'.")
+        }
+        val timing = if (version == 1) read(source, box.payload + 4L, 28)
             else read(source, box.payload + 4L, 16)
         val timescaleOffset = if (version == 1) 16 else 8
         val durationOffset = if (version == 1) 20 else 12
