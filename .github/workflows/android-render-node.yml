@@ -1,7 +1,7 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.11.0 Core 0.18 Web Video Ingestion Android Render Node
+name: Build Zypher AI 1.12.0 Core 0.19 Autonomous Web Video Discovery Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
-# Core 0.18 adds direct public web-video URL ingestion into the on-device training pipeline.
+# Core 0.19 adds license-aware public catalog discovery and autonomous on-device video training.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion, feat/1.12.0-core-019-autonomous-video-discovery]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -73,12 +73,13 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
-      - name: Validate Core 0.18 web video ingestion and Core 0.17 verifiable learning contract
+      - name: Validate Core 0.19 autonomous web discovery and Core 0.18/0.17 contracts
         run: |
           set -euo pipefail
           cd android-render-node/tools
           python -m py_compile test_core015_streaming_contract.py
           python test_core015_streaming_contract.py
+          python test_core019_web_catalog_contract.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
@@ -305,7 +306,7 @@ jobs:
           glslc --version
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='70' versionName='1.11.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='71' versionName='1.12.0'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
           grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
