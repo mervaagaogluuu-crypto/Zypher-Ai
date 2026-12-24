@@ -29,10 +29,10 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.14 on-device data preparation.
- * Downloads one approved clip at a time, extracts a small frame sequence with
- * Android MediaMetadataRetriever, and persists a resumable checkpoint locally.
- * No PC, Python runtime, FFmpeg binary, or remote training server is required.
+ * Core 0.15 bounded streaming learning prototype.
+ * Reads approved MP4 clips through HTTP byte ranges, decodes sampled frames
+ * in memory, trains a compact temporal predictor, and persists only weights
+ * plus resumable provenance/checkpoint data. No full video or frame files.
  */
 class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
