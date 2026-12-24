@@ -406,7 +406,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.13"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.14"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -599,10 +599,11 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("Datendownload und Frame-Aufbereitung laufen direkt auf diesem Smartphone. Kein PC, kein externer Server und keine Python-Installation erforderlich.", 13f))
         val trainingPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
         var testModeEnabled = trainingPrefs.getBoolean("test_mode_enabled", false)
-        val testModeButton = action(if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN") {
+        lateinit var testModeButton: Button
+        testModeButton = action(if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN") {
             testModeEnabled = !testModeEnabled
             trainingPrefs.edit().putBoolean("test_mode_enabled", testModeEnabled).apply()
-            it.text = if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN"
+            testModeButton.text = if (testModeEnabled) "TESTMODUS: AKTIV · DEAKTIVIEREN" else "TESTMODUS: AUS · AKTIVIEREN"
             Toast.makeText(this, if (testModeEnabled) "TESTMODUS aktiv: Lizenzprüfung wird nur in diesem Testlauf umgangen. Rechte bleiben ungeprüft." else "Produktions-Lizenzprüfung wieder aktiv.", Toast.LENGTH_LONG).show()
         }
         onDeviceCard.addView(testModeButton)
