@@ -68,18 +68,19 @@ class OnDeviceVideoTrainingService : Service() {
             workerActive = true
             val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
             val webVideoUrl = intent.getStringExtra(EXTRA_WEB_VIDEO_URL)
+            val autonomousCatalog = intent.getBooleanExtra(EXTRA_AUTONOMOUS_CATALOG, false)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
             prefs.edit()
                 .putString("run_id", runId)
-                .putString("title", when { !webVideoUrl.isNullOrBlank() -> "Webvideo-Import gestartet"; !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport gestartet"; else -> "Streaming-Lernlauf gestartet" })
+                .putString("title", when { autonomousCatalog -> "Autonomes Web-Training gestartet"; !webVideoUrl.isNullOrBlank() -> "Webvideo-Import gestartet"; !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport gestartet"; else -> "Streaming-Lernlauf gestartet" })
                 .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
                 .putString("status", "running")
                 .putInt("progress", 0)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
-            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl) }, "ZypherOnDeviceData")
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         } else if (intent?.action == ACTION_START && workerActive) {
@@ -88,11 +89,15 @@ class OnDeviceVideoTrainingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false) {
         try {
             // Recover temporary video files left behind by a force-stop or process crash.
             // Current-run files do not exist yet at this point.
             cleanupLegacyVideoArtifacts()
+            if (autonomousCatalog) {
+                processAutonomousCatalog()
+                return
+            }
             if (!webVideoUrl.isNullOrBlank()) {
                 processPublicWebVideo(webVideoUrl, testMode)
                 return
@@ -424,6 +429,65 @@ class OnDeviceVideoTrainingService : Service() {
             }
         } catch (_: Exception) {
             true
+        }
+    }
+
+
+    /**
+     * Discovers public, explicitly licensed videos and trains locally from a bounded queue.
+     * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
+     * Completed catalog IDs are checkpointed after each successful clip.
+     */
+    private fun processAutonomousCatalog() {
+        update("Öffentliche Videokataloge werden durchsucht", "Internet Archive und Wikimedia Commons · Lizenzprüfung · maximal 16 Kandidaten.", 2, "running")
+        checkLocalVideoStorage()
+        val candidates = WebVideoCatalog.discover(8)
+        if (candidates.isEmpty()) {
+            throw IllegalStateException("Keine passenden, öffentlich abrufbaren Videos mit unterstützter Lizenz gefunden.")
+        }
+        val completedRaw = prefs.getString("web_catalog_completed_ids", "[]") ?: "[]"
+        val completedIds = runCatching { JSONArray(completedRaw) }.getOrElse { JSONArray() }
+        val completedSet = (0 until completedIds.length()).map { completedIds.optString(it) }.toMutableSet()
+        val queue = candidates.filter { it.id !in completedSet }.take(MAX_CLIPS_PER_RUN)
+        if (queue.isEmpty()) {
+            update("Katalog bereits verarbeitet", "${completedSet.size} Katalogvideos wurden bereits erfolgreich verarbeitet. Neue öffentliche Treffer werden bei späteren Läufen gesucht.", 100, "completed")
+            return
+        }
+        var trained = 0
+        for ((index, candidate) in queue.withIndex()) {
+            if (cancelled.get()) break
+            update(
+                "Lizenziertes Webvideo wird verarbeitet",
+                "${index + 1} von ${queue.size} · ${candidate.source} · ${candidate.title.take(90)} · ${candidate.license}",
+                (5 + index * 90 / queue.size).coerceIn(5, 95),
+                "running"
+            )
+            processPublicWebVideo(candidate.mediaUrl, true)
+            completedSet.add(candidate.id)
+            val updated = JSONArray()
+            completedSet.forEach { updated.put(it) }
+            val records = JSONArray(prefs.getString("web_catalog_records", "[]") ?: "[]")
+            records.put(JSONObject()
+                .put("id", candidate.id)
+                .put("title", candidate.title)
+                .put("source", candidate.source)
+                .put("source_page", candidate.sourcePage)
+                .put("media_url", candidate.mediaUrl)
+                .put("creator", candidate.creator)
+                .put("license", candidate.license)
+                .put("processed_at", System.currentTimeMillis())
+                .put("raw_video_saved", false)
+                .put("frames_saved", false))
+            prefs.edit()
+                .putString("web_catalog_completed_ids", updated.toString())
+                .putString("web_catalog_records", records.toString())
+                .apply()
+            trained++
+        }
+        if (cancelled.get()) {
+            update("Autonomes Web-Training pausiert", "${trained} Videos abgeschlossen. Bereits gespeicherte Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
+        } else {
+            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
         }
     }
 
@@ -1289,6 +1353,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_ON_DEVICE_TRAINING"
         const val EXTRA_LOCAL_VIDEO_URI = "studio.zypher.rendernode.extra.LOCAL_VIDEO_URI"
         const val EXTRA_WEB_VIDEO_URL = "studio.zypher.rendernode.extra.WEB_VIDEO_URL"
+        const val EXTRA_AUTONOMOUS_CATALOG = "studio.zypher.rendernode.extra.AUTONOMOUS_CATALOG"
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
