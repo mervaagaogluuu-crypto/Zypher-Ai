@@ -1,7 +1,7 @@
 # Zypher AI Android App
 
-**App version:** 1.9.7 · **Version code:** 60  
-**Core:** 0.13 on-device video data preparation · **ABI:** arm64-v8a  
+**App version:** 1.9.9 · **Version code:** 62  
+**Core:** 0.15 bounded streaming learning prototype · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
 ## Native application direction
@@ -82,3 +82,16 @@ python android-render-node/tools/prepare_zypher_video_data.py --source animation
 ```
 
 Core 0.10 produces provenance-tracked frame sequences, not latent tensors or a trained video model. A Zypher-owned video encoder and conditioning encoder are still required before real diffusion training.
+
+
+## Core 0.15: bounded streaming learning prototype
+
+- Reads approved public MP4 clips through HTTP byte ranges using Android `MediaDataSource`; sources without HTTP 206 range support are rejected rather than downloaded in full.
+- Keeps at most four 256-KB network blocks in an in-memory LRU cache (maximum 1 MiB of compressed source data).
+- Uses Android `MediaMetadataRetriever` to inspect sampled frames directly from the stream. Decoded bitmaps are reduced to 8×8 luminance features and recycled immediately.
+- Trains a small self-supervised 64-to-64 temporal luminance predictor on-device using consecutive frames.
+- Persists only the compact model weights/bias, training-step count, resumable clip checkpoint and source/license provenance. It does not persist original videos, extracted frames or per-clip tensors.
+- The initial enabled source remains Animation2Code (CC BY 4.0), subject to dataset-card license and creator-provenance checks. This is a pipeline/learning proof of concept, not a trained diffusion model or video generator.
+- Uses Wi-Fi, battery and thermal guards; requires only 64 MB free storage for the run.
+
+See `docs/CORE_015_STREAMING_LEARNING.md` for the prototype contract and limitations.
