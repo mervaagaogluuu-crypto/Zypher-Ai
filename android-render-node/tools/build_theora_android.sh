@@ -31,7 +31,7 @@ cd "$WORK"
 curl -fL --retry 3 -o libtheora.tar.gz https://downloads.xiph.org/releases/theora/libtheora-1.2.0.tar.gz
 tar -xf libtheora.tar.gz
 cd libtheora-1.2.0
-./configure --host=aarch64-linux-android --prefix="$THEORA_ANDROID_PREFIX" --with-ogg="$THEORA_ANDROID_PREFIX" --disable-shared --enable-static --disable-encode --disable-examples --disable-oggtest --disable-vorbistest
+./configure --host=aarch64-linux-android --prefix="$THEORA_ANDROID_PREFIX" --with-ogg="$THEORA_ANDROID_PREFIX" --disable-shared --enable-static --disable-encode --disable-examples --disable-doc --disable-spec --disable-valgrind-testing --disable-gcc-sanitizers --disable-asm --disable-asflag-probe --disable-telemetry --disable-mem-constraint --disable-oggtest --disable-vorbistest
 make -j2
 make install
 
