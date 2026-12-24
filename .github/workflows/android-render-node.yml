@@ -290,8 +290,13 @@ jobs:
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
+        env:
+          ZYPHER_DEBUG_STORE_PASSWORD: ${{ secrets.ZYPHER_DEBUG_STORE_PASSWORD }}
+          ZYPHER_DEBUG_KEY_PASSWORD: ${{ secrets.ZYPHER_DEBUG_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          : "${ZYPHER_DEBUG_STORE_PASSWORD:?Missing repository secret ZYPHER_DEBUG_STORE_PASSWORD}"
+          : "${ZYPHER_DEBUG_KEY_PASSWORD:?Missing repository secret ZYPHER_DEBUG_KEY_PASSWORD}"
           command -v glslc
           glslc --version
           gradle -p android-render-node assembleDebug
