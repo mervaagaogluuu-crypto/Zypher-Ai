@@ -314,6 +314,7 @@ class MainActivity : Activity() {
     private var trainingStatusView: TextView? = null
     private var trainingProgressView: ProgressBar? = null
     private var trainingDetailView: TextView? = null
+    private var trainingStorageView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
         override fun run() {
@@ -417,6 +418,17 @@ class MainActivity : Activity() {
         trainingStatusView?.text = "$titleText · $stateLabel"
         trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
         trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
+        trainingStorageView?.text = temporaryTrainingStorageSummary()
+    }
+
+    private fun temporaryTrainingStorageSummary(): String {
+        val tracked = cacheDir.walkTopDown().filter { file ->
+            file.isFile && (file.name.startsWith("zypher_web_") ||
+                file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part"))
+        }
+        val bytes = tracked.sumOf { it.length() }
+        val megabytes = bytes / (1024L * 1024L)
+        return "Temporärer Trainingsspeicher: $megabytes MB belegt · Originalvideos und Zwischenkopien werden nach erfolgreicher Verarbeitung automatisch gelöscht."
     }
 
     private fun beginTrainingStatus(title: String, message: String) {
@@ -679,6 +691,8 @@ class MainActivity : Activity() {
         trainingProgressView = trainingProgress
         val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
         trainingDetailView = trainingDetail
+        val trainingStorage = text(temporaryTrainingStorageSummary(), 11f, 0xFF9BAAC0.toInt())
+        trainingStorageView = trainingStorage
 
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
             val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -765,6 +779,7 @@ class MainActivity : Activity() {
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingDetail)
+        onDeviceCard.addView(trainingStorage)
         onDeviceCard.addView(text(
             "Testumfang: maximal 25 Clips pro Lauf und bis zu 12 Analyseframes pro Clip. Beim Pausieren bleiben die Modellgewichte und der letzte abgeschlossene Clip erhalten.",
             11f, 0xFF9BAAC0.toInt()
