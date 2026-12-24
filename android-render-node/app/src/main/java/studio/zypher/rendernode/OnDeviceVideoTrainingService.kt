@@ -474,18 +474,29 @@ class OnDeviceVideoTrainingService : Service() {
         val identified = mutableSetOf<Long>()
         var pages = 0
         var bytesScanned = 0
+        var parseOffset = 0
+        var readCalls = 0
+        var readError = ""
         var parseError = ""
-        val data = file.inputStream().use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(64 * 1024)
-            var remaining = minOf(file.length(), 64L * 1024L * 1024L).toInt()
-            while (remaining > 0) {
-                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
-                if (count <= 0) break
-                output.write(buffer, 0, count)
-                remaining -= count
+        val requestedBytes = minOf(file.length(), 64L * 1024L * 1024L)
+        val data = try {
+            file.inputStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var remaining = requestedBytes.toInt()
+                while (remaining > 0) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                    if (count < 0) break
+                    if (count == 0) continue
+                    readCalls++
+                    output.write(buffer, 0, count)
+                    remaining -= count
+                }
+                output.toByteArray()
             }
-            output.toByteArray()
+        } catch (error: Throwable) {
+            readError = error.message ?: error.javaClass.simpleName
+            ByteArray(0)
         }
         bytesScanned = data.size
         fun u8(index: Int): Int = data[index].toInt() and 0xFF
@@ -506,8 +517,8 @@ class OnDeviceVideoTrainingService : Service() {
             }
         }
         try {
-            var offset = 0
-            while (offset + 27 <= data.size && pages < 10000) {
+            while (parseOffset + 27 <= data.size && pages < 10000) {
+                val offset = parseOffset
                 if (data[offset] != 'O'.code.toByte() || data[offset + 1] != 'g'.code.toByte() ||
                     data[offset + 2] != 'g'.code.toByte() || data[offset + 3] != 'S'.code.toByte()) {
                     offset++
@@ -553,19 +564,27 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 if (!pageComplete) break
                 pages++
-                offset = bodyOffset
+                parseOffset = bodyOffset
             }
         } catch (error: Throwable) {
             parseError = error.message ?: error.javaClass.simpleName
         }
+        val scanLimitReached = file.length() > bytesScanned.toLong()
+        val pageLimitReached = pages >= 10000 && parseOffset < data.size
+        val parseComplete = parseError.isBlank() && !pageLimitReached && parseOffset + 27 > data.size
         result.put("pagesScanned", pages)
             .put("bytesScanned", bytesScanned)
             .put("fileBytes", file.length())
+            .put("requestedBytes", requestedBytes)
+            .put("readCalls", readCalls)
+            .put("readError", readError)
+            .put("parseOffsetBytes", parseOffset)
+            .put("pageLimitReached", pageLimitReached)
             .put("scanLimitBytes", 64L * 1024L * 1024L)
-            .put("scanLimitReached", file.length() > bytesScanned.toLong())
+            .put("scanLimitReached", scanLimitReached)
             .put("streams", streams)
             .put("streamCount", streams.length())
-            .put("complete", parseError.isBlank() && streams.length() > 0 && bytesScanned.toLong() == file.length())
+            .put("complete", readError.isBlank() && parseComplete && streams.length() > 0 && !scanLimitReached)
             .put("parseError", parseError)
         return result
     }
