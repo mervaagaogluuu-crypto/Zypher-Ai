@@ -30,8 +30,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 65
-        versionName = "1.9.12"
+        versionCode = 66
+        versionName = "1.9.13"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
