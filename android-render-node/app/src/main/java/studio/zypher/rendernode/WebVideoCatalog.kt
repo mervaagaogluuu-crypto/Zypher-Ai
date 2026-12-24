@@ -75,7 +75,7 @@ internal object WebVideoCatalog {
     private fun discoverWikimedia(limit: Int, page: Int): List<Candidate> {
         val query = "filetype:video animation"
         val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
-            enc(query) + "&gsrnamespace=6&gsrlimit=$limit&gsroffset=${(page - 1) * limit}&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&format=json"
+            enc(query) + "&gsrnamespace=6&gsrlimit=$limit&gsroffset=${(page - 1) * limit}&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&format=json"
         val root = getJson(api)
         val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
         val candidates = mutableListOf<Candidate>()
@@ -89,7 +89,8 @@ internal object WebVideoCatalog {
             val license = htmlText(ext.optJSONObject("LicenseShortName")?.optString("value").orEmpty())
             if (!isAllowedLicense(license)) continue
             val mime = image.optString("mime")
-            if (!mime.startsWith("video/")) continue
+            val bytes = image.optLong("size", 0L)
+            if (!mime.startsWith("video/") || bytes !in 1_024L..(100L * 1024L * 1024L)) continue
             candidates += Candidate(
                 id = "commons:" + page.optString("pageid"),
                 title = page.optString("title").removePrefix("File:"),
