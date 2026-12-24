@@ -29,10 +29,9 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.15 bounded streaming learning prototype.
- * Reads approved MP4 clips through HTTP byte ranges, decodes sampled frames
- * in memory, trains a compact temporal predictor, and persists only weights
- * plus resumable provenance/checkpoint data. No full video or frame files.
+ * Core 0.16 local + dataset video learning prototype.
+ * Both user-selected local MP4 files and approved dataset clips are decoded
+ * on-device; only model weights and provenance/checkpoint data are retained.
  */
 class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
@@ -381,7 +380,7 @@ class OnDeviceVideoTrainingService : Service() {
     private fun processUserSelectedVideo(uriString: String, testMode: Boolean) {
         if (!testMode) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
         update("Eigenes Testvideo wird vorbereitet", "Lokaler Import · Speicher, Akku und Videodatei werden geprüft.", 1, "running")
-        checkStorage(requireWifi = false)
+        checkLocalVideoStorage()
 
         val uri = android.net.Uri.parse(uriString)
         val clipId = "local_" + System.currentTimeMillis().toString()
@@ -534,6 +533,27 @@ class OnDeviceVideoTrainingService : Service() {
         } finally {
             videoFile.delete()
             File(videoFile.absolutePath + ".part").delete()
+        }
+    }
+
+    private fun checkLocalVideoStorage() {
+        if (filesDir.usableSpace < 64L * 1024L * 1024L) {
+            throw IllegalStateException("Weniger als 64 MB freier Speicher. Der lokale Videoimport wird vorsorglich gestoppt.")
+        }
+        val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra("level", -1) ?: -1
+        val scale = battery?.getIntExtra("scale", 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
+        val batteryStatus = battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
+        if (percent in 0..24 && !charging) {
+            throw IllegalStateException("Akku unter 25 %. Bitte laden und den lokalen Videoimport erneut starten.")
+        }
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+            throw IllegalStateException("Smartphone ist zu heiß. Vor dem lokalen Videoimport bitte abkühlen lassen.")
         }
     }
 
