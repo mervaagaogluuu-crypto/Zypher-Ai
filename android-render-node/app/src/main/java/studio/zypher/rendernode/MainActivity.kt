@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.26"
+            text = "ON-DEVICE AI  ·  CORE 0.27"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
