@@ -390,6 +390,40 @@ class OnDeviceVideoTrainingService : Service() {
 
 
     private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long): Pair<Int, String> {
+        // Some Android devices select a hardware AVC decoder that accepts the
+        // track but cancels its pending output request for unusual/single-sample
+        // MP4 files. Retry with Android's software AVC decoders when available.
+        val codecNames = mutableListOf<String?>()
+        codecNames.add(null) // platform-preferred decoder
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val codecs = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
+            codecs.filter { info ->
+                !info.isEncoder && info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
+            }.filter { info ->
+                val software = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isSoftwareOnly
+                    else info.name.contains("google", true) || info.name.contains("software", true) || info.name.contains("c2.android", true)
+                software
+            }.forEach { info -> if (!codecNames.contains(info.name)) codecNames.add(info.name) }
+        }
+        val diagnostics = mutableListOf<String>()
+        for (codecName in codecNames) {
+            val attempt = decodeWithMediaCodec(video, staging, targetCount, durationMs, codecName)
+            if (attempt.first >= 2) return attempt
+            diagnostics.add(attempt.second)
+            // Do not retry the same decoder after a zero-output cancellation.
+            if (cancelled.get()) throw InterruptedException("Import pausiert")
+        }
+        val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+        return frames to diagnostics.joinToString(" || ")
+    }
+
+    private fun decodeWithMediaCodec(
+        video: File,
+        staging: File,
+        targetCount: Int,
+        durationMs: Long,
+        codecName: String?
+    ): Pair<Int, String> {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var selectedTrack = -1
@@ -400,6 +434,9 @@ class OnDeviceVideoTrainingService : Service() {
         var inputSamples = 0
         var decodedOutputs = 0
         var imageOutputs = 0
+        var lastSampleSize = -1
+        var lastSampleTimeUs = -1L
+        var lastSampleFlags = 0
         val startedAt = SystemClock.elapsedRealtime()
         val targetTimesUs = LongArray(targetCount) { i ->
             durationMs.coerceAtLeast(1L) * 1000L * i / (targetCount - 1).coerceAtLeast(1)
@@ -413,7 +450,8 @@ class OnDeviceVideoTrainingService : Service() {
                     selectedTrack = i
                     mime = trackMime
                     extractor.selectTrack(i)
-                    decoder = MediaCodec.createDecoderByType(trackMime)
+                    decoder = if (codecName == null) MediaCodec.createDecoderByType(trackMime)
+                        else MediaCodec.createByCodecName(codecName)
                     decoder.configure(format, null, null, 0)
                     decoder.start()
                     break
@@ -421,6 +459,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             if (selectedTrack < 0 || decoder == null) return 0 to "kein Videotrack; Tracks=${extractor.trackCount}"
             val info = MediaCodec.BufferInfo()
+            var emptyOutputPolls = 0
             while (!outputEos && SystemClock.elapsedRealtime() - startedAt < 45_000L) {
                 if (cancelled.get()) throw InterruptedException("Import pausiert")
                 if (!fedEos) {
@@ -433,14 +472,18 @@ class OnDeviceVideoTrainingService : Service() {
                             decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             fedEos = true
                         } else {
-                            decoder.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime.coerceAtLeast(0L), extractor.sampleFlags)
+                            lastSampleSize = size
+                            lastSampleTimeUs = extractor.sampleTime
+                            lastSampleFlags = extractor.sampleFlags
+                            decoder.queueInputBuffer(inputIndex, 0, size, lastSampleTimeUs.coerceAtLeast(0L), lastSampleFlags)
                             inputSamples++
-                            extractor.advance()
+                            if (!extractor.advance()) fedEos = false
                         }
                     }
                 }
-                val outputIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                val outputIndex = decoder.dequeueOutputBuffer(info, 20_000)
                 if (outputIndex >= 0) {
+                    emptyOutputPolls = 0
                     decodedOutputs++
                     if (info.size > 0 && targetIndex < targetCount && info.presentationTimeUs >= targetTimesUs[targetIndex]) {
                         val image = try { decoder.getOutputImage(outputIndex) } catch (_: Exception) { null }
@@ -454,13 +497,18 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEos = true
                     decoder.releaseOutputBuffer(outputIndex, false)
+                } else if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    emptyOutputPolls++
+                    if (fedEos && emptyOutputPolls > 100) break
+                } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    // Format changes are expected; continue draining with the new output format.
                 }
             }
             val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
-            return frames to "track=$selectedTrack mime=$mime samples=$inputSamples outputs=$decodedOutputs images=$imageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
+            return frames to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs images=$imageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
         } catch (error: Throwable) {
             if (error is InterruptedException) throw error
-            return 0 to "track=$selectedTrack mime=$mime samples=$inputSamples outputs=$decodedOutputs ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+            return 0 to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
         } finally {
             try { decoder?.stop() } catch (_: Exception) {}
             try { decoder?.release() } catch (_: Exception) {}
