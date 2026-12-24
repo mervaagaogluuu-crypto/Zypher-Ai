@@ -11,7 +11,7 @@ manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.21 version code and name match": "versionCode = 73" in gradle and 'versionName = "1.14.0"' in gradle,
+    "Core 0.21 version code and name match": "versionCode = 74" in gradle and 'versionName = "1.14.1"' in gradle,
     "UI advertises Core 0.21": "CORE 0.21" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
