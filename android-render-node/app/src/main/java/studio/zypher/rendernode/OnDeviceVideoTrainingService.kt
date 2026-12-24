@@ -924,12 +924,22 @@ class OnDeviceVideoTrainingService : Service() {
                     finalUrl.userInfo != null || isPrivateNetworkHost(finalUrl.host.lowercase())) {
                     throw IllegalStateException("Die Weiterleitung führte zu einer ungültigen oder privaten Netzwerkadresse.")
                 }
-                val contentType = connection.contentType?.substringBefore(';')?.lowercase().orEmpty()
-                if (!(contentType.startsWith("video/") || contentType == "application/octet-stream" || contentType == "binary/octet-stream")) {
-                    throw IllegalStateException("Die URL liefert keine direkte Videodatei (Content-Type: ${contentType.ifBlank { "unbekannt" }}). Webseiten wie Facebook-/YouTube-Watchseiten sind keine direkten Videodateien.")
-                }
+                val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                val mediaPath = finalUrl.path?.lowercase().orEmpty()
                 val declared = connection.contentLengthLong
-                if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit.")
+                val acceptedVideoMime = contentType.startsWith("video/") ||
+                    contentType in setOf("application/ogg", "application/x-ogg", "audio/ogg",
+                        "application/octet-stream", "binary/octet-stream")
+                val knownVideoExtension = listOf(".ogv", ".ogg", ".mp4", ".m4v", ".webm", ".mov", ".mkv")
+                    .any { mediaPath.endsWith(it) }
+                if (!acceptedVideoMime && !knownVideoExtension) {
+                    throw IllegalStateException("Die URL liefert keine erkennbare Videodatei (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · URL: ${safeDisplayUrl(connection.url.toString())}).")
+                }
+                if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
+                prefs.edit().putString("last_download_http", code.toString())
+                    .putString("last_download_mime", contentType.ifBlank { "unbekannt" })
+                    .putString("last_download_final_url", safeDisplayUrl(connection.url.toString()))
+                    .putLong("last_download_declared_bytes", declared).putLong("last_download_bytes", 0L).apply()
                 connection.inputStream.use { input ->
                     FileOutputStream(downloaded).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -945,6 +955,7 @@ class OnDeviceVideoTrainingService : Service() {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
                             output.write(buffer, 0, count)
+                            prefs.edit().putLong("last_download_bytes", total).apply()
                             val progress = if (declared > 0L) (5 + (total * 65L / declared).toInt()).coerceIn(5, 70) else 5
                             if (total == count.toLong() || total % (4L * 1024L * 1024L) < count) {
                                 update("Webvideo wird heruntergeladen", "${total / (1024 * 1024)} MB empfangen · $host", progress, "running")
@@ -953,7 +964,7 @@ class OnDeviceVideoTrainingService : Service() {
                         output.fd.sync()
                     }
                 }
-                if (downloaded.length() < 1024L) throw IllegalStateException("Die heruntergeladene Videodatei ist leer oder unvollständig.")
+                if (downloaded.length() < 1024L) throw IllegalStateException("Download lieferte zu wenige Daten (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · deklariert: $declared Bytes · empfangen: ${downloaded.length()} Bytes · URL: ${safeDisplayUrl(connection.url.toString())}).")
                 val contentSha256 = sha256(downloaded)
                 if (catalogCandidate != null && contentSha256 in readCatalogSet("web_catalog_seen_sha256")) {
                     throw IllegalStateException("Bereits gelernter Dateiinhalt (SHA-256). Quelle wird übersprungen.")
