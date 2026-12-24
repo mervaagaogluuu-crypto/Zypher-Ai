@@ -139,6 +139,21 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "cmake;3.31.0"
+      - name: Build Xiph libogg and libtheoradec for Android ARM64
+        timeout-minutes: 20
+        env:
+          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
+          THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
+          ANDROID_API_LEVEL: "29"
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config curl xz-utils
+          chmod +x android-render-node/tools/build_theora_android.sh
+          android-render-node/tools/build_theora_android.sh
+          test -s "$THEORA_ANDROID_PREFIX/lib/libtheoradec.a"
+          test -s "$THEORA_ANDROID_PREFIX/lib/libogg.a"
+          echo "THEORA_ANDROID_PREFIX=$THEORA_ANDROID_PREFIX" >> "$GITHUB_ENV"
       - name: Checkout matching ExecuTorch source and all recursive submodules
         run: |
           set -euo pipefail
@@ -303,6 +318,7 @@ jobs:
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
       - name: Build debug APK
         env:
+          THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
           ZYPHER_DEBUG_STORE_PASSWORD: ${{ secrets.ZYPHER_DEBUG_STORE_PASSWORD }}
           ZYPHER_DEBUG_KEY_PASSWORD: ${{ secrets.ZYPHER_DEBUG_KEY_PASSWORD }}
         run: |
@@ -317,7 +333,8 @@ jobs:
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libexecutorch.so"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
-          echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, and fbjni."
+          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
+          echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
