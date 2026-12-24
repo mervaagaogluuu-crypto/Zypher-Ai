@@ -168,6 +168,7 @@ class OnDeviceVideoTrainingService : Service() {
                         MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
                         MediaMetadataRetriever.OPTION_NEXT_SYNC
                     )
+                    val beforeModel = learner.captureSnapshot()
                     learner.beginClip()
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
@@ -201,14 +202,25 @@ class OnDeviceVideoTrainingService : Service() {
                     File(cachedVideo.absolutePath + ".part").delete()
                 }
 
+                val modelDelta = learner.measureChange(beforeModel)
                 learner.save()
+                val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
+                if (persistedHash != modelDelta.afterSha256) {
+                    throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
+                }
                 completedIds.add(clipId)
                 completed.put(clipId)
                 checkpoint.put("completed", completed)
                 checkpoint.put("source", SOURCE_ID)
                 checkpoint.put("dataset_revision", datasetRights.revision)
-                checkpoint.put("pipeline", "zypher-streaming-learning-v0.15")
+                checkpoint.put("pipeline", "zypher-streaming-learning-v0.17")
                 checkpoint.put("training_steps", learner.trainingSteps)
+                checkpoint.put("model_sha256", modelDelta.afterSha256)
+                checkpoint.put("model_sha256_before_last_clip", modelDelta.beforeSha256)
+                checkpoint.put("model_changed_parameters_last_clip", modelDelta.changedParameters)
+                checkpoint.put("model_parameter_count", modelDelta.parameterCount)
+                checkpoint.put("model_delta_l2_last_clip", modelDelta.l2Delta)
+                checkpoint.put("model_persistence_verified", true)
                 checkpoint.put("last_loss", learner.lastLoss.toDouble())
                 checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
                 checkpoint.put("model_bytes", learner.modelBytes())
@@ -230,6 +242,12 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("duration_reader", durationReader)
                     .put("frame_count_processed", extracted)
                     .put("training_steps_after_clip", learner.trainingSteps)
+                    .put("model_sha256_before", modelDelta.beforeSha256)
+                    .put("model_sha256_after", modelDelta.afterSha256)
+                    .put("model_changed_parameters", modelDelta.changedParameters)
+                    .put("model_parameter_count", modelDelta.parameterCount)
+                    .put("model_delta_l2", modelDelta.l2Delta)
+                    .put("model_persistence_verified", true)
                     .put("model_file", "streaming-temporal-model-v001.bin")
                     .put("raw_video_saved", false)
                     .put("frames_saved", false)
@@ -240,7 +258,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val progress = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
                 update(
                     "Stream-Clip gelernt",
-                    "${completedIds.size} von ${allVideos.size} Clips · $extracted Frames · ${learner.trainingSteps} Lernschritte · ${streamBytes / 1024} KB übertragen · Modell ${learner.modelBytes()} Bytes",
+                    "${completedIds.size} von ${allVideos.size} Clips · $extracted Frames · ${learner.trainingSteps} Lernschritte · ${modelDelta.changedParameters}/${modelDelta.parameterCount} Parameter verändert · Modellhash geprüft · ${streamBytes / 1024} KB übertragen · Modell ${learner.modelBytes()} Bytes",
                     progress,
                     "running"
                 )
@@ -405,6 +423,7 @@ class OnDeviceVideoTrainingService : Service() {
         var height = "?"
         var digest = ""
         var learner: StreamingTemporalLearner? = null
+        var modelDelta: TemporalModelDelta? = null
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Android konnte das ausgewählte Video nicht öffnen.")
@@ -456,6 +475,7 @@ class OnDeviceVideoTrainingService : Service() {
                 )
                 val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
                 learner = activeLearner
+                val beforeModel = activeLearner.captureSnapshot()
                 activeLearner.beginClip()
                 try {
                     for (i in 0 until count) {
@@ -496,7 +516,13 @@ class OnDeviceVideoTrainingService : Service() {
                 if (extracted < 2) {
                     throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
+                val delta = activeLearner.measureChange(beforeModel)
                 activeLearner.save()
+                val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
+                if (persistedHash != delta.afterSha256) {
+                    throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
+                }
+                modelDelta = delta
             } finally {
                 try { retriever.release() } catch (_: Exception) {}
             }
@@ -506,9 +532,16 @@ class OnDeviceVideoTrainingService : Service() {
             completed.put(clipId)
             checkpoint.put("completed", completed)
             checkpoint.put("source", "mixed_local_and_anim2code")
-            checkpoint.put("pipeline", "zypher-streaming-learning-v0.16")
+            checkpoint.put("pipeline", "zypher-streaming-learning-v0.17")
             val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
+            val delta = modelDelta ?: throw IllegalStateException("Modelländerung wurde nicht gemessen.")
             checkpoint.put("training_steps", activeLearner.trainingSteps)
+            checkpoint.put("model_sha256", delta.afterSha256)
+            checkpoint.put("model_sha256_before_last_clip", delta.beforeSha256)
+            checkpoint.put("model_changed_parameters_last_clip", delta.changedParameters)
+            checkpoint.put("model_parameter_count", delta.parameterCount)
+            checkpoint.put("model_delta_l2_last_clip", delta.l2Delta)
+            checkpoint.put("model_persistence_verified", true)
             checkpoint.put("last_loss", activeLearner.lastLoss.toDouble())
             checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
             checkpoint.put("model_bytes", activeLearner.modelBytes())
@@ -530,6 +563,12 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("video_height", height)
                 .put("frame_count_processed", extracted)
                 .put("training_steps_after_clip", activeLearner.trainingSteps)
+                .put("model_sha256_before", delta.beforeSha256)
+                .put("model_sha256_after", delta.afterSha256)
+                .put("model_changed_parameters", delta.changedParameters)
+                .put("model_parameter_count", delta.parameterCount)
+                .put("model_delta_l2", delta.l2Delta)
+                .put("model_persistence_verified", true)
                 .put("model_file", "streaming-temporal-model-v001.bin")
                 .put("stream_mode", "verified_local_file")
                 .put("raw_video_saved", false)
@@ -539,7 +578,7 @@ class OnDeviceVideoTrainingService : Service() {
             saveStreamingCheckpoint(checkpoint)
             update(
                 "Eigenes Testvideo verarbeitet",
-                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
+                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
                 100,
                 "completed"
             )
