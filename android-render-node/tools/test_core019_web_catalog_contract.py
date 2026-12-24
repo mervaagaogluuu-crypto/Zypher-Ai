@@ -23,7 +23,7 @@ checks = {
     "only explicitly supported permissive licenses are accepted": "creativecommons.org/licenses/by/4.0" in catalog and "creativecommons.org/licenses/by-sa/4.0" in catalog and "public domain" in catalog,
     "video candidates require a direct video extension and bounded size": 'name.endsWith(".mp4")' in catalog and "100L * 1024L * 1024L" in catalog,
     "Commons candidates require video MIME type": 'mime.startsWith("video/")' in catalog,
-    "catalog IDs are checkpointed after successful processing": "web_catalog_completed_ids" in service and "completedSet.add(candidate.id)" in service and "web_catalog_page" in service and "gsroffset=" in catalog,
+    "catalog IDs are checkpointed after successful processing": "web_catalog_completed_ids" in service and "completedSet.add(candidate.id)" in service and "web_catalog_page" in service and "gsroffset=" in catalog and "pageFullyProcessed" in service,
     "catalog provenance is retained without raw media": "web_catalog_records" in service and '"raw_video_saved", false' in service and '"frames_saved", false' in service and "catalogCandidate?.license" in service and "catalogCandidate?.sourcePage" in service,
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
