@@ -625,6 +625,117 @@ class OnDeviceVideoTrainingService : Service() {
      * This intentionally does not scrape platform pages, bypass logins, DRM,
      * signed playback APIs, paywalls or anti-bot controls.
      */
+
+    /**
+     * Read technical video metadata from the downloaded local file before any decoder path is chosen.
+     * This is diagnostic only: it never changes the training/decoder selection.
+     */
+    private fun inspectVideoTechnicalMetadata(file: File, declaredMime: String): JSONObject {
+        val report = JSONObject()
+            .put("fileName", file.name)
+            .put("fileBytes", file.length())
+            .put("extension", file.extension.lowercase())
+            .put("container", detectVideoContainer(file))
+            .put("declaredMime", declaredMime.ifBlank { "unbekannt" })
+        val tracks = JSONArray()
+        var extractorError = ""
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                val mime = runCatching { format.getString(MediaFormat.KEY_MIME).orEmpty() }.getOrDefault("")
+                val track = JSONObject()
+                    .put("index", index)
+                    .put("mime", mime.ifBlank { "unbekannt" })
+                    .put("kind", when {
+                        mime.startsWith("video/") -> "video"
+                        mime.startsWith("audio/") -> "audio"
+                        else -> "other"
+                    })
+                fun intValue(key: String): Int? = runCatching {
+                    if (format.containsKey(key)) format.getInteger(key) else null
+                }.getOrNull()
+                fun longValue(key: String): Long? = runCatching {
+                    if (format.containsKey(key)) format.getLong(key) else null
+                }.getOrNull()
+                intValue(MediaFormat.KEY_WIDTH)?.let { track.put("width", it) }
+                intValue(MediaFormat.KEY_HEIGHT)?.let { track.put("height", it) }
+                intValue(MediaFormat.KEY_FRAME_RATE)?.let { track.put("frameRate", it) }
+                intValue(MediaFormat.KEY_BIT_RATE)?.let { track.put("bitRate", it) }
+                intValue(MediaFormat.KEY_SAMPLE_RATE)?.let { track.put("sampleRate", it) }
+                intValue(MediaFormat.KEY_CHANNEL_COUNT)?.let { track.put("channels", it) }
+                longValue(MediaFormat.KEY_DURATION)?.let { track.put("durationUs", it) }
+                if (mime.startsWith("video/")) {
+                    val decoders = runCatching {
+                        MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+                            .filter { info -> !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) } }
+                            .map { it.name }
+                    }.getOrDefault(emptyList())
+                    track.put("decoderAvailable", decoders.isNotEmpty())
+                    track.put("decoderNames", JSONArray(decoders))
+                }
+                tracks.put(track)
+            }
+        } catch (error: Throwable) {
+            extractorError = error.message ?: error.javaClass.simpleName
+        } finally {
+            runCatching { extractor.release() }
+        }
+        report.put("tracks", tracks)
+            .put("trackCount", tracks.length())
+            .put("extractorReadable", extractorError.isBlank())
+            .put("extractorError", extractorError)
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val keys = listOf(
+                MediaMetadataRetriever.METADATA_KEY_MIMETYPE to "detectedMime",
+                MediaMetadataRetriever.METADATA_KEY_DURATION to "durationMs",
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH to "width",
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT to "height",
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION to "rotation",
+                MediaMetadataRetriever.METADATA_KEY_BITRATE to "bitRate"
+            )
+            for ((key, name) in keys) {
+                retriever.extractMetadata(key)?.takeIf { it.isNotBlank() }?.let { report.put(name, it) }
+            }
+        } catch (error: Throwable) {
+            report.put("retrieverError", error.message ?: error.javaClass.simpleName)
+        } finally {
+            runCatching { retriever.release() }
+        }
+        return report
+    }
+
+    private fun persistVideoFormatProbe(
+        probe: JSONObject,
+        candidate: WebVideoCatalog.Candidate?,
+        status: String,
+        failure: String = ""
+    ) {
+        val record = JSONObject()
+            .put("timestamp", System.currentTimeMillis())
+            .put("title", candidate?.title ?: probe.optString("fileName", "Lokale Videodatei"))
+            .put("source", candidate?.source ?: "Direkt-/Lokaler Import")
+            .put("sourcePage", candidate?.sourcePage.orEmpty())
+            .put("status", status)
+            .put("failure", failure)
+            .put("probe", probe)
+        val previous = runCatching {
+            JSONArray(prefs.getString("video_format_inventory", "[]") ?: "[]")
+        }.getOrElse { JSONArray() }
+        val next = JSONArray()
+        for (index in (previous.length() - 99).coerceAtLeast(0) until previous.length()) {
+            previous.optJSONObject(index)?.let { next.put(it) }
+        }
+        next.put(record)
+        prefs.edit()
+            .putString("last_video_probe", probe.toString())
+            .putString("video_format_inventory", next.toString())
+            .apply()
+    }
+
     private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
@@ -695,7 +806,11 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 val detectedContainer = detectVideoContainer(downloaded)
                 saveWebSourceContext(catalogCandidate, rawUrl, detectedContainer, contentType.ifBlank { "unbekannt" }, downloaded.length())
+                val formatProbe = inspectVideoTechnicalMetadata(downloaded, contentType)
+                persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected")
                 if (!isSupportedAndroidVideoContainer(detectedContainer)) {
+                    persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container",
+                        "Android unterstützt den erkannten Container derzeit nicht: $detectedContainer")
                     throw IllegalStateException("Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer. Die Datei wird nicht an den MP4-Decoder übergeben. Quelle: ${catalogCandidate?.source ?: host}.")
                 }
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
