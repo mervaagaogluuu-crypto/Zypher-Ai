@@ -904,7 +904,7 @@ class MainActivity : Activity() {
                         append("Größe: ").append(probe.optLong("fileBytes")).append(" Bytes · Tracks: ").append(probe.optInt("trackCount")).append("\n")
                         append("Dauer: ").append(probe.optString("durationMs", "unbekannt")).append(" ms · Auflösung: ")
                             .append(probe.optString("width", "?")).append("×").append(probe.optString("height", "?"))
-                            .append(" undefined").append(probe.optString("bitRate", "unbekannt")).append(" Bit/s\n")
+                            .append(" · Bitrate: ").append(probe.optString("bitRate", "unbekannt")).append(" Bit/s\n")
                         val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
                         for (trackIndex in 0 until tracks.length()) {
                             val track = tracks.optJSONObject(trackIndex) ?: continue
