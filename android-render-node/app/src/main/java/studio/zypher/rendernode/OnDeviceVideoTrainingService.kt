@@ -906,6 +906,15 @@ class OnDeviceVideoTrainingService : Service() {
         }
         val maxDownloadBytes = if (catalogCandidate != null) MAX_AUTONOMOUS_VIDEO_FILE_BYTES else MAX_VIDEO_FILE_BYTES
         val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
+        prefs.edit()
+            .putString("last_download_http", "noch nicht erhalten")
+            .putString("last_download_mime", "unbekannt")
+            .putString("last_download_final_url", safeDisplayUrl(rawUrl))
+            .putLong("last_download_declared_bytes", -1L)
+            .putLong("last_download_bytes", 0L)
+            .putString("last_download_error", "Abruf gestartet")
+            .putString("last_download_exception", "")
+            .apply()
         return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
             val connection = (java.net.URL(rawUrl.trim()).openConnection() as HttpURLConnection).apply {
@@ -918,7 +927,24 @@ class OnDeviceVideoTrainingService : Service() {
             }
             try {
                 val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("Webquelle antwortet mit HTTP $code.")
+                val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                val responseUrl = safeDisplayUrl(connection.url.toString())
+                val responseLength = connection.contentLengthLong
+                prefs.edit()
+                    .putString("last_download_http", code.toString())
+                    .putString("last_download_mime", responseMime.ifBlank { "unbekannt" })
+                    .putString("last_download_final_url", responseUrl)
+                    .putLong("last_download_declared_bytes", responseLength)
+                    .putLong("last_download_bytes", 0L)
+                    .putString("last_download_error", "")
+                    .putString("last_download_exception", "")
+                    .apply()
+                if (code !in 200..299) {
+                    val errorBody = runCatching {
+                        connection.errorStream?.bufferedReader()?.use { it.readText().take(512) }.orEmpty()
+                    }.getOrDefault("")
+                    throw IllegalStateException("Webquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} · MIME: ${responseMime.ifBlank { "unbekannt" }} · deklariert: $responseLength Bytes · Antwort: ${errorBody.replace(Regex("\\s+"), " ").take(240)}")
+                }
                 val finalUrl = java.net.URI(connection.url.toString())
                 if (finalUrl.scheme?.lowercase() !in setOf("https", "http") || finalUrl.host.isNullOrBlank() ||
                     finalUrl.userInfo != null || isPrivateNetworkHost(finalUrl.host.lowercase())) {
@@ -936,10 +962,6 @@ class OnDeviceVideoTrainingService : Service() {
                     throw IllegalStateException("Die URL liefert keine erkennbare Videodatei (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · URL: ${safeDisplayUrl(connection.url.toString())}).")
                 }
                 if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
-                prefs.edit().putString("last_download_http", code.toString())
-                    .putString("last_download_mime", contentType.ifBlank { "unbekannt" })
-                    .putString("last_download_final_url", safeDisplayUrl(connection.url.toString()))
-                    .putLong("last_download_declared_bytes", declared).putLong("last_download_bytes", 0L).apply()
                 connection.inputStream.use { input ->
                     FileOutputStream(downloaded).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -965,6 +987,7 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                 }
                 if (downloaded.length() < 1024L) throw IllegalStateException("Download lieferte zu wenige Daten (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · deklariert: $declared Bytes · empfangen: ${downloaded.length()} Bytes · URL: ${safeDisplayUrl(connection.url.toString())}).")
+                prefs.edit().putString("last_download_error", "").putString("last_download_exception", "").apply()
                 val contentSha256 = sha256(downloaded)
                 if (catalogCandidate != null && contentSha256 in readCatalogSet("web_catalog_seen_sha256")) {
                     throw IllegalStateException("Bereits gelernter Dateiinhalt (SHA-256). Quelle wird übersprungen.")
@@ -988,9 +1011,13 @@ class OnDeviceVideoTrainingService : Service() {
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
             sha256(downloaded)
         } catch (error: Throwable) {
+            prefs.edit()
+                .putString("last_download_error", error.message ?: error.javaClass.simpleName)
+                .putString("last_download_exception", error.javaClass.name)
+                .apply()
             if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) throw error
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
-            val detail = "Quelle: $sourceName · Titel: ${catalogCandidate?.title ?: "Direkter Videoimport"} · Fundseite: ${safeDisplayUrl(catalogCandidate?.sourcePage ?: rawUrl)} · Medienadresse: ${safeDisplayUrl(catalogCandidate?.mediaUrl ?: rawUrl)} · Format: ${prefs.getString("last_container", "Noch nicht erkannt")} · MIME: ${prefs.getString("last_mime", "unbekannt")} · Bytes: ${prefs.getLong("last_download_bytes", 0L)} · Fehler: ${error.message ?: error.javaClass.simpleName}"
+            val detail = "Quelle: $sourceName · Titel: ${catalogCandidate?.title ?: "Direkter Videoimport"} · Fundseite: ${safeDisplayUrl(catalogCandidate?.sourcePage ?: rawUrl)} · Medienadresse: ${safeDisplayUrl(catalogCandidate?.mediaUrl ?: rawUrl)} · HTTP: ${prefs.getString("last_download_http", "unbekannt")} · Antwort-MIME: ${prefs.getString("last_download_mime", "unbekannt")} · finale URL: ${prefs.getString("last_download_final_url", safeDisplayUrl(rawUrl))} · deklariert: ${prefs.getLong("last_download_declared_bytes", -1L)} Bytes · empfangen: ${prefs.getLong("last_download_bytes", 0L)} Bytes · Ausnahme: ${error.javaClass.name} · Format: ${prefs.getString("last_container", "Noch nicht erkannt")} · Fehler: ${error.message ?: error.javaClass.simpleName}"
             saveWebSourceContext(catalogCandidate, rawUrl,
                 prefs.getString("last_container", "Noch nicht erkannt") ?: "Noch nicht erkannt",
                 prefs.getString("last_mime", "unbekannt") ?: "unbekannt",
