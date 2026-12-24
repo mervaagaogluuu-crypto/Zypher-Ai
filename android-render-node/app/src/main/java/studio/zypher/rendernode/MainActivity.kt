@@ -461,6 +461,8 @@ class MainActivity : Activity() {
             .putString("message", message)
             .putString("status", "starting")
             .putInt("progress", 0)
+            .putLong("run_started_elapsed_ms", 0L)
+            .putLong("run_finished_elapsed_ms", 0L)
             .putLong("updated_at", System.currentTimeMillis())
             .apply()
         startTrainingStatusPolling()
