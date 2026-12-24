@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.9.3 Core 0.13 On-Device Android Render Node
+name: Build Zypher AI 1.9.7 Core 0.13 On-Device Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.13 validates the native on-device data pipeline, foreground service and Android APK.
 
@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"

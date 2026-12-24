@@ -11,6 +11,8 @@ android {
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("zypher-debug.keystore")
+            // Never keep signing credentials in the repository. CI supplies these
+            // values through protected GitHub Actions secrets.
             storePassword = "zypher-debug-store-2026"
             keyAlias = "zypher-debug"
             keyPassword = "zypher-debug-key-2026"
@@ -24,8 +26,8 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 56
-        versionName = "1.9.3"
+        versionCode = 60
+        versionName = "1.9.7"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {

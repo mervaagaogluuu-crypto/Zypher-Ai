@@ -6,8 +6,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.Image
+import android.os.SystemClock
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -30,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
+    @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
@@ -59,7 +67,9 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_START && !workerActive) {
             cancelled.set(false)
             workerActive = true
-            Thread({ runPipeline(startId) }, "ZypherOnDeviceData").start()
+            val thread = Thread({ runPipeline(startId) }, "ZypherOnDeviceData")
+            workerThread = thread
+            thread.start()
         }
         return START_NOT_STICKY
     }
@@ -72,7 +82,9 @@ class OnDeviceVideoTrainingService : Service() {
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
+            val datasetRights = fetchDatasetRights()
             val tree = listDatasetFiles()
+            if (cancelled.get()) throw InterruptedException("Import pausiert")
             // Hugging Face returns repository-relative paths such as
             // "data/train/<example-id>/animation.mp4" (without a leading slash).
             // Normalize both API path variants before filtering; the previous
@@ -112,7 +124,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadataFile = downloadFile(metadataPath, File(cacheDir, "$clipId.metadata.json"))
                 val metadata = JSONObject(metadataFile.readText())
-                validateRights(metadata)
+                val effectiveLicense = validateRights(metadata, datasetRights.license)
                 val videoFile = downloadFile(videoPath, File(cacheDir, "$clipId.animation.mp4"))
                 val digest = sha256(videoFile)
                 if (index.has(digest)) {
@@ -131,6 +143,7 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("completed", completed)
                 checkpoint.put("sha256", index)
                 checkpoint.put("source", SOURCE_ID)
+                checkpoint.put("dataset_revision", datasetRights.revision)
                 checkpoint.put("pipeline", "zypher-on-device-v0.13")
                 val records = checkpoint.optJSONArray("records") ?: JSONArray()
                 records.put(JSONObject()
@@ -138,7 +151,9 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("source_id", SOURCE_ID)
                     .put("source_url", "https://huggingface.co/datasets/$SOURCE_ID")
                     .put("creator_url", metadata.getString("url"))
-                    .put("license", metadata.optString("license", "CC-BY-4.0"))
+                    .put("license", effectiveLicense)
+                    .put("license_source", if (metadata.optString("license", "").isBlank()) "huggingface_dataset_card" else "clip_metadata")
+                    .put("dataset_revision", datasetRights.revision)
                     .put("sha256", digest)
                     .put("frame_count", frameCount)
                     .put("frames_directory", "frames/$clipId")
@@ -167,6 +182,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
         } finally {
             workerActive = false
+            workerThread = null
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -202,7 +218,7 @@ class OnDeviceVideoTrainingService : Service() {
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
             val connection = (URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
-                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             }
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -216,6 +232,9 @@ class OnDeviceVideoTrainingService : Service() {
                     ?.substringAfter('<')?.substringBefore('>') ?: ""
             } finally { connection.disconnect() }
         }
+        if (next.isNotBlank() && !cancelled.get()) {
+            throw IllegalStateException("Datensatzliste überschreitet 20 Seiten. Import wird gestoppt, statt einen unvollständigen Datensatz als vollständig zu markieren.")
+        }
         return result
     }
 
@@ -227,13 +246,29 @@ class OnDeviceVideoTrainingService : Service() {
         var offset = if (part.exists()) part.length() else 0L
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000; readTimeout = 60000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.0")
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
         }
         try {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
             if (code == 200 && offset > 0) { part.delete(); offset = 0 }
+            var expectedFileLength = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
+            if (code == 206) {
+                val range = connection.getHeaderField("Content-Range")
+                    ?: throw IllegalStateException("Fortsetzungsdownload ohne Content-Range-Header: $path")
+                val match = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$").find(range)
+                val rangeStart = match?.groupValues?.getOrNull(1)?.toLongOrNull()
+                val rangeEnd = match?.groupValues?.getOrNull(2)?.toLongOrNull()
+                val totalLength = match?.groupValues?.getOrNull(3)?.toLongOrNull()
+                if (rangeStart != offset || rangeEnd == null || totalLength == null || rangeEnd < rangeStart || rangeEnd + 1L != totalLength) {
+                    part.delete()
+                    throw IllegalStateException("Ungültiger oder unvollständiger Content-Range beim Fortsetzen: erwartet ab Byte $offset bis Dateiende, erhalten $range")
+                }
+                expectedFileLength = totalLength
+            } else if (offset == 0L) {
+                expectedFileLength = connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
+            }
             connection.inputStream.use { input ->
                 FileOutputStream(part, offset > 0).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -246,21 +281,68 @@ class OnDeviceVideoTrainingService : Service() {
                     output.fd.sync()
                 }
             }
+            if (expectedFileLength != null && part.length() != expectedFileLength) {
+                throw IllegalStateException("Download unvollständig: erwartet $expectedFileLength Bytes, lokal ${part.length()} Bytes: $path")
+            }
             if (!part.renameTo(destination)) throw IllegalStateException("Temporäre Datei konnte nicht übernommen werden.")
             return destination
         } finally { connection.disconnect() }
     }
 
-    private fun validateRights(metadata: JSONObject) {
+    private data class DatasetRights(val license: String, val revision: String)
+
+    /**
+     * Read the license from the official Hugging Face dataset card, not from an
+     * assumed default. Animation2Code declares CC BY 4.0 at repository level;
+     * individual clip metadata files contain provenance but omit the license.
+     */
+    private fun fetchDatasetRights(): DatasetRights {
+        val connection = (URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.7")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Offizielle Datensatz-Lizenz nicht erreichbar (HTTP ${connection.responseCode}).")
+            }
+            val info = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val cardData = info.optJSONObject("cardData")
+                ?: throw IllegalStateException("Hugging-Face-Datensatzkarte ohne cardData. Trainingsimport bleibt gesperrt.")
+            val declared = cardData.optString("license", "").trim().lowercase()
+            val license = when (declared) {
+                "cc-by-4.0" -> "CC-BY-4.0"
+                "cc0-1.0" -> "CC0-1.0"
+                else -> throw IllegalStateException(
+                    if (declared.isBlank()) "Datensatzkarte enthält keine ausdrückliche Lizenz. Trainingsimport bleibt gesperrt."
+                    else "Nicht freigegebene Datensatzlizenz: $declared"
+                )
+            }
+            val revision = info.optString("sha", "").trim()
+            if (revision.isBlank()) throw IllegalStateException("Datensatzrevision konnte nicht verifiziert werden.")
+            return DatasetRights(license, revision)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun validateRights(metadata: JSONObject, datasetLicense: String): String {
         val creator = metadata.optString("url")
         if (!creator.startsWith("https://")) throw IllegalStateException("Clip ohne HTTPS-Creator-Provenienz wird blockiert.")
-        val license = metadata.optString("license", "CC-BY-4.0")
-        if (license !in setOf("CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION"))
-            throw IllegalStateException("Nicht freigegebene Lizenz: $license")
+        val clipLicense = metadata.optString("license", "").trim()
+        val declared = if (clipLicense.isNotBlank()) clipLicense.uppercase() else datasetLicense
+        val license = when (declared) {
+            "CC0-1.0", "CC-BY-4.0", "EXPLICIT-COMMERCIAL-TRAINING-PERMISSION" -> declared
+            else -> throw IllegalStateException(
+                if (clipLicense.isBlank()) "Weder Clip-Metadaten noch offizielle Datensatzkarte weisen eine freigegebene Trainingslizenz aus."
+                else "Nicht freigegebene Lizenz: $clipLicense"
+            )
+        }
         if (metadata.has("ai_training_allowed") && !metadata.optBoolean("ai_training_allowed"))
             throw IllegalStateException("KI-Training für diesen Clip nicht erlaubt.")
         if (metadata.has("commercial_use_allowed") && !metadata.optBoolean("commercial_use_allowed"))
             throw IllegalStateException("Kommerzielle Nutzung für diesen Clip nicht erlaubt.")
+        return license
     }
 
     private fun extractFrames(video: File, clipId: String): Int {
@@ -354,12 +436,20 @@ class OnDeviceVideoTrainingService : Service() {
                 }
             }
 
-            val extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            var extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            var codecDiagnostic = ""
+            if (extracted < 2) {
+                // MetadataRetriever can expose MP4 metadata while returning no frames.
+                val fallback = extractFramesWithMediaCodec(video, staging, count, durationMs, mime)
+                extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+                codecDiagnostic = fallback.second
+            }
             if (extracted < 2) {
                 throw IllegalStateException(
                     "Zu wenige Frames aus $clipId extrahiert: $extracted/$count · Dauer=${durationMs}ms · " +
                     "MIME=$mime · Auflösung=${width}x$height · Datei=${video.length()} Bytes" +
-                    (lastDecodeError?.let { " · Decoder=$it" } ?: "")
+                    (lastDecodeError?.let { " · Retriever=$it" } ?: "") +
+                    (codecDiagnostic.takeIf { it.isNotBlank() }?.let { " · MediaCodec=$it" } ?: "")
                 )
             }
 
@@ -373,6 +463,215 @@ class OnDeviceVideoTrainingService : Service() {
         } finally {
             retriever.release()
         }
+    }
+
+
+    private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long, mime: String): Pair<Int, String> {
+        // Some Android devices select a hardware AVC decoder that accepts the
+        // track but cancels its pending output request for unusual/single-sample
+        // MP4 files. Retry with Android's software AVC decoders when available.
+        val codecNames = mutableListOf<String?>()
+        codecNames.add(null) // platform-preferred decoder
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val codecs = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
+            codecs.filter { info ->
+                !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+            }.filter { info ->
+                val software = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isSoftwareOnly
+                    else info.name.contains("google", true) || info.name.contains("software", true) || info.name.contains("c2.android", true)
+                software
+            }.forEach { info -> if (!codecNames.contains(info.name)) codecNames.add(info.name) }
+        }
+        val diagnostics = mutableListOf<String>()
+        for (codecName in codecNames) {
+            val attempt = decodeWithMediaCodec(video, staging, targetCount, durationMs, codecName)
+            if (attempt.first >= 2) return attempt
+            diagnostics.add(attempt.second)
+            // Do not retry the same decoder after a zero-output cancellation.
+            if (cancelled.get()) throw InterruptedException("Import pausiert")
+        }
+        val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+        return frames to diagnostics.joinToString(" || ")
+    }
+
+    private fun decodeWithMediaCodec(
+        video: File,
+        staging: File,
+        targetCount: Int,
+        durationMs: Long,
+        codecName: String?
+    ): Pair<Int, String> {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var selectedTrack = -1
+        var mime = "unknown"
+        var fedEos = false
+        var outputEos = false
+        var targetIndex = 0
+        var inputSamples = 0
+        var decodedOutputs = 0
+        var imageOutputs = 0
+        var nullImageOutputs = 0
+        var lastSampleSize = -1
+        var lastSampleTimeUs = -1L
+        var lastSampleFlags = 0
+        val startedAt = SystemClock.elapsedRealtime()
+        // The last decoded frame normally has a PTS slightly before the
+        // container duration. Target duration-1 ms so the final sample remains
+        // reachable instead of waiting for a timestamp that no frame can have.
+        val lastTargetTimeUs = (durationMs - 1L).coerceAtLeast(0L) * 1000L
+        val targetTimesUs = LongArray(targetCount) { i ->
+            lastTargetTimeUs * i / (targetCount - 1).coerceAtLeast(1)
+        }
+        try {
+            extractor.setDataSource(video.absolutePath)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val trackMime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("video/")) {
+                    selectedTrack = i
+                    mime = trackMime
+                    extractor.selectTrack(i)
+                    decoder = if (codecName == null) MediaCodec.createDecoderByType(trackMime)
+                        else MediaCodec.createByCodecName(codecName)
+
+                    // This app has minSdk 29. Android documents flexible YUV 4:2:0
+                    // output support for all video codecs on API 22+, and this is
+                    // required because frames are consumed through getOutputImage().
+                    val flexibleYuv = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                    format.setInteger(MediaFormat.KEY_COLOR_FORMAT, flexibleYuv)
+                    decoder.configure(format, null, null, 0)
+                    decoder.start()
+                    break
+                }
+            }
+            if (selectedTrack < 0 || decoder == null) return 0 to "kein Videotrack; Tracks=${extractor.trackCount}"
+            val info = MediaCodec.BufferInfo()
+            var emptyOutputPolls = 0
+            while (!outputEos && SystemClock.elapsedRealtime() - startedAt < 45_000L) {
+                if (cancelled.get()) throw InterruptedException("Import pausiert")
+                if (!fedEos) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val input = decoder.getInputBuffer(inputIndex) ?: throw IllegalStateException("MediaCodec-Eingabepuffer fehlt")
+                        input.clear()
+                        val size = extractor.readSampleData(input, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            fedEos = true
+                        } else {
+                            lastSampleSize = size
+                            lastSampleTimeUs = extractor.sampleTime
+                            lastSampleFlags = extractor.sampleFlags
+                            // MediaExtractor and MediaCodec use different flag bitmasks.
+                            // Passing sampleFlags through unchanged can turn
+                            // SAMPLE_FLAG_PARTIAL_FRAME (0x4) into
+                            // BUFFER_FLAG_END_OF_STREAM (0x4), truncating decode.
+                            if ((lastSampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
+                                throw IllegalStateException("Verschlüsseltes Video-Sample kann ohne Crypto-Konfiguration nicht decodiert werden")
+                            }
+                            var codecFlags = 0
+                            if ((lastSampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                (lastSampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                            }
+                            decoder.queueInputBuffer(inputIndex, 0, size, lastSampleTimeUs.coerceAtLeast(0L), codecFlags)
+                            inputSamples++
+                            // Advance after every queued sample. Without this, the extractor
+                            // keeps submitting the same compressed sample indefinitely and
+                            // the decoder never receives the actual stream sequence.
+                            extractor.advance()
+                            // When the final sample has been consumed, the next readSampleData
+                            // returns -1 and the loop queues MediaCodec's EOS flag.
+                        }
+                    }
+                }
+                val outputIndex = decoder.dequeueOutputBuffer(info, 20_000)
+                if (outputIndex >= 0) {
+                    emptyOutputPolls = 0
+                    decodedOutputs++
+                    if (info.size > 0 && targetIndex < targetCount && info.presentationTimeUs >= targetTimesUs[targetIndex]) {
+                        val image = try { decoder.getOutputImage(outputIndex) } catch (_: Exception) { null }
+                        if (image != null) {
+                            try {
+                                writeYuvImageFrame(image, File(staging, "frame_${targetIndex.toString().padStart(3, '0')}.jpg"))
+                                imageOutputs++
+                                targetIndex++
+                            } finally { image.close() }
+                        } else {
+                            // Do not silently hide a decoder/output-format mismatch.
+                            nullImageOutputs++
+                        }
+                    }
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEos = true
+                    decoder.releaseOutputBuffer(outputIndex, false)
+                } else if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    emptyOutputPolls++
+                    if (fedEos && emptyOutputPolls > 100) break
+                } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    // Format changes are expected; continue draining with the new output format.
+                }
+            }
+            val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            return frames to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs images=$imageOutputs nullImages=$nullImageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
+        } catch (error: Throwable) {
+            if (error is InterruptedException) throw error
+            return 0 to "codec=${codecName ?: "default"} track=$selectedTrack mime=$mime samples=$inputSamples lastSampleSize=$lastSampleSize lastPtsUs=$lastSampleTimeUs flags=$lastSampleFlags outputs=$decodedOutputs ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+        } finally {
+            try { decoder?.stop() } catch (_: Exception) {}
+            try { decoder?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun writeYuvImageFrame(image: Image, target: File) {
+        require(image.format == android.graphics.ImageFormat.YUV_420_888) { "Unerwartetes Decoder-Bildformat: ${image.format}" }
+        val crop = image.cropRect
+        val width = crop.width()
+        val height = crop.height()
+        require(width > 0 && height > 0) { "Decoder-Bild besitzt eine leere Crop-Fläche." }
+        val planes = image.planes
+        require(planes.size >= 3) { "YUV-Decoder lieferte weniger als drei Ebenen" }
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuffer = yPlane.buffer
+        val uBuffer = uPlane.buffer
+        val vBuffer = vPlane.buffer
+        // Downsample while converting. Allocating a full-resolution ARGB array
+        // and bitmap for a 4K frame can exceed the app heap on a phone.
+        val ratio = minOf(1f, 384f / width, 384f / height)
+        val outputWidth = (width * ratio).toInt().coerceAtLeast(1)
+        val outputHeight = (height * ratio).toInt().coerceAtLeast(1)
+        val pixels = IntArray(outputWidth * outputHeight)
+        var out = 0
+        for (row in 0 until outputHeight) {
+            val sourceY = crop.top + (row * height / outputHeight)
+            val yRow = sourceY * yPlane.rowStride
+            val uvRow = (sourceY / 2) * uPlane.rowStride
+            val vRow = (sourceY / 2) * vPlane.rowStride
+            for (col in 0 until outputWidth) {
+                val x = crop.left + (col * width / outputWidth)
+                val yy = (yBuffer.get(yRow + x * yPlane.pixelStride).toInt() and 0xff) - 16
+                val u = (uBuffer.get(uvRow + (x / 2) * uPlane.pixelStride).toInt() and 0xff) - 128
+                val v = (vBuffer.get(vRow + (x / 2) * vPlane.pixelStride).toInt() and 0xff) - 128
+                val y = yy.coerceAtLeast(0) * 298
+                val r = ((y + 409 * v + 128) shr 8).coerceIn(0, 255)
+                val g = ((y - 100 * u - 208 * v + 128) shr 8).coerceIn(0, 255)
+                val b = ((y + 516 * u + 128) shr 8).coerceIn(0, 255)
+                pixels[out++] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val bitmap = Bitmap.createBitmap(pixels, outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        try {
+            FileOutputStream(target).use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw IllegalStateException("MediaCodec-JPEG konnte nicht geschrieben werden")
+                output.fd.sync()
+            }
+        } finally { bitmap.recycle() }
     }
 
     private fun sha256(file: File): String {
@@ -431,6 +730,25 @@ class OnDeviceVideoTrainingService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL_ID, "Zypher AI Datenaufbereitung", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    /**
+     * Android 15 limits dataSync foreground services to a cumulative runtime budget.
+     * Stop cleanly and preserve the last completed-clip checkpoint when the OS budget expires.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0) {
+            cancelled.set(true)
+            workerThread?.interrupt()
+            update(
+                "Import pausiert",
+                "Android hat das Zeitlimit für den Daten-Synchronisierungsdienst erreicht. Der Checkpoint bleibt erhalten; später fortsetzen.",
+                prefs.getInt("progress", 0),
+                "paused"
+            )
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
         }
     }
 

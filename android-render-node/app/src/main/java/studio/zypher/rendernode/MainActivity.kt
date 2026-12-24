@@ -576,15 +576,27 @@ class MainActivity : Activity() {
             trainingProgress.progress = trainingPrefs.getInt("progress", 0)
             trainingDetail.text = trainingPrefs.getString("message", "") ?: ""
         }
+        var startupPollsRemaining = 0
         val statusPoll = object : Runnable {
             override fun run() {
                 refreshOnDeviceStatus()
-                if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") mainHandler.postDelayed(this, 2000L)
+                val state = trainingPrefs.getString("status", "") ?: ""
+                if (!isFinishing && !isDestroyed &&
+                    (state == "running" || state == "cancelling" || startupPollsRemaining > 0)) {
+                    if (startupPollsRemaining > 0) startupPollsRemaining--
+                    mainHandler.postDelayed(this, 2000L)
+                }
             }
         }
         onDeviceCard.addView(action("VIDEO-DATEN AUF DIESEM HANDY AUFBEREITEN") {
             val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_START)
-            try { startForegroundService(startIntent); trainingStatus.text = "Lokaler Import wird gestartet …"; mainHandler.removeCallbacks(statusPoll); mainHandler.post(statusPoll) }
+            try {
+                startForegroundService(startIntent)
+                trainingStatus.text = "Lokaler Import wird gestartet …"
+                startupPollsRemaining = 10
+                mainHandler.removeCallbacks(statusPoll)
+                mainHandler.post(statusPoll)
+            }
             catch (error: Exception) { trainingStatus.text = "Start fehlgeschlagen: ${error.message}" }
         })
         onDeviceCard.addView(action("IMPORT PAUSIEREN") {
@@ -599,6 +611,10 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("Wichtig: Das ist lokale Datenerfassung und Frame-Aufbereitung. Das Training eines großen Video-Modells und die Videogenerierung sind damit noch nicht freigeschaltet.", 11f, 0xFF9BAAC0.toInt()))
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
+        if (trainingPrefs.getString("status", "") == "running" || trainingPrefs.getString("status", "") == "cancelling") {
+            mainHandler.removeCallbacks(statusPoll)
+            mainHandler.post(statusPoll)
+        }
         trainingContent.addView(text(
             "Hinweis: Die Datenaufbereitung läuft lokal auf diesem Smartphone als sichtbarer Android-Vordergrunddienst. Sie schaltet keine Videogenerierung vorzeitig frei.",
             12f, 0xFF9BAAC0.toInt()
