@@ -1,7 +1,7 @@
 # Zypher AI Android App
 
-**App version:** 1.6.8 · **Version code:** 50  
-**Core:** 0.10 video data pipeline · **ABI:** arm64-v8a  
+**App version:** 1.9.7 · **Version code:** 60  
+**Core:** 0.13 on-device video data preparation · **ABI:** arm64-v8a  
 **Runtime:** ExecuTorch 1.5.1 with Vulkan backend and ETDump profiling.
 
 ## Native application direction
@@ -11,7 +11,7 @@ This Android project is evolving from a focused Render Node diagnostics app into
 The first native workspace shell introduces four destinations:
 
 - **Studio:** native project prompt surface and product entry point. Generation is intentionally disabled until a real authenticated, cost-safe generator job pipeline is connected.
-- **Training:** current Core 0.06 capability and the planned training workflow. The current 1,008,592-parameter validation network is untrained.
+- **Training:** Core 0.13 downloads licensed video clips, validates dataset-level or clip-level rights, extracts frames locally, tracks provenance and persists resumable checkpoints. This is data preparation, not full video-model training.
 - **Render:** existing device/Vulkan preflight, CPU/Vulkan inference, five-minute soak, progress, cancellation and ETDump export controls.
 - **Projects:** native destination reserved for generated artifacts and project persistence.
 
@@ -65,7 +65,7 @@ GitHub Actions builds the arm64 Android APK. Device testing and profiling remain
 See docs/GENERATOR_MODEL_PACKAGE.md for the package contract.
 
 
-## Core 0.10: video-first data pipeline
+## Core 0.10: historical video-first data pipeline
 
 - Replaces the old Core 0.06/0.07/0.08/0.09 milestone cards with one focused video-data workspace.
 - Adds a reviewed source registry, commercial AI-training license gates, Hugging Face dataset retrieval, per-clip provenance, SHA-256 deduplication, ffprobe metadata inspection, and FFmpeg frame extraction.
