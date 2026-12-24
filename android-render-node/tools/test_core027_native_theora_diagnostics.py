@@ -1,0 +1,26 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app" / "src" / "main"
+CPP = (APP / "cpp" / "theora_decoder_jni.cpp").read_text(encoding="utf-8")
+KOTLIN = APP / "java" / "studio" / "zypher" / "rendernode" / "TheoraDecoder.kt"
+SERVICE = (APP / "java" / "studio" / "zypher" / "rendernode" / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+KOTLIN_TEXT = KOTLIN.read_text(encoding="utf-8")
+
+checks = {
+    "Native decoder reports file-open and libogg initialization errors": "Theora-Datei konnte nativ nicht geöffnet werden" in CPP and "libogg konnte den Synchronisationspuffer nicht initialisieren" in CPP,
+    "Native decoder exposes page, stream, packet, header and frame failure counters": all(token in CPP for token in ["pageCount", "packetCount", "headerErrors", "decoderAllocErrors", "packetDecodeErrors", "decodedFrames", "ycbcrErrors", "rgbErrors"]),
+    "Fewer than two decoded frames returns a concrete native diagnostic": "lieferte weniger als zwei Frames" in CPP and "throwJavaError(env, detail.str())" in CPP,
+    "JNI frame references are global and released after use": "NewGlobalRef(frame)" in CPP and "DeleteGlobalRef" in CPP and "DeleteLocalRef(frames[slot])" not in CPP,
+    "Theora YCbCr planes and crop bounds are checked before RGB reads": all(token in CPP for token in ["yuv[0].width", "yuv[1].height", "cCol >= yuv[2].width", "cropX + sourceWidth"]),
+    "Kotlin preserves native exception details for the inventory report": "nativeDecodeFrames" in KOTLIN_TEXT and "Theora-Softwaredecoder konnte den Ogg-Stream nicht öffnen" in KOTLIN_TEXT,
+    "Inventory records the native decoder exception and requires two actual frames": "nativeTheoraDecodeError" in SERVICE and "decodedFrames.size >= 2" in SERVICE,
+    "Ogg remains blocked until native Theora decoding is verified": 'optBoolean("nativeTheoraDecodeVerified", false) == true' in SERVICE,
+    "Ogg scan reports actual bytes, configured limit and incomplete scans": all(token in SERVICE for token in ['"bytesScanned"', '"fileBytes"', '"scanLimitBytes"', '"scanLimitReached"']),
+}
+failed = [name for name, passed in checks.items() if not passed]
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Core 0.27 native Theora diagnostics contract failed: " + "; ".join(failed))
+print(f"Core 0.27 native Theora diagnostics contract PASS · {len(checks)} checks")
