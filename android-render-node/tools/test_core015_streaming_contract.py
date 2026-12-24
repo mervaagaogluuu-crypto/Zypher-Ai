@@ -33,6 +33,13 @@ checks = {
     "source reader sends HTTP Range headers": 'setRequestProperty("Range", "bytes=$start-$end")' in range_source,
     "source reader rejects full-download fallback": "Vollständiger Download wird nicht zugelassen" in range_source,
     "model persists only compact weights and counters": "streaming-temporal-model-v001.bin" in learner and "trainingSteps" in learner,
+    "learner captures parameter snapshots with SHA-256 fingerprints": "fun captureSnapshot()" in learner and "MessageDigest.getInstance(\"SHA-256\")" in learner,
+    "learner computes changed parameter count and L2 delta": "fun measureChange(before: TemporalModelSnapshot)" in learner and "changedParameters" in learner and "l2Delta" in learner,
+    "local training compares before and after model parameters": "val beforeModel = activeLearner.captureSnapshot()" in local_import and "activeLearner.measureChange(beforeModel)" in local_import,
+    "local training verifies persisted weights by reloading and hashing": "persistedHash != delta.afterSha256" in local_import and "model_persistence_verified" in local_import,
+    "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
+    "streaming training measures and verifies persisted parameter changes": "learner.measureChange(beforeModel)" in stream_pipeline and "persistedHash != modelDelta.afterSha256" in stream_pipeline,
+    "streaming checkpoint records verified model fingerprint": '"model_sha256"' in stream_pipeline and '"model_persistence_verified", true' in stream_pipeline,
     "checkpoint explicitly records that videos and frames are not saved": '.put("raw_video_saved", false)' in stream_pipeline and '.put("frames_saved", false)' in stream_pipeline,
 }
 
@@ -65,5 +72,5 @@ failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.16 local + streaming contract failed: " + "; ".join(failed))
-print(f"Core 0.16 local + streaming contract PASS · {len(checks)} checks")
+    raise SystemExit("Core 0.17 verifiable learning contract failed: " + "; ".join(failed))
+print(f"Core 0.17 verifiable learning contract PASS · {len(checks)} checks")
