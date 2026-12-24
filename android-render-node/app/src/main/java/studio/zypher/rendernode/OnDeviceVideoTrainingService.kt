@@ -628,6 +628,21 @@ class OnDeviceVideoTrainingService : Service() {
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
+        // Core 0.26 permanently rejected Ogg files before the native Theora path was verified.
+        // Re-open only those historical Ogg container rejections; preserve every unrelated rejection.
+        val historicalFailures = runCatching {
+            JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
+        }.getOrElse { JSONArray() }
+        var reopenedOggRejections = 0
+        for (index in 0 until historicalFailures.length()) {
+            val failure = historicalFailures.optJSONObject(index) ?: continue
+            val error = failure.optString("error")
+            val isLegacyOggRejection = error.contains("Ogg", ignoreCase = true) &&
+                (error.contains("Nicht unterstützter oder nicht erkannter Videocontainer", ignoreCase = true) ||
+                    error.contains("Android unterstützt den erkannten Container derzeit nicht", ignoreCase = true))
+            if (isLegacyOggRejection && rejectedSet.remove(failure.optString("id"))) reopenedOggRejections++
+        }
+        if (reopenedOggRejections > 0) writeCatalogSet("web_catalog_rejected_ids", rejectedSet)
         val seenMedia = readCatalogSet("web_catalog_seen_media")
         var page = prefs.getInt("web_catalog_page", 1).coerceAtLeast(1)
         var trained = 0
