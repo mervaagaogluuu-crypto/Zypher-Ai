@@ -68,9 +68,21 @@ class OnDeviceVideoTrainingService : Service() {
             workerActive = true
             val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
+            val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString()
+            prefs.edit()
+                .putString("run_id", runId)
+                .putString("title", if (localVideoUri.isNullOrBlank()) "Streaming-Lernlauf gestartet" else "Lokaler Videoimport gestartet")
+                .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
+                .putString("status", "running")
+                .putInt("progress", 0)
+                .putLong("updated_at", System.currentTimeMillis())
+                .apply()
             val thread = Thread({ runPipeline(startId, localVideoUri, testMode) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
+        } else if (intent?.action == ACTION_START && workerActive) {
+            update("Bereits ein Lauf aktiv", "Der neue Auftrag wurde nicht gestartet, weil ein Video-/Streaming-Lauf noch arbeitet. Bitte den aktiven Lauf abschließen lassen.", prefs.getInt("progress", 0), "busy")
         }
         return START_NOT_STICKY
     }
@@ -1090,7 +1102,8 @@ class OnDeviceVideoTrainingService : Service() {
 
     private fun update(title: String, message: String, progress: Int, status: String) {
         prefs.edit().putString("title", title).putString("message", message)
-            .putInt("progress", progress).putString("status", status).apply()
+            .putInt("progress", progress).putString("status", status)
+            .putLong("updated_at", System.currentTimeMillis()).apply()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification(title, message, progress))
     }
@@ -1141,6 +1154,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_ON_DEVICE_TRAINING"
         const val EXTRA_LOCAL_VIDEO_URI = "studio.zypher.rendernode.extra.LOCAL_VIDEO_URI"
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
+        const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
