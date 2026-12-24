@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${ANDROID_NDK:?ANDROID_NDK must point to the Android NDK}"
+: "${THEORA_ANDROID_PREFIX:?THEORA_ANDROID_PREFIX must point to the output prefix}"
+
+API="${ANDROID_API_LEVEL:-29}"
+HOST_TAG=linux-x86_64
+TOOLCHAIN="$ANDROID_NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
+export PATH="$TOOLCHAIN:$PATH"
+export CC="$TOOLCHAIN/aarch64-linux-android${API}-clang"
+export AR="$TOOLCHAIN/llvm-ar"
+export RANLIB="$TOOLCHAIN/llvm-ranlib"
+export STRIP="$TOOLCHAIN/llvm-strip"
+export CFLAGS="-O3 -fPIC -fno-strict-aliasing"
+export CPPFLAGS="-I$THEORA_ANDROID_PREFIX/include"
+export LDFLAGS="-L$THEORA_ANDROID_PREFIX/lib"
+export PKG_CONFIG_PATH="$THEORA_ANDROID_PREFIX/lib/pkgconfig"
+WORK="$RUNNER_TEMP/zypher-theora-src"
+mkdir -p "$WORK" "$THEORA_ANDROID_PREFIX"
+cd "$WORK"
+
+curl -fL --retry 3 -o libogg.tar.xz https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz
+tar -xf libogg.tar.xz
+cd libogg-1.3.6
+./configure --host=aarch64-linux-android --prefix="$THEORA_ANDROID_PREFIX" --disable-shared --enable-static
+make -j2
+make install
+cd "$WORK"
+
+curl -fL --retry 3 -o libtheora.tar.gz https://downloads.xiph.org/releases/theora/libtheora-1.2.0.tar.gz
+tar -xf libtheora.tar.gz
+cd libtheora-1.2.0
+./configure --host=aarch64-linux-android --prefix="$THEORA_ANDROID_PREFIX" --with-ogg="$THEORA_ANDROID_PREFIX" --disable-shared --enable-static --disable-encode --disable-examples --disable-oggtest --disable-vorbistest
+make -j2
+make install
+
+test -s "$THEORA_ANDROID_PREFIX/lib/libtheoradec.a"
+test -s "$THEORA_ANDROID_PREFIX/lib/libogg.a"
+test -s "$THEORA_ANDROID_PREFIX/include/theora/theoradec.h"
+echo "Built Xiph libtheoradec + libogg for arm64-v8a / Android API $API"
