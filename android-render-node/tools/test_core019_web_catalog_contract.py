@@ -17,7 +17,7 @@ checks = {
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
     "service routes autonomous requests into catalog processing": "processAutonomousCatalog()" in service and "if (autonomousCatalog)" in service,
-    "autonomous runs are bounded and require Wi-Fi/power checks": "MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4" in service and "checkStreamingStorage()" in service,
+    "autonomous runs are bounded and require Wi-Fi/power checks": "MAX_AUTONOMOUS_VIDEOS_PER_RUN = 4" in service and "checkStreamingStorage()" in service and "MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L" in service and "if (total > maxDownloadBytes)" in service,
     "Internet Archive Advanced Search adapter exists": "archive.org/advancedsearch.php" in catalog and "archive.org/metadata/" in catalog,
     "Wikimedia Commons MediaWiki search adapter exists": "commons.wikimedia.org/w/api.php" in catalog and "generator=search" in catalog,
     "only explicitly supported permissive licenses are accepted": "creativecommons.org/licenses/by/4.0" in catalog and "creativecommons.org/licenses/by-sa/4.0" in catalog and "public domain" in catalog,
