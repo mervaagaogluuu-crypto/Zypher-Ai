@@ -215,7 +215,7 @@ class OnDeviceVideoTrainingService : Service() {
                     output.fd.sync()
                 }
             }
-            if (videoFile.length() < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig (\${videoFile.length()} Bytes).")
+            if (videoFile.length() < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig (${videoFile.length()} Bytes).")
             val digest = sha256(videoFile)
             val frameCount = extractFrames(videoFile, clipId)
             val checkpoint = loadCheckpoint()
