@@ -982,25 +982,37 @@ class OnDeviceVideoTrainingService : Service() {
             val fileBytes = videoFile.length()
             if (fileBytes < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig ($fileBytes Bytes).")
             digest = sha256(videoFile)
-            update("Eigenes Video lokal gespeichert", "${fileBytes / 1024} KB · SHA-256 berechnet · MP4 wird analysiert.", 12, "running")
+            update("Eigenes Video lokal gespeichert", "${fileBytes / 1024} KB · SHA-256 berechnet · Video wird analysiert.", 12, "running")
 
-            val retriever = MediaMetadataRetriever()
+            val isOgg = detectVideoContainer(videoFile) == "Ogg"
+            val theoraFrames = if (isOgg) {
+                update("Ogg/Theora wird dekodiert", "Xiph-Softwaredecoder · ARM64 · lokale Frame-Aufbereitung.", 14, "running")
+                TheoraDecoder.decodeFrames(videoFile, FRAMES_PER_CLIP, 128)
+            } else emptyList()
+            val retriever = if (isOgg) null else MediaMetadataRetriever()
             try {
-                retriever.setDataSource(videoFile.absolutePath)
-                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: mime
-                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
-                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
-                if (durationMs < 250L) {
-                    val fallback = readDurationFromMp4(videoFile)
-                    durationMs = fallback.first
-                    if (mime == "unbekannt") mime = fallback.second
-                }
-                if (durationMs < 250L) {
-                    throw IllegalStateException("Lokale MP4-Datei ohne gültige Videodauer: Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                if (isOgg) {
+                    mime = "video/theora"
+                    width = theoraFrames.first().width.toString()
+                    height = theoraFrames.first().height.toString()
+                    durationMs = 0L // Native Theora decoder currently reports frame samples, not a duration estimate.
+                } else {
+                    retriever!!.setDataSource(videoFile.absolutePath)
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: mime
+                    width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
+                    height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
+                    if (durationMs < 250L) {
+                        val fallback = readDurationFromMp4(videoFile)
+                        durationMs = fallback.first
+                        if (mime == "unbekannt") mime = fallback.second
+                    }
+                    if (durationMs < 250L) {
+                        throw IllegalStateException("Lokale MP4-Datei ohne gültige Videodauer: Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                    }
                 }
 
-                val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
+                val count = if (isOgg) theoraFrames.size else minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
                 val options = intArrayOf(
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                     MediaMetadataRetriever.OPTION_CLOSEST,
@@ -1014,16 +1026,18 @@ class OnDeviceVideoTrainingService : Service() {
                 try {
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
-                        val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
-                        var bitmap: Bitmap? = null
-                        for (option in options) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                                try { bitmap = retriever.getScaledFrameAtTime(timeUs, option, 128, 128) } catch (_: Exception) {}
+                        val timeUs = if (isOgg) 0L else ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
+                        var bitmap: Bitmap? = if (isOgg) theoraFrames.getOrNull(i) else null
+                        if (!isOgg) {
+                            for (option in options) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                    try { bitmap = retriever!!.getScaledFrameAtTime(timeUs, option, 128, 128) } catch (_: Exception) {}
+                                }
+                                if (bitmap == null) {
+                                    try { bitmap = retriever!!.getFrameAtTime(timeUs, option) } catch (_: Exception) {}
+                                }
+                                if (bitmap != null) break
                             }
-                            if (bitmap == null) {
-                                try { bitmap = retriever.getFrameAtTime(timeUs, option) } catch (_: Exception) {}
-                            }
-                            if (bitmap != null) break
                         }
                         val original = bitmap ?: continue
                         val scaled = if (original.width > 128 || original.height > 128) {
@@ -1042,7 +1056,7 @@ class OnDeviceVideoTrainingService : Service() {
                             scaled.recycle()
                         }
                         val frameProgress = 15 + ((i + 1) * 70 / count)
-                        update("Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
+                        update(if (isOgg) "Ogg/Theora wird gelernt" else "Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
                     }
                 } finally {
                     activeLearner.endClip()
@@ -1058,7 +1072,8 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 modelDelta = delta
             } finally {
-                try { retriever.release() } catch (_: Exception) {}
+                try { retriever?.release() } catch (_: Exception) {}
+                theoraFrames.forEach { if (!it.isRecycled) runCatching { it.recycle() } }
             }
 
             val checkpoint = loadStreamingCheckpoint()
