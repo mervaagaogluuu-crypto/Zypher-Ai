@@ -417,7 +417,7 @@ class OnDeviceVideoTrainingService : Service() {
             val fileBytes = videoFile.length()
             if (fileBytes < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig ($fileBytes Bytes).")
             digest = sha256(videoFile)
-            update("Eigenes Video lokal gespeichert", "\${fileBytes / 1024} KB · SHA-256 berechnet · MP4 wird analysiert.", 12, "running")
+            update("Eigenes Video lokal gespeichert", "${fileBytes / 1024} KB · SHA-256 berechnet · MP4 wird analysiert.", 12, "running")
 
             val retriever = MediaMetadataRetriever()
             try {
@@ -432,7 +432,7 @@ class OnDeviceVideoTrainingService : Service() {
                     if (mime == "unbekannt") mime = fallback.second
                 }
                 if (durationMs < 250L) {
-                    throw IllegalStateException("Lokale MP4-Datei ohne gültige Videodauer: Dauer=\${durationMs}ms · MIME=$mime · Auflösung=\${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                    throw IllegalStateException("Lokale MP4-Datei ohne gültige Videodauer: Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
 
                 val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
@@ -476,13 +476,13 @@ class OnDeviceVideoTrainingService : Service() {
                             scaled.recycle()
                         }
                         val frameProgress = 15 + ((i + 1) * 70 / count)
-                        update("Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · \${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
+                        update("Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
                     }
                 } finally {
                     activeLearner.endClip()
                 }
                 if (extracted < 2) {
-                    throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=\${durationMs}ms · MIME=$mime · Auflösung=\${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
+                    throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
                 activeLearner.save()
             } finally {
@@ -527,7 +527,7 @@ class OnDeviceVideoTrainingService : Service() {
             saveStreamingCheckpoint(checkpoint)
             update(
                 "Eigenes Testvideo verarbeitet",
-                "$extracted Frames · \${activeLearner.trainingSteps} Lernschritte insgesamt · Modell \${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
+                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
                 100,
                 "completed"
             )
