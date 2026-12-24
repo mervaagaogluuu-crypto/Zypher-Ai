@@ -24,15 +24,15 @@ internal object WebVideoCatalog {
         val source: String
     )
 
-    fun discover(maxPerSource: Int = 8): List<Candidate> {
+    fun discover(maxPerSource: Int = 8, page: Int = 1): List<Candidate> {
         val safeLimit = maxPerSource.coerceIn(1, 12)
         val results = LinkedHashMap<String, Candidate>()
-        discoverInternetArchive(safeLimit).forEach { results.putIfAbsent(it.mediaUrl, it) }
-        discoverWikimedia(safeLimit).forEach { results.putIfAbsent(it.mediaUrl, it) }
+        runCatching { discoverInternetArchive(safeLimit, page.coerceIn(1, 50)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
+        runCatching { discoverWikimedia(safeLimit, page.coerceIn(1, 50)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
         return results.values.take(safeLimit * 2)
     }
 
-    private fun discoverInternetArchive(limit: Int): List<Candidate> {
+    private fun discoverInternetArchive(limit: Int, page: Int): List<Candidate> {
         val query = "(mediatype:movies) AND (subject:animation OR subject:cartoon OR title:animation)"
         val searchUrl = "https://archive.org/advancedsearch.php?q=" +
             enc(query) + "&fl[]=identifier,title,creator,year&sort[]=downloads+desc&rows=$limit&page=1&output=json"
@@ -72,10 +72,10 @@ internal object WebVideoCatalog {
         return candidates
     }
 
-    private fun discoverWikimedia(limit: Int): List<Candidate> {
+    private fun discoverWikimedia(limit: Int, page: Int): List<Candidate> {
         val query = "filetype:video animation"
         val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
-            enc(query) + "&gsrnamespace=6&gsrlimit=$limit&prop=imageinfo&iiprop=url%7Cextmetadata&format=json"
+            enc(query) + "&gsrnamespace=6&gsrlimit=$limit&gsroffset=${(page - 1) * limit}&prop=imageinfo&iiprop=url%7Cextmetadata&format=json"
         val root = getJson(api)
         val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
         val candidates = mutableListOf<Candidate>()
