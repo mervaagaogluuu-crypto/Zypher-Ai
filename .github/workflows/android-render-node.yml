@@ -2,6 +2,7 @@
 name: Build Zypher AI 1.19.1 Core 0.27 Native Theora Verification Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.27 verifies real native Theora frame decoding before allowing Ogg training.
+# Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
