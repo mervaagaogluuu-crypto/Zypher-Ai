@@ -51,6 +51,14 @@ checks.update({
     "local import records SHA-256 and unverified provenance": "sha256(videoFile)" in local_import and '"USER_SUPPLIED_UNVERIFIED"' in local_import,
     "local import does not persist raw video or frames": '.put("raw_video_saved", false)' in local_import and '.put("frames_saved", false)' in local_import,
     "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
+    "training UI listens for status changes from the background service": "registerOnSharedPreferenceChangeListener(trainingPrefsListener)" in main,
+    "every new local import resets status and progress": "beginTrainingStatus(\"Lokales Testvideo ausgewählt\"" in main and 'putString("status", "starting")' in main and 'putInt("progress", 0)' in main,
+    "local video picker starts live status polling": "startTrainingStatusPolling()" in main and "trainingStatusPoll" in main,
+    "status UI refreshes while starting, running, or cancelling": '"starting" || state == "running" || state == "cancelling"' in main,
+    "service assigns a unique run id to each accepted run": "EXTRA_RUN_ID" in service and 'putString("run_id", runId)' in service,
+    "service resets stale failure state when a new run starts": 'putString("status", "running")' in service and 'putInt("progress", 0)' in service,
+    "service timestamps every status update": 'putLong("updated_at", System.currentTimeMillis())' in service,
+    "service reports a second concurrent start instead of silently ignoring it": 'else if (intent?.action == ACTION_START && workerActive)' in service and '"busy"' in service,
 })
 
 failed = [name for name, passed in checks.items() if not passed]
