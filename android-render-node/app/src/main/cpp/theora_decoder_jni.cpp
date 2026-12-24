@@ -206,7 +206,7 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 payload[5] = static_cast<uint8_t>((height >> 8) & 0xff);
                 payload[6] = static_cast<uint8_t>((height >> 16) & 0xff);
                 payload[7] = static_cast<uint8_t>((height >> 24) & 0xff);
-                                const int sourceWidth = static_cast<int>(stream->info.pic_width);
+                const int sourceWidth = static_cast<int>(stream->info.pic_width);
                 const int sourceHeight = static_cast<int>(stream->info.pic_height);
                 std::memcpy(payload.data() + 8, &sourceWidth, sizeof(sourceWidth));
                 std::memcpy(payload.data() + 12, &sourceHeight, sizeof(sourceHeight));
