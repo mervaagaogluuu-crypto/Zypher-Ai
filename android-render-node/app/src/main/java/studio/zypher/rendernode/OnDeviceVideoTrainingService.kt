@@ -263,7 +263,8 @@ class OnDeviceVideoTrainingService : Service() {
             if (cancelled.get() || error is InterruptedException || error is java.io.InterruptedIOException) {
                 update("Streaming pausiert", "Checkpoint und Modellgewichte bleiben erhalten. Beim nächsten Start wird fortgesetzt.", prefs.getInt("progress", 0), "paused")
             } else {
-                update("Streaming fehlgeschlagen", error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
+                val failureTitle = if (!localVideoUri.isNullOrBlank()) "Lokaler Videoimport fehlgeschlagen" else "Streaming fehlgeschlagen"
+                update(failureTitle, error.message ?: error.javaClass.simpleName, prefs.getInt("progress", 0), "failed")
             }
         } finally {
             workerActive = false
