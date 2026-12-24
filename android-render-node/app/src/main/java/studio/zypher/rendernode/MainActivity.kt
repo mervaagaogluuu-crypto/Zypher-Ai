@@ -406,7 +406,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.14"
+            text = "NATIVE AI WORKSPACE  ·  CORE 0.15"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -550,7 +550,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.14 is the single on-device video data preparation workspace. Legacy
+        // Core 0.15 is the bounded on-device streaming learning workspace. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
