@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.23"
+            text = "ON-DEVICE AI  ·  CORE 0.24"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -944,7 +944,7 @@ class MainActivity : Activity() {
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
             }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.21").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.24").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
