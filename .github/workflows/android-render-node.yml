@@ -1,7 +1,7 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.9.13 Core 0.15 Local Video Cache Android Render Node
+name: Build Zypher AI 1.9.14 Core 0.16 Local Video Import Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
-# Core 0.15 validates bounded HTTP-range streaming, on-device learning and Android APK packaging.
+# Core 0.16 validates local user-selected video learning, dataset ingestion and Android APK packaging.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -73,7 +73,7 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
-      - name: Validate Core 0.15 bounded streaming learning contract
+      - name: Validate Core 0.16 local video import and streaming learning contract
         run: |
           set -euo pipefail
           cd android-render-node/tools
