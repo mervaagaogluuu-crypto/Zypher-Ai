@@ -8,6 +8,11 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.Image
+import android.os.SystemClock
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -354,12 +359,20 @@ class OnDeviceVideoTrainingService : Service() {
                 }
             }
 
-            val extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            var extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            var codecDiagnostic = ""
+            if (extracted < 2) {
+                // MetadataRetriever can expose MP4 metadata while returning no frames.
+                val fallback = extractFramesWithMediaCodec(video, staging, count, durationMs)
+                extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+                codecDiagnostic = fallback.second
+            }
             if (extracted < 2) {
                 throw IllegalStateException(
                     "Zu wenige Frames aus $clipId extrahiert: $extracted/$count · Dauer=${durationMs}ms · " +
                     "MIME=$mime · Auflösung=${width}x$height · Datei=${video.length()} Bytes" +
-                    (lastDecodeError?.let { " · Decoder=$it" } ?: "")
+                    (lastDecodeError?.let { " · Retriever=$it" } ?: "") +
+                    (codecDiagnostic.takeIf { it.isNotBlank() }?.let { " · MediaCodec=$it" } ?: "")
                 )
             }
 
@@ -373,6 +386,133 @@ class OnDeviceVideoTrainingService : Service() {
         } finally {
             retriever.release()
         }
+    }
+
+
+    private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long): Pair<Int, String> {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var selectedTrack = -1
+        var mime = "unknown"
+        var fedEos = false
+        var outputEos = false
+        var targetIndex = 0
+        var inputSamples = 0
+        var decodedOutputs = 0
+        var imageOutputs = 0
+        val startedAt = SystemClock.elapsedRealtime()
+        val targetTimesUs = LongArray(targetCount) { i ->
+            durationMs.coerceAtLeast(1L) * 1000L * i / (targetCount - 1).coerceAtLeast(1)
+        }
+        try {
+            extractor.setDataSource(video.absolutePath)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val trackMime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("video/")) {
+                    selectedTrack = i
+                    mime = trackMime
+                    extractor.selectTrack(i)
+                    decoder = MediaCodec.createDecoderByType(trackMime)
+                    decoder.configure(format, null, null, 0)
+                    decoder.start()
+                    break
+                }
+            }
+            if (selectedTrack < 0 || decoder == null) return 0 to "kein Videotrack; Tracks=${extractor.trackCount}"
+            val info = MediaCodec.BufferInfo()
+            while (!outputEos && SystemClock.elapsedRealtime() - startedAt < 45_000L) {
+                if (cancelled.get()) throw InterruptedException("Import pausiert")
+                if (!fedEos) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val input = decoder.getInputBuffer(inputIndex) ?: throw IllegalStateException("MediaCodec-Eingabepuffer fehlt")
+                        input.clear()
+                        val size = extractor.readSampleData(input, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            fedEos = true
+                        } else {
+                            decoder.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime.coerceAtLeast(0L), extractor.sampleFlags)
+                            inputSamples++
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outputIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                if (outputIndex >= 0) {
+                    decodedOutputs++
+                    if (info.size > 0 && targetIndex < targetCount && info.presentationTimeUs >= targetTimesUs[targetIndex]) {
+                        val image = try { decoder.getOutputImage(outputIndex) } catch (_: Exception) { null }
+                        if (image != null) {
+                            try {
+                                writeYuvImageFrame(image, File(staging, "frame_${targetIndex.toString().padStart(3, '0')}.jpg"))
+                                imageOutputs++
+                                targetIndex++
+                            } finally { image.close() }
+                        }
+                    }
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEos = true
+                    decoder.releaseOutputBuffer(outputIndex, false)
+                }
+            }
+            val frames = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            return frames to "track=$selectedTrack mime=$mime samples=$inputSamples outputs=$decodedOutputs images=$imageOutputs elapsed=${SystemClock.elapsedRealtime()-startedAt}ms eos=$outputEos"
+        } catch (error: Throwable) {
+            if (error is InterruptedException) throw error
+            return 0 to "track=$selectedTrack mime=$mime samples=$inputSamples outputs=$decodedOutputs ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
+        } finally {
+            try { decoder?.stop() } catch (_: Exception) {}
+            try { decoder?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun writeYuvImageFrame(image: Image, target: File) {
+        require(image.format == android.graphics.ImageFormat.YUV_420_888) { "Unerwartetes Decoder-Bildformat: ${image.format}" }
+        val crop = image.cropRect
+        val width = crop.width()
+        val height = crop.height()
+        val planes = image.planes
+        require(planes.size >= 3) { "YUV-Decoder lieferte weniger als drei Ebenen" }
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuffer = yPlane.buffer
+        val uBuffer = uPlane.buffer
+        val vBuffer = vPlane.buffer
+        val pixels = IntArray(width * height)
+        var out = 0
+        for (row in 0 until height) {
+            val sourceY = row + crop.top
+            val yRow = sourceY * yPlane.rowStride
+            val uvRow = (sourceY / 2) * uPlane.rowStride
+            for (col in 0 until width) {
+                val x = col + crop.left
+                val yy = (yBuffer.get(yRow + x * yPlane.pixelStride).toInt() and 0xff) - 16
+                val u = (uBuffer.get(uvRow + (x / 2) * uPlane.pixelStride).toInt() and 0xff) - 128
+                val vRow = (sourceY / 2) * vPlane.rowStride
+                val v = (vBuffer.get(vRow + (x / 2) * vPlane.pixelStride).toInt() and 0xff) - 128
+                val y = yy.coerceAtLeast(0) * 298
+                val r = ((y + 409 * v + 128) shr 8).coerceIn(0, 255)
+                val g = ((y - 100 * u - 208 * v + 128) shr 8).coerceIn(0, 255)
+                val b = ((y + 516 * u + 128) shr 8).coerceIn(0, 255)
+                pixels[out++] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val scaled = if (width > 384 || height > 384) {
+                val ratio = minOf(384f / width, 384f / height)
+                Bitmap.createScaledBitmap(bitmap, (width * ratio).toInt().coerceAtLeast(1), (height * ratio).toInt().coerceAtLeast(1), true)
+            } else bitmap
+            try {
+                FileOutputStream(target).use { output ->
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw IllegalStateException("MediaCodec-JPEG konnte nicht geschrieben werden")
+                    output.fd.sync()
+                }
+            } finally { if (scaled !== bitmap) scaled.recycle() }
+        } finally { bitmap.recycle() }
     }
 
     private fun sha256(file: File): String {
