@@ -902,13 +902,24 @@ class MainActivity : Activity() {
                         append("Container: ").append(probe.optString("container", "unbekannt"))
                             .append(" · MIME: ").append(probe.optString("declaredMime", "unbekannt")).append("\n")
                         append("Größe: ").append(probe.optLong("fileBytes")).append(" Bytes · Tracks: ").append(probe.optInt("trackCount")).append("\n")
+                        append("Dauer: ").append(probe.optString("durationMs", "unbekannt")).append(" ms · Auflösung: ")
+                            .append(probe.optString("width", "?")).append("×").append(probe.optString("height", "?"))
+                            .append(" · Bildrate: ").append(probe.optString("bitRate", "unbekannt")).append(" Bit/s\n")
                         val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
                         for (trackIndex in 0 until tracks.length()) {
                             val track = tracks.optJSONObject(trackIndex) ?: continue
                             append("  ").append(track.optString("kind")).append(": ").append(track.optString("mime"))
                             if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
                             if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
-                            if (track.has("decoderAvailable")) append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) "vorhanden" else "nicht gefunden")
+                            if (track.has("bitRate")) append(" · ").append(track.optInt("bitRate")).append(" Bit/s")
+                            if (track.has("sampleRate")) append(" · ").append(track.optInt("sampleRate")).append(" Hz")
+                            if (track.has("channels")) append(" · ").append(track.optInt("channels")).append(" Kanäle")
+                            if (track.has("decoderAvailable")) {
+                                val decoders = track.optJSONArray("decoderNames") ?: org.json.JSONArray()
+                                append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) {
+                                    (0 until decoders.length()).mapNotNull { decoders.optString(it).takeIf { name -> name.isNotBlank() } }.joinToString(", ")
+                                } else "nicht gefunden")
+                            }
                             append("\n")
                         }
                         val failure = item.optString("failure")
