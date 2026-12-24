@@ -9,7 +9,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.23 diagnostics contract accepts the current app release metadata": "versionCode = 78" in gradle and 'versionName = "1.18.0"' in gradle and "versionCode='78' versionName='1.18.0'" in workflow,
+    "Core 0.23 diagnostics contract accepts the current app release metadata": "versionCode = 79" in gradle and 'versionName = "1.19.0"' in gradle and "versionCode='79' versionName='1.19.0'" in workflow,
     "actual video container is detected from file signature": "detectVideoContainer(downloaded)" in service and 'ascii.startsWith("OggS")' in service and "EBML" in service and 'ascii.substring(4, 8) == "ftyp"' in service,
     "unsupported containers are rejected before the Android decoder": "isSupportedAndroidVideoContainer(detectedContainer)" in service and "Nicht unterstützter oder nicht erkannter Videocontainer" in service,
     "web source title and source page survive processing errors": "last_source_title" in service and "last_source_page" in service and "last_media_url" in service and "saveWebSourceContext" in service,
