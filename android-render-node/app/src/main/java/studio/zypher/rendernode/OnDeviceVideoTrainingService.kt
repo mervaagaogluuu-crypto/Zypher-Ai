@@ -890,6 +890,49 @@ class OnDeviceVideoTrainingService : Service() {
             .apply()
     }
 
+    private fun openValidatedVideoConnection(rawUrl: String): HttpURLConnection {
+        var currentUrl = java.net.URL(rawUrl.trim())
+        var redirects = 0
+        while (true) {
+            val uri = currentUrl.toURI()
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host?.lowercase()
+            if (scheme !in setOf("https", "http") || host.isNullOrBlank() ||
+                uri.userInfo != null || isPrivateNetworkHost(host)) {
+                throw IllegalArgumentException("Videoquelle oder Weiterleitung verwendet ein ungültiges oder privates Netzwerkziel.")
+            }
+            val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "ZypherAI/1.19.1 (on-device video ingestion)")
+                setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
+            }
+            val code = try {
+                connection.responseCode
+            } catch (error: Throwable) {
+                connection.disconnect()
+                throw error
+            }
+            if (code !in setOf(301, 302, 303, 307, 308)) return connection
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            if (location.isNullOrBlank()) {
+                throw IllegalStateException("HTTP $code ohne Location-Header bei einer Weiterleitung.")
+            }
+            if (redirects >= 5) throw IllegalStateException("Zu viele Weiterleitungen beim Videoabruf (Limit: 5).")
+            val nextUri = uri.resolve(location).normalize()
+            val nextHost = nextUri.host?.lowercase()
+            if (nextUri.scheme?.lowercase() !in setOf("https", "http") || nextHost.isNullOrBlank() ||
+                nextUri.userInfo != null || isPrivateNetworkHost(nextHost)) {
+                throw IllegalStateException("Unsichere oder private Weiterleitungsadresse wurde blockiert.")
+            }
+            currentUrl = nextUri.toURL()
+            redirects++
+        }
+    }
+
     private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
@@ -917,14 +960,7 @@ class OnDeviceVideoTrainingService : Service() {
             .apply()
         return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
-            val connection = (java.net.URL(rawUrl.trim()).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.19.1 (on-device video ingestion)")
-                setRequestProperty("Accept", "video/*,application/octet-stream;q=0.9,*/*;q=0.1")
-            }
+            val connection = openValidatedVideoConnection(rawUrl)
             try {
                 val code = connection.responseCode
                 val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -941,7 +977,11 @@ class OnDeviceVideoTrainingService : Service() {
                     .apply()
                 if (code !in 200..299) {
                     val errorBody = runCatching {
-                        connection.errorStream?.bufferedReader()?.use { it.readText().take(512) }.orEmpty()
+                        connection.errorStream?.use { stream ->
+                            val bytes = ByteArray(512)
+                            val count = stream.read(bytes)
+                            if (count > 0) String(bytes, 0, count, Charsets.UTF_8) else ""
+                        }.orEmpty()
                     }.getOrDefault("")
                     throw IllegalStateException("Webquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} · Content-Type: ${responseMime.ifBlank { "unbekannt" }} · deklariert: $responseLength Bytes · Antwort: ${errorBody.replace(Regex("\\s+"), " ").take(240)}")
                 }
