@@ -82,7 +82,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .putInt("progress", 0)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
-            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData) }, "ZypherOnDeviceData")
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData, intentDurationMs) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         } else if (intent?.action == ACTION_START && workerActive) {
@@ -91,7 +91,7 @@ class OnDeviceVideoTrainingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false, allowMobileData: Boolean = false) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false, allowMobileData: Boolean = false, intentDurationMs: Long = DEFAULT_AUTONOMOUS_DURATION_MS) {
         try {
             // Recover temporary video files left behind by a force-stop or process crash.
             // Current-run files do not exist yet at this point.
