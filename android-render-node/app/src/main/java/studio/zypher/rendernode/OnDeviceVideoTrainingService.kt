@@ -83,6 +83,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
             checkStreamingStorage()
+            cleanupLegacyVideoArtifacts()
 
             val checkpoint = loadStreamingCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
@@ -315,6 +316,26 @@ class OnDeviceVideoTrainingService : Service() {
         if (percent in 0..24 && !charging) throw IllegalStateException("Akku unter 25 %. Bitte laden und erneut starten.")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
             throw IllegalStateException("Smartphone ist zu heiß. Abkühlen lassen und später erneut starten.")
+        }
+    }
+
+    private fun cleanupLegacyVideoArtifacts() {
+        // Remove artifacts produced by Core 0.10-0.14. They are no longer part
+        // of the streaming learner and can otherwise keep consuming phone storage.
+        val legacyFrames = File(filesDir, "zypher-training/frames")
+        if (legacyFrames.exists() && !legacyFrames.deleteRecursively()) {
+            throw IllegalStateException("Alte Frame-Dateien konnten nicht vollständig entfernt werden.")
+        }
+        cacheDir.listFiles()?.filter { file ->
+            file.isFile && (
+                file.name.endsWith(".animation.mp4") ||
+                file.name.endsWith(".animation.mp4.part") ||
+                file.name.endsWith(".import") ||
+                file.name.endsWith(".metadata.json") ||
+                file.name.endsWith(".metadata.json.part")
+            )
+        }?.forEach { file ->
+            if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
         }
     }
 
