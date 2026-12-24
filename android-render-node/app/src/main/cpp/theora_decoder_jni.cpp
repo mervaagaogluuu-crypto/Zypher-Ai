@@ -64,15 +64,27 @@ std::vector<uint8_t> makeRgb(const th_ycbcr_buffer& yuv, const th_info& info, in
 
     const int cropX = static_cast<int>(info.pic_x);
     const int cropY = static_cast<int>(info.pic_y);
+    if (!yuv[0].data || !yuv[1].data || !yuv[2].data ||
+        yuv[0].stride <= 0 || yuv[1].stride <= 0 || yuv[2].stride <= 0 ||
+        cropX < 0 || cropY < 0 ||
+        cropX + sourceWidth > yuv[0].width || cropY + sourceHeight > yuv[0].height) return {};
+    const int chromaWidth = (sourceWidth + (1 << chromaShiftX) - 1) >> chromaShiftX;
+    const int chromaHeight = (sourceHeight + (1 << chromaShiftY) - 1) >> chromaShiftY;
+    if (chromaWidth <= 0 || chromaHeight <= 0 ||
+        chromaWidth > yuv[1].width || chromaWidth > yuv[2].width ||
+        chromaHeight > yuv[1].height || chromaHeight > yuv[2].height) return {};
     for (int dy = 0; dy < outHeight; ++dy) {
         const int sy = cropY + std::min(sourceHeight - 1, dy * sourceHeight / outHeight);
         const int yRow = sy;
         const int cRow = sy >> chromaShiftY;
+        if (yRow >= yuv[0].height || cRow >= yuv[1].height || cRow >= yuv[2].height) return {};
         for (int dx = 0; dx < outWidth; ++dx) {
             const int sx = cropX + std::min(sourceWidth - 1, dx * sourceWidth / outWidth);
+            const int cCol = sx >> chromaShiftX;
+            if (sx >= yuv[0].width || cCol >= yuv[1].width || cCol >= yuv[2].width) return {};
             const int yValue = yuv[0].data[yRow * yuv[0].stride + sx];
-            const int uValue = yuv[1].data[cRow * yuv[1].stride + (sx >> chromaShiftX)];
-            const int vValue = yuv[2].data[cRow * yuv[2].stride + (sx >> chromaShiftX)];
+            const int uValue = yuv[1].data[cRow * yuv[1].stride + cCol];
+            const int vValue = yuv[2].data[cRow * yuv[2].stride + cCol];
             const int c = std::max(0, yValue - 16);
             const int d = uValue - 128;
             const int e = vValue - 128;
