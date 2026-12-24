@@ -43,7 +43,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.18 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.19 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -517,7 +517,7 @@ class OnDeviceVideoTrainingService : Service() {
                 readTimeout = 30_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.11.0 (on-device video ingestion)")
+                setRequestProperty("User-Agent", "ZypherAI/1.12.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/octet-stream;q=0.9,*/*;q=0.1")
             }
             try {
