@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sstream>
 #include <vector>
 
 #include <ogg/ogg.h>
@@ -35,6 +36,11 @@ struct StreamState {
         if (initialized) ogg_stream_clear(&ogg);
     }
 };
+
+void throwJavaError(JNIEnv* env, const std::string& message) {
+    jclass errorClass = env->FindClass("java/lang/IllegalStateException");
+    if (errorClass) { env->ThrowNew(errorClass, message.c_str()); env->DeleteLocalRef(errorClass); }
+}
 
 inline uint8_t clamp8(int value) {
     return static_cast<uint8_t>(std::max(0, std::min(255, value)));
@@ -88,27 +94,31 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     if (!rawPath) return nullptr;
     FILE* input = std::fopen(rawPath, "rb");
     env->ReleaseStringUTFChars(path, rawPath);
-    if (!input) return nullptr;
+    if (!input) { throwJavaError(env, "Theora-Datei konnte nativ nicht geöffnet werden."); return nullptr; }
 
     const int frameLimit = std::max(2, std::min(500, static_cast<int>(maxFrames)));
     const int dimensionLimit = std::max(32, std::min(256, static_cast<int>(maxDimension)));
     ogg_sync_state sync{};
-    if (ogg_sync_init(&sync) != 0) { std::fclose(input); return nullptr; }
+    if (ogg_sync_init(&sync) != 0) { std::fclose(input); throwJavaError(env, "libogg konnte den Synchronisationspuffer nicht initialisieren."); return nullptr; }
     std::vector<StreamState*> streams;
     std::vector<jbyteArray> frames;
     std::vector<size_t> frameOrder;
     int decodedFrames = 0;
+    int pageCount = 0, packetCount = 0, headerErrors = 0, decoderAllocErrors = 0;
+    int packetDecodeErrors = 0, ycbcrErrors = 0, rgbErrors = 0;
     size_t candidateFrames = 0;
     uint32_t reservoirState = 0x5a17c9e3u;
     bool stop = false;
 
     while (!stop) {
         char* buffer = ogg_sync_buffer(&sync, 64 * 1024);
+        if (!buffer) { stop = true; break; }
         const long bytes = static_cast<long>(std::fread(buffer, 1, 64 * 1024, input));
         if (bytes <= 0) break;
         ogg_sync_wrote(&sync, bytes);
         ogg_page page{};
         while (!stop && ogg_sync_pageout(&sync, &page) == 1) {
+            ++pageCount;
             const int serial = ogg_page_serialno(&page);
             StreamState* stream = nullptr;
             for (auto* candidate : streams) if (candidate->serial == serial) { stream = candidate; break; }
@@ -118,9 +128,11 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 else streams.push_back(stream);
             }
             if (!stream || stream->rejected) continue;
-            if (ogg_stream_pagein(&stream->ogg, &page) != 0) continue;
+            if (ogg_stream_pagein(&stream->ogg, &page) != 0) { ++packetDecodeErrors; continue; }
             ogg_packet packet{};
-            while (!stop && ogg_stream_packetout(&stream->ogg, &packet) == 1) {
+            int packetResult = 0;
+            while (!stop && (packetResult = ogg_stream_packetout(&stream->ogg, &packet)) == 1) {
+                ++packetCount;
                 if (!stream->candidate) {
                     if (packet.bytes < 7 || static_cast<uint8_t>(packet.packet[0]) != 0x80 ||
                         std::memcmp(packet.packet + 1, "theora", 6) != 0) {
@@ -132,18 +144,18 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 if (stream->headers < 3) {
                     const int headerResult = th_decode_headerin(&stream->info, &stream->comment,
                                                                  &stream->setup, &packet);
-                    if (headerResult <= 0) { stream->rejected = true; break; }
+                    if (headerResult <= 0) { ++headerErrors; stream->rejected = true; break; }
                     ++stream->headers;
                     if (stream->headers == 3) {
                         stream->decoder = th_decode_alloc(&stream->info, stream->setup);
                         if (stream->setup) { th_setup_free(stream->setup); stream->setup = nullptr; }
-                        if (!stream->decoder) { stream->rejected = true; break; }
+                        if (!stream->decoder) { ++decoderAllocErrors; stream->rejected = true; break; }
                     }
                     continue;
                 }
                 if (!stream->decoder) continue;
                 const int decodeResult = th_decode_packetin(stream->decoder, &packet, nullptr);
-                if (decodeResult < 0) continue;
+                if (decodeResult < 0) { ++packetDecodeErrors; continue; }
                 ++decodedFrames;
                 const int fpsNum = std::max(1, static_cast<int>(stream->info.fps_numerator));
                 const int fpsDen = std::max(1, static_cast<int>(stream->info.fps_denominator));
@@ -151,10 +163,10 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 if (decodedFrames % sampleEvery != 0) continue;
 
                 th_ycbcr_buffer yuv{};
-                if (th_decode_ycbcr_out(stream->decoder, yuv) != 0) continue;
+                if (th_decode_ycbcr_out(stream->decoder, yuv) != 0) { ++ycbcrErrors; continue; }
                 int width = 0, height = 0;
                 const std::vector<uint8_t> rgb = makeRgb(yuv, stream->info, dimensionLimit, width, height);
-                if (rgb.empty()) continue;
+                if (rgb.empty()) { ++rgbErrors; continue; }
                 std::vector<uint8_t> payload(8 + rgb.size());
                 payload[0] = static_cast<uint8_t>(width & 0xff);
                 payload[1] = static_cast<uint8_t>((width >> 8) & 0xff);
@@ -168,10 +180,13 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                 ++candidateFrames;
                 jbyteArray frame = env->NewByteArray(static_cast<jsize>(payload.size()));
                 if (!frame) { stop = true; break; }
-                env->SetByteArrayRegion(frame, 0, static_cast<jsize>(payload.size()),
-                                        reinterpret_cast<const jbyte*>(payload.data()));
+                env->SetByteArrayRegion(frame, 0, static_cast<jsize>(payload.size()), reinterpret_cast<const jbyte*>(payload.data()));
+                if (env->ExceptionCheck()) { env->DeleteLocalRef(frame); stop = true; break; }
+                jbyteArray retainedFrame = static_cast<jbyteArray>(env->NewGlobalRef(frame));
+                env->DeleteLocalRef(frame);
+                if (!retainedFrame) { stop = true; break; }
                 if (frames.size() < static_cast<size_t>(frameLimit)) {
-                    frames.push_back(frame);
+                    frames.push_back(retainedFrame);
                     frameOrder.push_back(candidateFrames);
                 } else {
                     // Reservoir sampling keeps representative frames from the entire clip
@@ -181,11 +196,11 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
                     reservoirState ^= reservoirState << 5;
                     const size_t slot = static_cast<size_t>(reservoirState) % candidateFrames;
                     if (slot < static_cast<size_t>(frameLimit)) {
-                        env->DeleteLocalRef(frames[slot]);
-                        frames[slot] = frame;
+                        env->DeleteGlobalRef(frames[slot]);
+                        frames[slot] = retainedFrame;
                         frameOrder[slot] = candidateFrames;
                     } else {
-                        env->DeleteLocalRef(frame);
+                        env->DeleteGlobalRef(retainedFrame);
                     }
                 }
             }
@@ -201,12 +216,24 @@ Java_studio_zypher_rendernode_TheoraDecoder_nativeDecodeFrames(
     std::sort(order.begin(), order.end(), [&](size_t left, size_t right) {
         return frameOrder[left] < frameOrder[right];
     });
+    if (frames.size() < 2) {
+        std::ostringstream detail;
+        detail << "Native Theora-Decodierung lieferte weniger als zwei Frames (pages=" << pageCount
+               << ", streams=" << streams.size() << ", packets=" << packetCount
+               << ", headerErrors=" << headerErrors << ", decoderAllocErrors=" << decoderAllocErrors
+               << ", packetDecodeErrors=" << packetDecodeErrors << ", decodedFrames=" << decodedFrames
+               << ", ycbcrErrors=" << ycbcrErrors << ", rgbErrors=" << rgbErrors << ").";
+        for (jbyteArray frame : frames) env->DeleteGlobalRef(frame);
+        throwJavaError(env, detail.str());
+        return nullptr;
+    }
     jclass byteArrayClass = env->FindClass("[B");
     jobjectArray result = env->NewObjectArray(static_cast<jsize>(frames.size()), byteArrayClass, nullptr);
     for (jsize i = 0; result && i < static_cast<jsize>(order.size()); ++i) {
         const size_t index = order[static_cast<size_t>(i)];
         env->SetObjectArrayElement(result, i, frames[index]);
     }
-    for (jbyteArray frame : frames) env->DeleteLocalRef(frame);
+    for (jbyteArray frame : frames) env->DeleteGlobalRef(frame);
+    if (byteArrayClass) env->DeleteLocalRef(byteArrayClass);
     return result;
 }
