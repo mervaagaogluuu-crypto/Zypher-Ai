@@ -1,7 +1,7 @@
 # Persistent signing-key verification build trigger
 name: Build Zypher AI 1.18.0 Core 0.25 Video Format Diagnostics Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
-# Core 0.21 adds persisted model proof UI, per-run mobile-data consent, and the Electric Violet adaptive launcher icon.
+# Core 0.25 adds bounded Ogg logical-stream codec identification and on-device decoder diagnostics.
 
 concurrency:
   group: android-render-node-${{ github.ref }}
