@@ -589,9 +589,10 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun isSupportedAndroidVideoContainer(container: String): Boolean =
+    private fun isSupportedAndroidVideoContainer(container: String, probe: JSONObject): Boolean =
         container == "MP4/ISO-BMFF" || container == "ISO-BMFF" ||
-            container == "WebM/Matroska (EBML)" || container == "Ogg"
+            container == "WebM/Matroska (EBML)" ||
+            (container == "Ogg" && probe.optJSONObject("oggAnalysis")?.optBoolean("nativeTheoraDecodeVerified", false) == true)
 
     private fun saveWebSourceContext(
         candidate: WebVideoCatalog.Candidate?,
@@ -792,7 +793,29 @@ class OnDeviceVideoTrainingService : Service() {
             runCatching { extractor.release() }
         }
         if (report.optString("container") == "Ogg") {
-            report.put("oggAnalysis", inspectOggLogicalStreams(file))
+            val oggAnalysis = inspectOggLogicalStreams(file)
+            val streams = oggAnalysis.optJSONArray("streams") ?: JSONArray()
+            val hasTheora = (0 until streams.length()).any { streams.optJSONObject(it)?.optString("codec") == "Theora" }
+            if (hasTheora) {
+                var decodedFrames = emptyList<Bitmap>()
+                try {
+                    decodedFrames = TheoraDecoder.decodeFrames(file, 2, 64)
+                    oggAnalysis.put("nativeTheoraDecodeVerified", decodedFrames.size >= 2)
+                        .put("nativeTheoraFramesDecoded", decodedFrames.size)
+                    if (decodedFrames.size < 2) oggAnalysis.put("nativeTheoraDecodeError", "Der native Decoder lieferte weniger als zwei vollständige Frames.")
+                } catch (error: Throwable) {
+                    oggAnalysis.put("nativeTheoraDecodeVerified", false)
+                        .put("nativeTheoraFramesDecoded", 0)
+                        .put("nativeTheoraDecodeError", error.message ?: error.javaClass.simpleName)
+                } finally {
+                    decodedFrames.forEach { runCatching { it.recycle() } }
+                }
+            } else {
+                oggAnalysis.put("nativeTheoraDecodeVerified", false)
+                    .put("nativeTheoraFramesDecoded", 0)
+                    .put("nativeTheoraDecodeError", "Kein Theora-Videostream im Ogg-Container erkannt.")
+            }
+            report.put("oggAnalysis", oggAnalysis)
         }
         report.put("tracks", tracks)
             .put("trackCount", tracks.length())
@@ -919,10 +942,13 @@ class OnDeviceVideoTrainingService : Service() {
                 val detectedContainer = detectVideoContainer(downloaded)
                 saveWebSourceContext(catalogCandidate, rawUrl, detectedContainer, contentType.ifBlank { "unbekannt" }, downloaded.length())
                 val formatProbe = inspectVideoTechnicalMetadata(downloaded, contentType)
-                if (!isSupportedAndroidVideoContainer(detectedContainer)) {
-                    persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container",
-                        "Android unterstützt den erkannten Container derzeit nicht: $detectedContainer")
-                    throw IllegalStateException("Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer. Die Datei wird nicht an den MP4-Decoder übergeben. Quelle: ${catalogCandidate?.source ?: host}.")
+                if (!isSupportedAndroidVideoContainer(detectedContainer, formatProbe)) {
+                    val reason = if (detectedContainer == "Ogg") {
+                        formatProbe.optJSONObject("oggAnalysis")?.optString("nativeTheoraDecodeError")
+                            ?.takeIf { it.isNotBlank() } ?: "Ogg enthält keinen nachweislich dekodierbaren Theora-Videostream."
+                    } else "Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer."
+                    persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container", reason)
+                    throw IllegalStateException("$reason Quelle: ${catalogCandidate?.source ?: host}.")
                 }
                 persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected")
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
