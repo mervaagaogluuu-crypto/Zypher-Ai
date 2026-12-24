@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.17 verifiable local + dataset video learning prototype.
+ * Core 0.20 source-aware web ingestion and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -437,6 +437,61 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
 
+
+    private fun safeDisplayUrl(raw: String): String {
+        return try {
+            val parsed = java.net.URI(raw.trim())
+            java.net.URI(parsed.scheme, parsed.userInfo, parsed.host, parsed.port, parsed.path, null, null).toString()
+        } catch (_: Exception) {
+            raw.substringBefore('?').substringBefore('#').take(240)
+        }
+    }
+
+    private fun detectVideoContainer(file: File): String {
+        val header = ByteArray(16)
+        val count = file.inputStream().use { it.read(header) }
+        if (count < 4) return "Unbekannt"
+        val ascii = String(header, 0, count, Charsets.US_ASCII)
+        val hex = header.take(count).joinToString("") { "%02X".format(it) }
+        return when {
+            ascii.startsWith("OggS") -> "Ogg"
+            count >= 4 && header[0] == 0x1A.toByte() && header[1] == 0x45.toByte() &&
+                header[2] == 0xDF.toByte() && header[3] == 0xA3.toByte() -> "WebM/Matroska (EBML)"
+            count >= 12 && ascii.startsWith("RIFF") && ascii.substring(8, 12) == "AVI " -> "AVI"
+            ascii.startsWith("FLV") -> "FLV"
+            count >= 8 && ascii.substring(4, 8) == "ftyp" -> "MP4/ISO-BMFF"
+            count >= 8 && setOf("moov", "mdat", "free", "wide", "skip").contains(ascii.substring(4, 8)) -> "ISO-BMFF"
+            count >= 1 && header[0] == 0x47.toByte() -> "MPEG-TS (Signaturprüfung erforderlich)"
+            else -> "Unbekannt (Signatur $hex)"
+        }
+    }
+
+    private fun isSupportedAndroidVideoContainer(container: String): Boolean =
+        container == "MP4/ISO-BMFF" || container == "ISO-BMFF" ||
+            container == "WebM/Matroska (EBML)"
+
+    private fun saveWebSourceContext(
+        candidate: WebVideoCatalog.Candidate?,
+        rawUrl: String,
+        container: String = "Noch nicht erkannt",
+        mime: String = "unbekannt",
+        bytes: Long = 0L,
+        error: String = ""
+    ) {
+        val host = runCatching { java.net.URI(rawUrl).host.orEmpty() }.getOrDefault("")
+        prefs.edit()
+            .putString("last_source_title", candidate?.title ?: "Direkter Webvideo-Import")
+            .putString("last_source", candidate?.source ?: host.ifBlank { "Direkte URL" })
+            .putString("last_source_page", safeDisplayUrl(candidate?.sourcePage ?: rawUrl))
+            .putString("last_media_url", safeDisplayUrl(candidate?.mediaUrl ?: rawUrl))
+            .putString("last_container", container)
+            .putString("last_mime", mime)
+            .putLong("last_download_bytes", bytes)
+            .putString("last_error", error)
+            .putLong("last_error_at", if (error.isBlank()) 0L else System.currentTimeMillis())
+            .apply()
+    }
+
     /**
      * Discovers public, explicitly licensed videos and trains locally from a bounded queue.
      * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
@@ -466,6 +521,8 @@ class OnDeviceVideoTrainingService : Service() {
             return
         }
         var trained = 0
+        var failed = 0
+        var lastFailure = ""
         for ((index, candidate) in queue.withIndex()) {
             if (cancelled.get()) break
             update(
@@ -474,35 +531,64 @@ class OnDeviceVideoTrainingService : Service() {
                 (5 + index * 90 / queue.size).coerceIn(5, 95),
                 "running"
             )
-            processPublicWebVideo(candidate.mediaUrl, false, candidate)
-            completedSet.add(candidate.id)
-            val updated = JSONArray()
-            completedSet.forEach { updated.put(it) }
-            val records = JSONArray(prefs.getString("web_catalog_records", "[]") ?: "[]")
-            records.put(JSONObject()
-                .put("id", candidate.id)
-                .put("title", candidate.title)
-                .put("source", candidate.source)
-                .put("source_page", candidate.sourcePage)
-                .put("media_url", candidate.mediaUrl)
-                .put("creator", candidate.creator)
-                .put("license", candidate.license)
-                .put("processed_at", System.currentTimeMillis())
-                .put("raw_video_saved", false)
-                .put("frames_saved", false))
-            prefs.edit()
-                .putString("web_catalog_completed_ids", updated.toString())
-                .putString("web_catalog_records", records.toString())
-                .apply()
-            trained++
+            try {
+                processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                completedSet.add(candidate.id)
+                val updated = JSONArray()
+                completedSet.forEach { updated.put(it) }
+                val records = JSONArray(prefs.getString("web_catalog_records", "[]") ?: "[]")
+                records.put(JSONObject()
+                    .put("id", candidate.id)
+                    .put("title", candidate.title)
+                    .put("source", candidate.source)
+                    .put("source_page", candidate.sourcePage)
+                    .put("media_url", candidate.mediaUrl)
+                    .put("creator", candidate.creator)
+                    .put("license", candidate.license)
+                    .put("processed_at", System.currentTimeMillis())
+                    .put("raw_video_saved", false)
+                    .put("frames_saved", false))
+                prefs.edit()
+                    .putString("web_catalog_completed_ids", updated.toString())
+                    .putString("web_catalog_records", records.toString())
+                    .apply()
+                trained++
+            } catch (error: Throwable) {
+                if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
+                failed++
+                lastFailure = error.message ?: error.javaClass.simpleName
+                val failureRecords = JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
+                failureRecords.put(JSONObject()
+                    .put("title", candidate.title)
+                    .put("source", candidate.source)
+                    .put("source_page", safeDisplayUrl(candidate.sourcePage))
+                    .put("media_url", safeDisplayUrl(candidate.mediaUrl))
+                    .put("container", prefs.getString("last_container", "Unbekannt"))
+                    .put("mime", prefs.getString("last_mime", "unbekannt"))
+                    .put("error", lastFailure)
+                    .put("failed_at", System.currentTimeMillis()))
+                while (failureRecords.length() > 20) failureRecords.remove(0)
+                prefs.edit().putString("web_catalog_failures", failureRecords.toString()).apply()
+                update(
+                    "Webvideo übersprungen",
+                    "${candidate.title.take(72)} · ${candidate.source} · ${prefs.getString("last_container", "Format unbekannt")} · ${lastFailure.take(260)}",
+                    (5 + (index + 1) * 90 / queue.size).coerceIn(5, 95),
+                    "running"
+                )
+            }
         }
         if (cancelled.get()) {
-            update("Autonomes Web-Training pausiert", "${trained} Videos abgeschlossen. Bereits gespeicherte Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
+            update("Autonomes Web-Training pausiert", "${trained} Videos gelernt · ${failed} Quellen übersprungen. Modellgewichte und Katalog-Checkpoint bleiben erhalten.", prefs.getInt("progress", 0), "paused")
         } else {
             val pageFullyProcessed = candidates.all { it.id in completedSet }
             val nextPage = if (pageFullyProcessed) (activePage + 1).coerceAtMost(50) else activePage
             prefs.edit().putInt("web_catalog_page", nextPage).apply()
-            update("Autonomes Web-Training abgeschlossen", "${trained} Videos lokal verarbeitet · ${completedSet.size} Katalogquellen gespeichert · Katalogseite $nextPage für Fortsetzung vorgemerkt · Originalvideos und Frames temporär · Modell bleibt lokal erhalten.", 100, "completed")
+            val summary = "${trained} Videos gelernt · ${failed} übersprungen · ${completedSet.size} erfolgreiche Quellen gespeichert · Katalogseite $nextPage vorgemerkt."
+            if (trained == 0 && failed > 0) {
+                update("Autonomes Web-Training ohne Lernvideo beendet", "$summary Letzter Fehler: ${lastFailure.take(320)}", 100, "failed")
+            } else {
+                update("Autonomes Web-Training abgeschlossen", "$summary Originalvideos und Frames werden nicht dauerhaft gespeichert.", 100, "completed")
+            }
         }
     }
 
@@ -513,7 +599,8 @@ class OnDeviceVideoTrainingService : Service() {
      */
     private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null) {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
-        update("Öffentliche Webvideo-Quelle wird geprüft", "Prüfe HTTPS/HTTP-URL, Netzwerk und lokalen Speicher.", 1, "running")
+        saveWebSourceContext(catalogCandidate, rawUrl)
+        update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle: ${catalogCandidate?.source ?: "Direkter Import"} · ${catalogCandidate?.title ?: safeDisplayUrl(rawUrl)} · prüfe URL und Gerätespeicher.", 1, "running")
         checkLocalVideoStorage()
         val parsed = java.net.URI(rawUrl.trim())
         val scheme = parsed.scheme?.lowercase()
@@ -533,7 +620,7 @@ class OnDeviceVideoTrainingService : Service() {
                 readTimeout = 30_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.12.0 (on-device video ingestion)")
+                setRequestProperty("User-Agent", "ZypherAI/1.13.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/octet-stream;q=0.9,*/*;q=0.1")
             }
             try {
@@ -573,11 +660,25 @@ class OnDeviceVideoTrainingService : Service() {
                     }
                 }
                 if (downloaded.length() < 1024L) throw IllegalStateException("Die heruntergeladene Videodatei ist leer oder unvollständig.")
-                update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · SHA-256 wird geprüft · Quelle $host", 72, "running")
+                val detectedContainer = detectVideoContainer(downloaded)
+                saveWebSourceContext(catalogCandidate, rawUrl, detectedContainer, contentType.ifBlank { "unbekannt" }, downloaded.length())
+                if (!isSupportedAndroidVideoContainer(detectedContainer)) {
+                    throw IllegalStateException("Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer. Die Datei wird nicht an den MP4-Decoder übergeben. Quelle: ${catalogCandidate?.source ?: host}.")
+                }
+                update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
             } finally {
                 connection.disconnect()
             }
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
+        } catch (error: Throwable) {
+            if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
+            val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
+            val detail = "Quelle: $sourceName · Titel: ${catalogCandidate?.title ?: "Direkter Videoimport"} · Fundseite: ${safeDisplayUrl(catalogCandidate?.sourcePage ?: rawUrl)} · Medienadresse: ${safeDisplayUrl(catalogCandidate?.mediaUrl ?: rawUrl)} · Format: ${prefs.getString("last_container", "Noch nicht erkannt")} · MIME: ${prefs.getString("last_mime", "unbekannt")} · Bytes: ${prefs.getLong("last_download_bytes", 0L)} · Fehler: ${error.message ?: error.javaClass.simpleName}"
+            saveWebSourceContext(catalogCandidate, rawUrl,
+                prefs.getString("last_container", "Noch nicht erkannt") ?: "Noch nicht erkannt",
+                prefs.getString("last_mime", "unbekannt") ?: "unbekannt",
+                prefs.getLong("last_download_bytes", 0L), detail)
+            throw IllegalStateException(detail, error)
         } finally {
             downloaded.delete()
         }

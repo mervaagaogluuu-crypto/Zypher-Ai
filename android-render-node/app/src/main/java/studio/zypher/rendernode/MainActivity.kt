@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "NATIVE AI WORKSPACE  ·  CORE 0.19"
+            text = "ON-DEVICE AI  ·  CORE 0.20"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -650,7 +650,7 @@ class MainActivity : Activity() {
         studioContent.addView(studioTiles)
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.19 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
+        // Core 0.20 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
         // milestone cards are intentionally removed; verified device diagnostics
         // remain isolated on the Render page.
         val trainingContent = LinearLayout(this).apply {
@@ -659,29 +659,13 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Local + Streaming Learning"))
         val core015Card = card()
-        core015Card.addView(text("CORE 0.19 · WEB VIDEO INGESTION + VERIFIABLE LEARNING", 11f, 0xFF9BAAC0.toInt()))
-        core015Card.addView(text("Videos ansehen, verarbeiten und Wissen behalten", 18f, 0xFFF4F7FB.toInt()))
-        core015Card.addView(text(
-            "Freigegebene Datensatzvideos werden vollständig in einen geprüften lokalen Cache geladen und anschließend auf dem Smartphone decodiert. Eigene Videos können zusätzlich direkt aus dem Gerätespeicher importiert werden. Temporäre Dateien werden nach der Verarbeitung gelöscht.",
-            13f
-        ))
-        core015Card.addView(text(
-            "Startquelle: Animation2Code · CC BY 4.0 · öffentliche Webanimationen. Die offizielle Dataset-Lizenz und die Creator-Provenienz werden automatisch geprüft. Quellen ohne HTTP-Range-Unterstützung werden abgelehnt, statt sie komplett herunterzuladen.",
-            13f
-        ))
-        core015Card.addView(text(
-            "Echtes, messbares Training: Ein kleines 64×64-Temporalmodell lernt die Helligkeitsveränderung zwischen aufeinanderfolgenden Frames. Vorher-/Nachher-Hashes, geänderte Parameter und die L2-Änderung werden pro Clip gemessen. Anschließend wird das gespeicherte Modell neu geladen und sein Hash verifiziert. Das ist ein echter Trainings-Prototyp, aber noch kein Video-Generator.",
-            13f
-        ))
-        core015Card.addView(text(
-            "Dauerhaft gespeichert werden nur Modellgewichte, Lernschritte, Modellprüfsummen, Trainingsmetriken, Checkpoint und Quellen-/Lizenznachweise. Originalvideos und extrahierte Frames werden nicht als Dateien abgelegt.",
-            12f
-        ))
-        trainingContent.addView(core015Card)
+        core015Card.addView(text("LOKALES VIDEO-LERNEN", 11f, 0xFF9BAAC0.toInt()))
+        core015Card.addView(text("Videos finden. Lokal verarbeiten. Modell prüfen.", 17f, 0xFFF4F7FB.toInt()))
+        core015Card.addView(text("Öffentliche, lizenzgeprüfte Quellen werden auf dem Gerät verarbeitet. Videos und Frames bleiben temporär; Modellgewichte und Checkpoints bleiben erhalten.", 12f))
 
         val onDeviceCard = card()
-        onDeviceCard.addView(text("ON-DEVICE STREAMING · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Kein PC, kein externer Trainingsserver und keine Python-Installation. WLAN, mindestens 64 MB freier Speicher und ausreichender Akkustand werden vor dem Start geprüft.", 13f))
+        onDeviceCard.addView(text("ON-DEVICE · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Alles läuft lokal auf deinem Smartphone. Vor dem Start werden WLAN, Speicher und Akku geprüft.", 12f))
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
         val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -706,10 +690,7 @@ class MainActivity : Activity() {
                 trainingStatus.text = "Videoauswahl konnte nicht geöffnet werden: ${error.message}"
             }
         })
-        onDeviceCard.addView(text(
-            "Eigene Videos werden lokal auf dem Smartphone geprüft und im TESTMODUS verarbeitet. Die MP4-Datei wird nur temporär zwischengespeichert; Modellgewichte und Checkpoint bleiben erhalten.",
-            12f, 0xFF9BAAC0.toInt()
-        ))
+
         onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
@@ -734,11 +715,12 @@ class MainActivity : Activity() {
                 }
                 .show()
         })
-        onDeviceCard.addView(text(
-            "Core 0.19: automatische Suche in öffentlichen Videokatalogen, Lizenzfilter und lokale Trainingswarteschlange (maximal 4 Videos pro Lauf, 100 MB je Video, WLAN erforderlich). Internet Archive und Wikimedia Commons sind die ersten Adapter. Treffer und Lizenzangaben werden protokolliert; Originalvideos und Frames werden nicht dauerhaft gespeichert.",
-            12f, 0xFF9BAAC0.toInt()
-        ))
-        onDeviceCard.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
+
+        val advancedTrainingOptions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        advancedTrainingOptions.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
                 Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
@@ -774,11 +756,11 @@ class MainActivity : Activity() {
                 }
                 .show()
         })
-        onDeviceCard.addView(text(
+        advancedTrainingOptions.addView(text(
             "Webimport: direkte öffentliche Video-Datei-URLs. Die Quelle wird temporär heruntergeladen, lokal dekodiert und danach gelöscht. Normale Webseiten-Links und Plattformseiten benötigen eigene, erlaubte Quelladapter.",
             12f, 0xFF9BAAC0.toInt()
         ))
-        onDeviceCard.addView(action("STREAMING-LERNTEST STARTEN") {
+        advancedTrainingOptions.addView(action("STREAMING-LERNTEST STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
                 Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
@@ -794,7 +776,7 @@ class MainActivity : Activity() {
                 setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
             }
         })
-        onDeviceCard.addView(action("STREAMING PAUSIEREN") {
+        advancedTrainingOptions.addView(action("STREAMING PAUSIEREN") {
             val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
             try {
@@ -804,24 +786,46 @@ class MainActivity : Activity() {
                 trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
             }
         })
+
+        onDeviceCard.addView(action("WEITERE IMPORTOPTIONEN ANZEIGEN") {
+            val show = advancedTrainingOptions.visibility != View.VISIBLE
+            advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
+        })
+        onDeviceCard.addView(advancedTrainingOptions)
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingDetail)
+        onDeviceCard.addView(action("QUELLEN- & FEHLERDETAILS ANZEIGEN") {
+            val details = buildString {
+                append("Video: ").append(trainingPrefs.getString("last_source_title", "Noch keine Quelle")).append('\n')
+                append("Quelle: ").append(trainingPrefs.getString("last_source", "–")).append('\n')
+                append("Fundseite: ").append(trainingPrefs.getString("last_source_page", "–")).append('\n')
+                append("Medienadresse: ").append(trainingPrefs.getString("last_media_url", "–")).append('\n')
+                append("Container: ").append(trainingPrefs.getString("last_container", "–")).append('\n')
+                append("MIME: ").append(trainingPrefs.getString("last_mime", "–")).append('\n')
+                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
+                val error = trainingPrefs.getString("last_error", "").orEmpty()
+                if (error.isNotBlank()) append("\nLetzter Fehler:\n").append(error)
+                val failures = runCatching { org.json.JSONArray(trainingPrefs.getString("web_catalog_failures", "[]") ?: "[]") }.getOrNull()
+                if (failures != null && failures.length() > 0) {
+                    append("\n\nLetzte fehlgeschlagene Quellen: ").append(failures.length())
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Quellen- und Fehlerdiagnose").setMessage(details)
+                .setPositiveButton("Schließen", null).setNeutralButton("Details kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Quellen- und Fehlerdiagnose", details))
+                }.show()
+        })
         onDeviceCard.addView(trainingStorage)
-        onDeviceCard.addView(text(
-            "Testumfang: maximal 25 Clips pro Lauf und bis zu 12 Analyseframes pro Clip. Beim Pausieren bleiben die Modellgewichte und der letzte abgeschlossene Clip erhalten.",
-            11f, 0xFF9BAAC0.toInt()
-        ))
+
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         val trainingState = trainingPrefs.getString("status", "idle") ?: "idle"
         if (trainingState == "starting" || trainingState == "running" || trainingState == "cancelling") {
             startTrainingStatusPolling()
         }
-        trainingContent.addView(text(
-            "Hinweis: Dieser Prototyp validiert Streaming und ein kleines selbstüberwachtes Temporalmodell. Das große Zypher-Video-Modell und die Videogenerierung sind weiterhin nicht trainiert oder freigeschaltet.",
-            12f, 0xFF9BAAC0.toInt()
-        ))
+
         val trainingPage = scrollPage(trainingContent)
 
         // Projects page is a native destination; persistence and output gallery will
