@@ -73,7 +73,7 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
-      - name: Validate Core 0.20 source diagnostics, Core 0.19 discovery and Core 0.18/0.17 contracts
+      - name: Validate Core 0.21 model proof, mobile-data consent, icon, and legacy contracts
         run: |
           set -euo pipefail
           cd android-render-node/tools
