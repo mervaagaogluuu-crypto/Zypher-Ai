@@ -145,6 +145,7 @@ class OnDeviceVideoTrainingService : Service() {
                 var durationMs = 0L
                 var mime = "unbekannt"
                 var durationReader = "MediaMetadataRetriever (lokale Cache-Datei)"
+                val beforeModel = learner.captureSnapshot()
                 try {
                     // Decode only from a complete, size-checked local file. This removes
                     // HTTP redirect/range semantics from Android's MP4 demuxer entirely.
@@ -168,7 +169,6 @@ class OnDeviceVideoTrainingService : Service() {
                         MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
                         MediaMetadataRetriever.OPTION_NEXT_SYNC
                     )
-                    val beforeModel = learner.captureSnapshot()
                     learner.beginClip()
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
