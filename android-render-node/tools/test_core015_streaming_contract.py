@@ -58,7 +58,7 @@ checks.update({
     "local import records SHA-256 and unverified provenance": "sha256(videoFile)" in local_import and '"USER_SUPPLIED_UNVERIFIED"' in local_import,
     "local import does not persist raw video or frames": '.put("raw_video_saved", false)' in local_import and '.put("frames_saved", false)' in local_import,
     "web URL import is exposed in the Training UI": 'action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN")' in main and "EXTRA_WEB_VIDEO_URL" in main,
-    "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service,
+    "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)" in service,
     "web downloader accepts only HTTP and HTTPS URLs without embedded credentials": 'scheme !in setOf("https", "http")' in service and "parsed.userInfo != null" in service,
     "web downloader rejects non-video page content types": 'contentType.startsWith("video/")' in service and "Content-Type:" in service,
     "web downloader enforces the 512 MiB size cap and disk reserve": "total > MAX_VIDEO_FILE_BYTES" in service and "64L * 1024L * 1024L" in service,
@@ -80,7 +80,7 @@ checks.update({
 checks.update({
     "temporary web cache usage is visible in the training UI": "temporaryTrainingStorageSummary()" in main and "trainingStorageView?.text" in main and "Temporärer Trainingsspeicher:" in main,
     "web temporary downloads are cleaned on the next service run after process death": "cleanupLegacyVideoArtifacts()" in service and 'file.name.startsWith("zypher_web_")' in service,
-    "successful web processing deletes the downloaded original in finally": "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode)" in service and "downloaded.delete()" in service,
+    "successful web processing deletes the downloaded original in finally": "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)" in service and "downloaded.delete()" in service,
 })
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
