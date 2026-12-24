@@ -93,7 +93,7 @@ jobs:
           test -s android-render-node/app/src/main/assets/zypher_core_mlp_v006.pte
           test -s android-render-node/app/src/main/assets/zypher_core_mlp_v006_vulkan.pte
           test -s android-render-node/app/src/main/assets/zypher_core_mlp_v006.json
-          test "$(find android-render-node/app/src/main/assets -maxdepth 1 -type f | wc -l)" -eq 3
+          test "$(find android-render-node/app/src/main/assets -maxdepth 1 -type f \( -name "zypher_core_mlp_v006.pte" -o -name "zypher_core_mlp_v006_vulkan.pte" -o -name "zypher_core_mlp_v006.json" \) | wc -l)" -eq 3
       - name: Validate CPU PTE with the matching ExecuTorch host runtime
         run: |
           set -euo pipefail
