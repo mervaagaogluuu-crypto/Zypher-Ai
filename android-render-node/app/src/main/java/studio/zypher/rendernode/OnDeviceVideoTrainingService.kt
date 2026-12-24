@@ -43,7 +43,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.16 wird vorbereitet", "Lokaler Videoimport und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core 0.18 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -413,6 +413,18 @@ class OnDeviceVideoTrainingService : Service() {
      * Imports one user-selected clip into the Core 0.16 on-device learner.
      * The source file is temporary; decoded frames stay in memory.
      */
+    private fun isPrivateNetworkHost(host: String): Boolean {
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true
+        return try {
+            java.net.InetAddress.getAllByName(host).any { address ->
+                address.isAnyLocalAddress || address.isLoopbackAddress ||
+                    address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     /**
      * Imports a user-supplied, publicly reachable direct video-file URL.
      * This intentionally does not scrape platform pages, bypass logins, DRM,
@@ -428,10 +440,7 @@ class OnDeviceVideoTrainingService : Service() {
             throw IllegalArgumentException("Ungültige Video-URL. Erlaubt sind öffentliche HTTP- oder HTTPS-Links ohne Zugangsdaten.")
         }
         val host = parsed.host.lowercase()
-        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
-            host == "127.0.0.1" || host == "::1" || host.startsWith("10.") ||
-            host.startsWith("192.168.") || host.startsWith("169.254.") ||
-            host.matches(Regex("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) {
+        if (isPrivateNetworkHost(host)) {
             throw IllegalArgumentException("Lokale/private Netzwerkadressen sind als Webvideoquelle nicht erlaubt.")
         }
         val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
@@ -449,8 +458,9 @@ class OnDeviceVideoTrainingService : Service() {
                 val code = connection.responseCode
                 if (code !in 200..299) throw IllegalStateException("Webquelle antwortet mit HTTP $code.")
                 val finalUrl = java.net.URI(connection.url.toString())
-                if (finalUrl.scheme?.lowercase() !in setOf("https", "http") || finalUrl.host.isNullOrBlank()) {
-                    throw IllegalStateException("Die Weiterleitung führte zu keiner gültigen HTTP(S)-Quelle.")
+                if (finalUrl.scheme?.lowercase() !in setOf("https", "http") || finalUrl.host.isNullOrBlank() ||
+                    finalUrl.userInfo != null || isPrivateNetworkHost(finalUrl.host.lowercase())) {
+                    throw IllegalStateException("Die Weiterleitung führte zu einer ungültigen oder privaten Netzwerkadresse.")
                 }
                 val contentType = connection.contentType?.substringBefore(';')?.lowercase().orEmpty()
                 if (!(contentType.startsWith("video/") || contentType == "application/octet-stream" || contentType == "binary/octet-stream")) {
