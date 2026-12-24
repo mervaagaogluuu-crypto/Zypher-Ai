@@ -1,7 +1,7 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.19.1 Core 0.27 Native Theora Verification Android Render Node
+name: Build Zypher AI 1.20.0 Core 0.28 Theora Training Android Render Node
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
-# Core 0.27 verifies real native Theora frame decoding before allowing Ogg training.
+# Core 0.28 trains from native Theora frames with granule-position timestamps and deduplicated diagnostics.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
@@ -74,7 +74,7 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
-      - name: Validate Core 0.27 native Theora verification and Core 0.26 Ogg full-scan diagnostics and Core 0.25/Core 0.24 format inventory, model proof, mobile-data consent dialog, icon, and legacy contracts
+      - name: Validate Core 0.28 Theora training metadata, Core 0.27 native verification, Ogg scan, inventory, model proof, mobile-data consent, icon, and legacy contracts
         run: |
           set -euo pipefail
           cd android-render-node/tools
@@ -86,6 +86,7 @@ jobs:
           python test_core024_video_format_diagnostics.py
           python test_core025_ogg_codec_diagnostics.py
           python test_core026_ogg_full_scan_contract.py
+          python test_core028_theora_training_metadata.py
           python test_core027_native_theora_diagnostics.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
@@ -329,7 +330,7 @@ jobs:
           glslc --version
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='80' versionName='1.19.1'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='81' versionName='1.20.0'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
           grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
