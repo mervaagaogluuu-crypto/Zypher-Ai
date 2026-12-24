@@ -29,7 +29,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Core 0.21 source-aware web ingestion with explicit mobile-data consent and verifiable on-device learning.
+ * Core 0.24 source-aware web ingestion and video format diagnostics with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -807,12 +807,12 @@ class OnDeviceVideoTrainingService : Service() {
                 val detectedContainer = detectVideoContainer(downloaded)
                 saveWebSourceContext(catalogCandidate, rawUrl, detectedContainer, contentType.ifBlank { "unbekannt" }, downloaded.length())
                 val formatProbe = inspectVideoTechnicalMetadata(downloaded, contentType)
-                persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected")
                 if (!isSupportedAndroidVideoContainer(detectedContainer)) {
                     persistVideoFormatProbe(formatProbe, catalogCandidate, "unsupported_container",
                         "Android unterstützt den erkannten Container derzeit nicht: $detectedContainer")
                     throw IllegalStateException("Nicht unterstützter oder nicht erkannter Videocontainer: $detectedContainer. Die Datei wird nicht an den MP4-Decoder übergeben. Quelle: ${catalogCandidate?.source ?: host}.")
                 }
+                persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected")
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
             } finally {
                 connection.disconnect()
