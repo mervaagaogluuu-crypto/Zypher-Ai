@@ -21,6 +21,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -693,6 +694,46 @@ class MainActivity : Activity() {
         })
         onDeviceCard.addView(text(
             "Eigene Videos werden lokal auf dem Smartphone geprüft und im TESTMODUS verarbeitet. Die MP4-Datei wird nur temporär zwischengespeichert; Modellgewichte und Checkpoint bleiben erhalten.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
+        onDeviceCard.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            val urlInput = EditText(this).apply {
+                hint = "https://example.org/animation.mp4"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                setSingleLine(true)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Öffentliches Webvideo importieren")
+                .setMessage("Füge eine direkte, öffentlich abrufbare Video-Datei-URL ein (MP4, WebM oder andere Android-kompatible Videodatei). Geschützte Plattformstreams, Login-Inhalte und DRM werden nicht umgangen.")
+                .setView(urlInput)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Lokal herunterladen und lernen") { _, _ ->
+                    val videoUrl = urlInput.text?.toString()?.trim().orEmpty()
+                    if (videoUrl.isBlank()) {
+                        Toast.makeText(this, "Bitte eine Video-URL einfügen.", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    beginTrainingStatus("Webvideo wird vorbereitet", "Öffentliche Video-URL angenommen. Quelle und Abrufbarkeit werden geprüft …")
+                    val webIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_WEB_VIDEO_URL, videoUrl)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
+                    try {
+                        startForegroundService(webIntent)
+                    } catch (error: Exception) {
+                        setTrainingStartFailure(error.message ?: "Webvideo-Dienst konnte nicht gestartet werden.")
+                    }
+                }
+                .show()
+        })
+        onDeviceCard.addView(text(
+            "Webimport: direkte öffentliche Video-Datei-URLs. Die Quelle wird temporär heruntergeladen, lokal dekodiert und danach gelöscht. Normale Webseiten-Links und Plattformseiten benötigen eigene, erlaubte Quelladapter.",
             12f, 0xFF9BAAC0.toInt()
         ))
         onDeviceCard.addView(action("STREAMING-LERNTEST STARTEN") {
