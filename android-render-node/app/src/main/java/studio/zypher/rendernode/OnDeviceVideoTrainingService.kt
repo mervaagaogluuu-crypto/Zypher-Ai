@@ -79,6 +79,7 @@ class OnDeviceVideoTrainingService : Service() {
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
             val index = checkpoint.optJSONObject("sha256") ?: JSONObject()
             val tree = listDatasetFiles()
+            if (cancelled.get()) throw InterruptedException("Import pausiert")
             // Hugging Face returns repository-relative paths such as
             // "data/train/<example-id>/animation.mp4" (without a leading slash).
             // Normalize both API path variants before filtering; the previous
@@ -222,6 +223,9 @@ class OnDeviceVideoTrainingService : Service() {
                     ?.substringAfter('<')?.substringBefore('>') ?: ""
             } finally { connection.disconnect() }
         }
+        if (next.isNotBlank() && !cancelled.get()) {
+            throw IllegalStateException("Datensatzliste überschreitet 20 Seiten. Import wird gestoppt, statt einen unvollständigen Datensatz als vollständig zu markieren.")
+        }
         return result
     }
 
@@ -240,6 +244,15 @@ class OnDeviceVideoTrainingService : Service() {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
             if (code == 200 && offset > 0) { part.delete(); offset = 0 }
+            if (code == 206) {
+                val range = connection.getHeaderField("Content-Range")
+                    ?: throw IllegalStateException("Fortsetzungsdownload ohne Content-Range-Header: $path")
+                val rangeStart = Regex("^bytes\\s+(\\d+)-").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                if (rangeStart != offset) {
+                    part.delete()
+                    throw IllegalStateException("Fortsetzungsdownload passt nicht zum lokalen Checkpoint: erwartet Byte $offset, erhalten $range")
+                }
+            }
             connection.inputStream.use { input ->
                 FileOutputStream(part, offset > 0).use { output ->
                     val buffer = ByteArray(64 * 1024)
