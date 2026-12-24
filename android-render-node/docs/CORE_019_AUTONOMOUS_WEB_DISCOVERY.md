@@ -7,7 +7,7 @@ Core 0.19 adds a one-button autonomous discovery path in the Android Training sc
 - Internet Archive Advanced Search and item metadata.
 - Wikimedia Commons MediaWiki search and image metadata.
 
-The first queue is bounded to at most 8 candidates per catalog (16 total). Each candidate must expose a direct video file URL and pass a conservative license allowlist. The initial allowlist accepts CC0, public-domain declarations, CC BY 4.0 and CC BY-SA 4.0. Unsupported or unclear licenses are skipped.
+Discovery is bounded to at most 8 candidates per catalog (16 total). Each selected media file must be at most 100 MiB, and at most 4 videos are trained per run. Training requires Wi-Fi, at least 64 MiB free storage, a non-critical battery level and a non-severe thermal state. Each candidate must expose a direct video file URL and pass a conservative license allowlist. The initial allowlist accepts CC0, public-domain declarations, CC BY 4.0 and CC BY-SA 4.0. Unsupported or unclear licenses are skipped.
 
 For each selected candidate, Zypher downloads the direct media file into app-private cache, routes it through the existing on-device video decoder and learner, and deletes the temporary source. Candidate ID, title, source page, direct media URL, creator, license and processing timestamp are kept in a local catalog ledger. Completed IDs and catalog pagination are checkpointed so the same candidate is not learned again and later catalog pages can be discovered on subsequent runs.
 
