@@ -14,7 +14,7 @@ Persist stage-level and cumulative JSON reports, seeds, configuration, metrics, 
 
 - Experiment 105 is the reference workload unit (1.0×).
 - Experiment 106 targets a calibrated workload budget of at least 10.0× Experiment 105.
-- Each following stage increases the target workload budget by 1.5× over the preceding stage. Experiment 115 therefore targets approximately 38.44× the reference budget.
+- Each following stage increases the target workload budget by 1.5× over the preceding stage. Experiment 115 therefore targets approximately 384.43× the reference budget (10.0 × 1.5^9).
 - The budget is calculated from a documented composite of valid training transitions, active objects, trajectory horizon, occlusion/interference events, independent motion factors, and temporal context length. Publish each component and the normalized total in the report.
 - Do not achieve the multiplier by simply repeating identical samples. Increase independent combinations, trajectory diversity, and held-out generalization demands.
 - The runner must estimate memory, thermal headroom, battery, and runtime before each stage; process bounded chunks; checkpoint between chunks; and stop safely with a partial report if device limits are reached. Never silently lower the requested difficulty. A capped/incomplete stage is PARTIAL, not PASS.
