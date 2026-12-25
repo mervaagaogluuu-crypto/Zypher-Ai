@@ -12,7 +12,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Android release metadata is Zypher AI 1.22.0 / versionCode 82":
+    "Android release metadata is Zypher AI 1.22.0 / versionCode 83":
         bool(re.search(r"\bversionCode\s*=\s*83\b", gradle)) and
         bool(re.search(r'versionName\s*=\s*"1\.22\.0"', gradle)) and
         "versionCode='83' versionName='1.22.0'" in workflow,
