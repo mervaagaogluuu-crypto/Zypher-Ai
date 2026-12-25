@@ -44,9 +44,13 @@ class ResearchRunService : Service() {
             stopRequested.set(false)
             val duration = intent?.getLongExtra(EXTRA_DURATION_MS, 5L * 60_000L)
                 ?: 5L * 60_000L
+            val nightly = intent?.getBooleanExtra(EXTRA_NIGHT_RUN, false) ?: false
             worker.execute {
                 runCatching {
-                    ResearchEngine.runTimed(filesDir, duration, { stopRequested.get() }) { message, progress ->
+                    ResearchEngine.runTimed(
+                        filesDir, duration, { stopRequested.get() },
+                        if (nightly) "night-internal" else "reports"
+                    ) { message, progress ->
                         updateNotification("Öffentliche KI-Forschung", message, progress)
                     }
                 }.onFailure { error ->
@@ -117,6 +121,7 @@ class ResearchRunService : Service() {
         const val ACTION_START = "studio.zypher.rendernode.action.START_RESEARCH"
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_RESEARCH"
         const val EXTRA_DURATION_MS = "research_duration_ms"
+        const val EXTRA_NIGHT_RUN = "research_night_run"
         private const val CHANNEL_ID = "zypher_public_research"
         private const val NOTIFICATION_ID = 49200
     }
