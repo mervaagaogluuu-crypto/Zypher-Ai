@@ -819,6 +819,21 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
+        onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
+            val reports = File(filesDir, "zypher-night-reports").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
+                ?.sortedByDescending { it.lastModified() }.orEmpty()
+            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Nachtbericht konnte nicht gelesen werden: ${error.message}" } }
+                ?: "Noch kein gemeinsamer Nachtlauf abgeschlossen."
+            AlertDialog.Builder(this).setTitle("Gemeinsamer Nachtbericht").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher gemeinsamer Nachtbericht", details))
+                }.show()
+        })
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
         val trainingElapsed = text("Laufzeit: --:--:--", 14f, 0xFFE6EDF7.toInt())
