@@ -214,7 +214,6 @@ internal class ContinuousLearningChallenge(
     }
 
     private fun profileFor(experiment: Int): Profile {
-        val ordinal = experiment - FIRST_EXPERIMENT
         return when (experiment) {
             in 7..15 -> Profile(Family.BASIC, 1, 2, 8, 0, false, false, false)
             in 16..25 -> Profile(Family.TWO_OBJECTS, 2, 2, 8, 0, false, false, false)
