@@ -102,18 +102,26 @@ if (JAVA / "ContinuousLearningChallenge.kt").exists():
     errors.append("completed 007–100 challenge is still compiled into the public APK")
 if (JAVA / "IndependentLearningValidation.kt").exists():
     errors.append("completed Core 0.37 validator is still compiled into the public APK")
-if not (JAVA / "LearningExperiments101To105.kt").is_file():
-    errors.append("LearningExperiments101To105.kt is missing")
+archived_101_105 = ROOT / "docs" / "archive" / "experiments" / "LearningExperiments101To105.kt.txt"
+archived_101_105_ui = ROOT / "docs" / "archive" / "experiments" / "LearningExperiments101To105Ui.kt.txt"
+if not archived_101_105.is_file():
+    errors.append("completed Experiments 101–105 source is missing from the archive")
+if not archived_101_105_ui.is_file():
+    errors.append("completed Experiments 101–105 UI source is missing from the archive")
+if (JAVA / "LearningExperiments101To105.kt").exists():
+    errors.append("completed Experiments 101–105 runner is still compiled into the public APK")
+if "EXPERIMENTE 101–105 STARTEN" in MAIN:
+    errors.append("completed Experiments 101–105 runner is still exposed in the public APK")
+if "continuous-learning-101-105-report.json" not in MAIN:
+    errors.append("completed Experiments 101–105 report is no longer visible in model status")
 if "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" in MAIN:
     errors.append("completed 007–100 challenge is still exposed in the public APK")
 if "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" in MAIN:
     errors.append("completed Core 0.37 validation action is still exposed in the public APK")
 if "STREAMING-LERNTEST STARTEN" in MAIN:
     errors.append("retired one-off streaming test is still exposed in the public APK")
-if "EXPERIMENTE 101–105 STARTEN" not in MAIN:
-    errors.append("Experiments 101–105 launch action is missing")
 if "test_learning_experiments_101_105.py" not in WORKFLOW:
-    errors.append("workflow does not execute the Experiments 101–105 contract")
+    errors.append("workflow does not execute the archived Experiments 101–105 contract")
 
 report = {
     "component": "Zypher Build Guard",
