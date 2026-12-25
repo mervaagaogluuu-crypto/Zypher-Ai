@@ -79,9 +79,6 @@ These are synthetic next-frame prediction results. They do not establish general
 - After/reload SHA-256: 7283141750ca575abf21f32860b849b73cc7ceff6f72a0434455f0d74f380c0a
 - Limitation: this is a narrow synthetic one-frame occlusion task with only four independent holdout trajectories. It does not establish general reasoning, real-world object permanence, or broad video understanding.
 
-Experiments 004 and 005 are now documented here as completed archive records. Their current Android UI/source removal is a separate code change and is not yet complete in this branch.
-
-
 ## Archive maintenance · Experiments 004 and 005
 - The original Kotlin implementations are retained as `LearningExperiment004.kt` and `LearningExperiment005.kt` in this archive directory.
 - They are no longer compiled into the public Android app and their individual start buttons have been removed from the app UI.
@@ -89,9 +86,21 @@ Experiments 004 and 005 are now documented here as completed archive records. Th
 
 ## Continuous Learning Challenge · Experiments 007–100
 - The app exposes one combined local challenge instead of 94 separate start buttons.
-- Experiments 007 through 100 inclusive are 94 stages (not 93); they run sequentially.
-- All stages continue training the same dedicated `StreamingTemporalLearner` checkpoint. The checkpoint is saved after every stage.
-- Each stage uses independently generated 8×8 motion trajectories for training and a separate, immutable holdout set for before/after evaluation.
-- Per-stage loss, parameter changes, checkpoint hash and progress are recorded in a local JSON report.
-- The challenge measures cumulative learning and potential forgetting on a narrow synthetic motion task only. It does not establish general reasoning, broad video understanding or video generation.
-- The challenge is implemented and CI-guarded in source; an Android build and on-device run are still required before it can be marked complete.
+- Experiments 007 through 100 inclusive are 94 stages, executed sequentially.
+- All stages continue training the same dedicated `StreamingTemporalLearner` checkpoint; it is saved after every stage.
+- The curriculum has ten explicit difficulty bands:
+  1. 007–015: one moving object, basic directions and speeds.
+  2. 016–025: two objects in one scene.
+  3. 026–035: three-object composition.
+  4. 036–045: three objects with mid-sequence direction changes and longer clips.
+  5. 046–055: obstacle fields and path changes.
+  6. 056–065: four objects with partial visual masking.
+  7. 066–075: four-object scenes with proximity-dependent motion changes.
+  8. 076–085: combined interactions, obstacles and partial masking.
+  9. 086–095: transfer-oriented combinations with new seeded positions, directions and speeds.
+  10. 096–100: final mixed-scene challenge with the longest clips and densest obstacle layouts.
+- Every stage creates separate training and immutable holdout trajectories. Per-stage loss, family, object count, clip length, obstacle count, parameter changes and model hash are recorded.
+- The complete accumulated holdout is re-evaluated after each stage to expose forgetting. The final report also compares against a persistence baseline and verifies checkpoint reload by exact SHA-256.
+- **Model limitation:** `StreamingTemporalLearner` predicts the next frame from only the immediately previous frame. The curriculum therefore tests increasingly complex one-step synthetic scene prediction. Partial masking is not multi-frame occlusion memory; it does not test hidden-object persistence across multiple frames.
+- The challenge measures performance only on these controlled synthetic scenes. It does not establish general reasoning, consciousness, broad real-world video understanding or video generation.
+- The progressive curriculum is implemented and CI-guarded in source. A successful Android build and an on-device run are still required before it can be marked complete.
