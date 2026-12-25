@@ -1,5 +1,5 @@
 # Persistent signing-key verification build trigger
-name: Build Zypher AI 1.25.0 Core 0.33 Two-Object Compositional Learning Android Render Node
+name: Zypher AI 1.25.0 Core 0.33 · Build Guard + Android
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
@@ -45,6 +45,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+      - name: Zypher Build Guard · detect stale versions and legacy contracts
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile zypher_build_guard.py
+          python zypher_build_guard.py
       - name: Install PyTorch CPU exporter dependency
         run: |
           python -m pip install --upgrade pip
