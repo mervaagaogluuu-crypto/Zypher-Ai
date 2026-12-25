@@ -26,6 +26,12 @@ object NightRunCoordinator {
     private val zone: ZoneId = ZoneId.of("Europe/Berlin")
 
     fun schedule(context: Context, startIfInWindow: Boolean = false) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) {
+            cancelAlarm(context, ACTION_START, START_REQUEST)
+            cancelAlarm(context, ACTION_FINISH, FINISH_REQUEST)
+            return
+        }
         val now = ZonedDateTime.now(zone)
         val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
         val finish = if (now.hour < 6) now.toLocalDate().atTime(6, 5).atZone(zone)
@@ -43,6 +49,16 @@ object NightRunCoordinator {
         }
     }
 
+    private fun cancelAlarm(context: Context, action: String, request: Int) {
+        val pending = PendingIntent.getBroadcast(
+            context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarms.cancel(pending)
+        pending.cancel()
+    }
+
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
         val pending = PendingIntent.getBroadcast(
             context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
@@ -58,6 +74,10 @@ object NightRunCoordinator {
     }
 
     fun start(context: Context) {
+        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) {
+            schedule(context)
+            return
+        }
         val now = ZonedDateTime.now(zone)
         if (now.hour !in 0..5) {
             schedule(context)
@@ -249,7 +269,7 @@ class NightRunBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
             intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            NightRunCoordinator.schedule(context)
+            NightRunCoordinator.schedule(context, startIfInWindow = true)
         }
     }
 }
