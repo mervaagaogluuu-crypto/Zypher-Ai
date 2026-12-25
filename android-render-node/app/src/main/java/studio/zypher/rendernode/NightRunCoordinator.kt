@@ -25,14 +25,14 @@ object NightRunCoordinator {
     private const val FINISH_REQUEST = 49211
     private val zone: ZoneId = ZoneId.of("Europe/Berlin")
 
-    fun schedule(context: Context) {
+    fun schedule(context: Context, startIfInWindow: Boolean = false) {
         val now = ZonedDateTime.now(zone)
         val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
         val finish = if (now.hour < 6) now.toLocalDate().atTime(6, 5).atZone(zone)
             else now.toLocalDate().plusDays(1).atTime(6, 5).atZone(zone)
         scheduleAlarm(context, ACTION_START, nextMidnight.toInstant().toEpochMilli(), START_REQUEST)
         scheduleAlarm(context, ACTION_FINISH, finish.toInstant().toEpochMilli(), FINISH_REQUEST)
-        if (now.hour in 0..5) {
+        if (startIfInWindow && now.hour in 0..5) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val previousStart = prefs.getLong("started_at", 0L)
             val previousDate = if (previousStart > 0L) ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(previousStart), zone).toLocalDate() else null
@@ -46,7 +46,12 @@ object NightRunCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarms.canScheduleExactAlarms()) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+        } else {
+            // Inexact fallback remains useful, but Android may delay it under idle/OEM policies.
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+        }
     }
 
     fun start(context: Context) {
