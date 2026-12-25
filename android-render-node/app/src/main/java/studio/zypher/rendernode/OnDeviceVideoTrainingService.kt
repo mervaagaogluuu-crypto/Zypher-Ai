@@ -302,7 +302,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val progress = (completedIds.size * 100 / allVideos.size).coerceIn(1, 99)
                 update(
                     "Stream-Clip gelernt",
-                    "${completedIds.size} von ${allVideos.size} Clips · $extracted Frames · ${learner.trainingSteps} Lernschritte · ${modelDelta.changedParameters}/${modelDelta.parameterCount} Parameter verändert · Modellhash geprüft · ${streamBytes / 1024} KB übertragen · Modell ${learner.modelBytes()} Bytes",
+                    "${completedIds.size} von ${allVideos.size} Clips · $extracted Frames · ${learner.trainingSteps} Lernschritte · ${modelDelta.changedParameters}/${modelDelta.parameterCount} Parameter verändert · Validierung ${validationSamples.size} Paare: ${validationBeforeLoss ?: "n/a"} → ${validationAfterLoss ?: "n/a"} · Modellhash geprüft · ${streamBytes / 1024} KB übertragen · Modell ${learner.modelBytes()} Bytes",
                     progress,
                     "running"
                 )
