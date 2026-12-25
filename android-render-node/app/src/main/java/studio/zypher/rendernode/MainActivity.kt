@@ -740,7 +740,7 @@ class MainActivity : Activity() {
                             researchStopButton.isEnabled = false
                             result.onSuccess { report ->
                                 val status = report.optString("status")
-                                researchStatus.text = "Forschung $status · ${report.optInt("sourcesFound")} Quellen gefunden · ${report.optInt("sourcesReviewed")} geprüft · ${report.optInt("sourcesSkippedOrRejected")} Lizenzprüfung erforderlich/übersprungen.\nAbschluss-/Teilbericht dauerhaft gespeichert."
+                                researchStatus.text = "Forschung $status · ${report.optInt("sourcesFound")} neue Quellen gefunden · ${report.optInt("sourcesReviewed")} Metadatensätze geprüft · ${report.optInt("sourcesSkippedOrRejected")} bekannte Quellen übersprungen · ${report.optInt("sourcesRequiringLicenseReview")} mit offener Lizenzprüfung.\nAbschluss-/Teilbericht dauerhaft gespeichert."
                                 Toast.makeText(this, "Research-Bericht gespeichert: $status", Toast.LENGTH_LONG).show()
                             }.onFailure { error ->
                                 researchStatus.text = "Forschung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
