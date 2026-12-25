@@ -411,13 +411,7 @@ jobs:
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
           echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
-          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\\.dex
-        uses: actions/upload-artifact@v4
-        with:
-          name: zypher-render-node-debug
-          path: android-render-node/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-); do unzip -p "$APK" "$dex" | strings; done)"
+          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$'); do unzip -p "$APK" "$dex" | strings; done)"
           printf '%s' "$DEX_STRINGS" | grep -Fq "LearningExperiments101To105"
           if printf '%s' "$DEX_STRINGS" | grep -Eq "IndependentLearningValidation|ContinuousLearningChallenge"; then
             echo "::error::Retired one-off validation/007-100 runner is still packaged in the public APK."
