@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import hashlib
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app" / "src" / "main"
@@ -44,6 +45,25 @@ for test in sorted((ROOT / "tools").glob("test_*.py")):
             "before_sha256": hashlib.sha256(original.encode("utf-8")).hexdigest(),
             "after_sha256": hashlib.sha256(repaired.encode("utf-8")).hexdigest(),
         })
+# Every automatic repair is immediately validated by executing the exact
+# contract file that was changed. A failed validation blocks the build.
+for repair in automatic_repairs:
+    repaired_test = ROOT / repair["file"]
+    result = subprocess.run(
+        [sys.executable, str(repaired_test)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end="")
+    if result.returncode != 0:
+        errors.append(
+            f"auto-repair validation failed for {repair['file']} "
+            f"(exit {result.returncode}); repair is not accepted"
+        )
+
 if f"versionCode='{version_code}' versionName='{version_name}'" not in WORKFLOW:
     errors.append("workflow release metadata differs from Gradle")
     repair_hints.append("SAFE_CANDIDATE: synchronize workflow release metadata with Gradle after reviewing the diff")
