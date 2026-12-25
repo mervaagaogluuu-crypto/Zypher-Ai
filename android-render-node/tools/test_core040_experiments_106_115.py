@@ -40,6 +40,9 @@ assert 'Thermal' in RUNNER or 'THERMAL_STATUS_SEVERE' in RUNNER
 assert 'Battery unter 15 %' in RUNNER
 assert 'PARTIAL' in RUNNER and 'FAIL' in RUNNER and 'PASS' in RUNNER
 assert 'EXPERIMENTE 106–115 STARTEN' in ACTIVITY
+assert 'LETZTEN EXPERIMENTBERICHT KOPIEREN' in ACTIVITY
+assert 'suite-latest.json' in ACTIVITY
+assert 'Experimentbericht kopiert' in ACTIVITY
 assert 'EXPERIMENT-LAUF ABBRECHEN' in ACTIVITY
 assert 'Core040AdvancedExperimentRunner.run' in ACTIVITY
 assert 'not video generation' in RUNNER
