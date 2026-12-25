@@ -799,12 +799,14 @@ class OnDeviceVideoTrainingService : Service() {
         val parameterCount = if (hasNewTrainingRecord) finalCheckpoint.optInt("model_parameter_count", 4160) else 0
         val parameterDeltaL2 = if (hasNewTrainingRecord) finalCheckpoint.optDouble("model_delta_l2_last_clip", 0.0) else 0.0
         val records = finalCheckpoint.optJSONArray("records") ?: JSONArray()
+        var framesProcessed = 0
         var validationSamples = 0
         var validationBeforeTotal = 0.0
         var validationAfterTotal = 0.0
         var validationCount = 0
         for (index in beforeRecordCount until records.length()) {
             val record = records.optJSONObject(index) ?: continue
+            framesProcessed += record.optInt("frame_count_processed", 0)
             val before = record.optDouble("validation_loss_before", Double.NaN)
             val after = record.optDouble("validation_loss_after", Double.NaN)
             if (before.isFinite() && after.isFinite()) {
@@ -830,6 +832,7 @@ class OnDeviceVideoTrainingService : Service() {
             .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
             .put("partial_download_bytes", prefs.getLong("autonomous_partial_download_bytes", 0L))
             .put("videos_trained", trained)
+            .put("frames_processed", framesProcessed)
             .put("videos_skipped", skipped)
             .put("failures", failed)
             .put("last_failure", lastFailure)
