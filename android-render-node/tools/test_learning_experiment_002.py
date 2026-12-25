@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-experiment = (JAVA / "LearningExperiment002.kt").read_text(encoding="utf-8")
+experiment = (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment002.kt.txt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
@@ -30,9 +30,8 @@ checks = {
         'bitmap.recycle()' in experiment,
     "Report limits the scientific claim":
         'no claim of general video understanding or generation' in experiment,
-    "Native UI exposes Experiment 002 and a copyable report":
-        'LEARNING EXPERIMENT 002 STARTEN' in main and
-        'Zypher Learning Experiment 002' in main,
+    "Archived Experiment 002 source remains available while its UI is removed":
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment002.kt.txt").is_file() and 'LEARNING EXPERIMENT 002 STARTEN' not in main,
     "Existing evaluator returns independent cloned samples":
         'TemporalValidationSample(prior.clone(), current.clone())' in learner,
 }
