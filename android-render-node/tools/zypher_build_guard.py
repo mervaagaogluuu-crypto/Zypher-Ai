@@ -89,12 +89,15 @@ for contract in ("test_learning_experiment_004.py", "test_learning_experiment_00
 archived_challenge = ROOT / "docs" / "archive" / "experiments" / "ContinuousLearningChallenge007100.kt.txt"
 archived_validator = ROOT / "docs" / "archive" / "experiments" / "IndependentLearningValidation.kt.txt"
 archived_streaming_ui = ROOT / "docs" / "archive" / "experiments" / "StreamingLearningTestUi.kt.txt"
+archived_completed_ui = ROOT / "docs" / "archive" / "experiments" / "CompletedChallengeAndValidationUi.kt.txt"
 if not archived_challenge.is_file():
     errors.append("completed 007–100 challenge source is missing from the archive")
 if not archived_validator.is_file():
     errors.append("Core 0.37 independent validator source is missing from the archive")
 if not archived_streaming_ui.is_file():
     errors.append("retired streaming test UI source is missing from the archive")
+if not archived_completed_ui.is_file():
+    errors.append("completed 007–100/Core 0.37 UI source is missing from the archive")
 if (JAVA / "ContinuousLearningChallenge.kt").exists():
     errors.append("completed 007–100 challenge is still compiled into the public APK")
 if (JAVA / "IndependentLearningValidation.kt").exists():
