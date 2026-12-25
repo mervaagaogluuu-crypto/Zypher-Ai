@@ -56,3 +56,10 @@ These experiments remain synthetic diagnostics. They do not constitute a generat
 ## Public APK and archive policy
 
 The 106–115 runner must be a deliberate, clearly labelled advanced validation workflow, not an always-on training task. It must not run automatically during the nightly 00:00–06:00 workflow. Provide explicit user start/stop, progress, thermal/battery safeguards, and resumable stage checkpoints. Keep completed experiment source and reports archived and out of the public APK once their required evidence is preserved, unless a specific regression workflow needs them. Never delete existing 001–105 checkpoints or reports.
+
+
+## Transition accounting correction
+
+The on-device learner returns no validation-sample object for a training pair; that return value is reserved for holdout observations. The runner therefore counts completed training transitions from the measured delta in `trainingSteps`, and reports the number of frames presented plus the counting basis. This prevents successful training pairs from being misreported as zero completed transitions.
+
+The runner retains its explicit 12,000-transition per-stage safety cap. A stage whose requested workload exceeds that cap is reported as `PARTIAL` with the full requested target and actual completed count; the target is never silently reduced. A `PARTIAL` stage no longer suppresses diagnostic attempts for later stages. A hard `FAIL` still stops the dependent curriculum, and battery/thermal/user-stop gates remain in force. Consequently, a complete suite report can contain all ten stage reports while correctly retaining suite status `PARTIAL` when one or more capped stages do not complete.
