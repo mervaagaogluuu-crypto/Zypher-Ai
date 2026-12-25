@@ -1093,7 +1093,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
                 return@action
             }
-            Toast.makeText(this, "93 aufeinanderfolgende Lernexperimente starten lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "94 aufeinanderfolgende Lernexperimente starten lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
             Thread({
                 val report = runCatching {
                     ContinuousLearningChallenge(
