@@ -1142,7 +1142,7 @@ class OnDeviceVideoTrainingService : Service() {
             .apply()
     }
 
-    private fun openValidatedVideoConnection(rawUrl: String): HttpURLConnection {
+    private fun openValidatedVideoConnection(rawUrl: String, rangeStart: Long = 0L): HttpURLConnection {
         var currentUrl = java.net.URL(rawUrl.trim())
         var redirects = 0
         while (true) {
@@ -1160,6 +1160,7 @@ class OnDeviceVideoTrainingService : Service() {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "ZypherAI/1.20.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
+                if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
             }
             val code = try {
                 connection.responseCode
@@ -1200,7 +1201,10 @@ class OnDeviceVideoTrainingService : Service() {
             throw IllegalArgumentException("Lokale/private Netzwerkadressen sind als Webvideoquelle nicht erlaubt.")
         }
         val maxDownloadBytes = if (catalogCandidate != null) autonomousMaxVideoBytes else MAX_VIDEO_FILE_BYTES
-        val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
+        val downloadKey = sha256Text((catalogCandidate?.id ?: rawUrl).trim()).take(32)
+        val downloaded = File(cacheDir, "zypher_web_${downloadKey}.video")
+        val partial = File(downloaded.absolutePath + ".part")
+        if (downloaded.exists()) downloaded.delete()
         prefs.edit()
             .putString("last_download_http", "noch nicht erhalten")
             .putString("last_download_mime", "unbekannt")
@@ -1212,7 +1216,8 @@ class OnDeviceVideoTrainingService : Service() {
             .apply()
         return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
-            val connection = openValidatedVideoConnection(rawUrl)
+            val resumeOffset = if (partial.isFile) partial.length() else 0L
+            val connection = openValidatedVideoConnection(rawUrl, resumeOffset)
             try {
                 val code = connection.responseCode
                 val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
