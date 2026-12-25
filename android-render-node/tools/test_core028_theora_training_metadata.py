@@ -50,7 +50,7 @@ checks = {
     "Inventory deduplicates legacy and current identities and remains bounded to 100":
         "seenInventoryKeys" in service and "if (!duplicate && seenInventoryKeys.add(oldIdentity)) next.put(old)" in service and "while (next.length() > 100) next.remove(0)" in service,
     "Inventory UI labels native Theora timing metadata and Core 0.30":
-        "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core 0.31" in main,
+        "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core ${BuildConfig.CORE_VERSION}" in main,
     "Core 0.30 contract is executed by Android CI":
         "test_core028_theora_training_metadata.py" in workflow,
 }

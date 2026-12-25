@@ -1,0 +1,23 @@
+# APK cleanup · Zypher AI 1.31.0
+
+This release archives completed one-off tooling without deleting its source or user data.
+
+## Moved out of the public APK
+- Completed Experiments 007–100 launch UI and runner class, preserved verbatim as archived Kotlin text.
+- Core 0.37 independent-validation launch UI and validator class, preserved verbatim as archived Kotlin text.
+- One-off streaming-learning test UI action.
+
+The exact Kotlin source, documentation and UI snippet are retained under `docs/archive/experiments/`. Historical CI contracts continue to inspect the archived implementations.
+
+## Retained in the APK
+- New sequential Experiments 101–105 runner.
+- Autonomous web-learning and on-device training service.
+- Local video import and public direct-video URL import.
+- Source/error details, video-format inventory and autonomous learning reports.
+- Model/checkpoint status, pause control, and CPU/Vulkan diagnostics and profiling.
+
+## Data preservation
+No app-private files, checkpoints, training histories, source catalogs, license records, or user-generated data are deleted or migrated by this update. Experiments 101–105 open the existing 007–100 checkpoint directory and write their report alongside the existing checkpoint.
+
+## Validation scope
+The Core 0.37 read-only validator used the primary `filesDir/zypher-training` directory. The 007–100 curriculum uses its dedicated `filesDir/zypher-training/experiments/continuous-learning-007-100` directory. These are distinct checkpoint locations; the 0.37 PASS must not be misrepresented as a direct validation of the 007–100 challenge checkpoint. The 101–105 runner explicitly continues the latter checkpoint and performs its own per-stage and cumulative holdout checks.

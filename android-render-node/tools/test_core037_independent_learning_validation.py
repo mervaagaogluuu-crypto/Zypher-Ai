@@ -2,12 +2,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / 'app/src/main/java/studio/zypher/rendernode'
+ARCHIVE = ROOT / 'docs/archive/experiments'
 MAIN = (JAVA / 'MainActivity.kt').read_text(encoding='utf-8')
-SOURCE = (JAVA / 'IndependentLearningValidation.kt').read_text(encoding='utf-8')
+SOURCE = (ARCHIVE / 'IndependentLearningValidation.kt.txt').read_text(encoding='utf-8')
 
 required = [
-    'UNABHÄNGIGE LERNVALIDIERUNG STARTEN',
-    'IndependentLearningValidation(File(filesDir, "zypher-training"))',
     'fun run(): Result',
     'learner.evaluate(before, samples)',
     'persistenceMse',
@@ -17,6 +16,8 @@ required = [
     'GENERALISIERUNGSINDIZ',
 ]
 missing = [item for item in required if item not in SOURCE and item not in MAIN]
+if 'UNABHÄNGIGE LERNVALIDIERUNG STARTEN' in MAIN or (JAVA / 'IndependentLearningValidation.kt').exists():
+    raise SystemExit('Core 0.37 validator must remain archived and excluded from the public APK')
 if missing:
     raise SystemExit('Independent learning validation contract missing: ' + ', '.join(missing))
 for forbidden in ['learner.save()', 'learner.train(']:

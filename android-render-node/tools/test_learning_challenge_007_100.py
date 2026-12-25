@@ -2,7 +2,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-challenge = (JAVA / "ContinuousLearningChallenge.kt").read_text(encoding="utf-8")
+ARCHIVE = ROOT / "docs" / "archive" / "experiments"
+challenge = (ARCHIVE / "ContinuousLearningChallenge007100.kt.txt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
@@ -15,7 +16,7 @@ checks = {
         "for (experiment in FIRST_EXPERIMENT..LAST_EXPERIMENT)" in challenge,
     "One shared on-device learner is reused across stages":
         "val learner = StreamingTemporalLearner(directory)" in challenge and
-        "ContinuousLearningChallenge(" in main,
+        "ContinuousLearningChallenge(" in challenge,
     "Each stage trains and saves the same model checkpoint":
         "learner.observeWithHoldout(bitmap, true)" in challenge and
         "learner.save()" in challenge,
@@ -65,8 +66,10 @@ checks = {
         "continuous-learning-007-100-report.json" in challenge,
     "Progress reports completed stage count":
         "onProgress(experiment - FIRST_EXPERIMENT + 1, TOTAL_EXPERIMENTS, experiment)" in challenge,
-    "Public UI exposes one combined challenge":
-        "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" in main,
+    "Completed challenge UI source is archived and the next curriculum is exposed":
+        (ARCHIVE / "CompletedChallengeAndValidationUi.kt.txt").is_file() and
+        "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in main and
+        "EXPERIMENTE 101–105 STARTEN" in main,
     "Completed Experiments 004 and 005 are not exposed":
         "LEARNING EXPERIMENT 004 STARTEN" not in main and
         "LEARNING EXPERIMENT 005 STARTEN" not in main,
