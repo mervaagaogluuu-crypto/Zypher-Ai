@@ -89,6 +89,7 @@ jobs:
           python test_core028_theora_training_metadata.py
           python test_core027_native_theora_diagnostics.py
           python test_core030_verified_learning_quality.py
+          python test_core031_video_format_report.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
