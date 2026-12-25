@@ -210,7 +210,7 @@ object ResearchEngine {
                 power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
                 return "Thermalstatus SEVERE oder höher; Forschung zum Geräteschutz gestoppt."
             }
-            val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
             val level = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             val state = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
