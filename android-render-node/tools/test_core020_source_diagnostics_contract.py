@@ -9,7 +9,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.20 diagnostics contract accepts the current app release metadata": "versionCode = 88" in gradle and 'versionName = "1.27.0"' in gradle and "versionCode='88' versionName='1.27.0'" in workflow,
+    "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "actual video container is detected from file signature": "detectVideoContainer(downloaded)" in service and 'ascii.startsWith("OggS")' in service and "EBML" in service and 'ascii.substring(4, 8) == "ftyp"' in service,
     "unsupported containers are rejected before the Android decoder": "isSupportedAndroidVideoContainer(detectedContainer, formatProbe)" in service and "Nicht unterstützter oder nicht erkannter Videocontainer" in service,
     "web source title and source page survive processing errors": "last_source_title" in service and "last_source_page" in service and "last_media_url" in service and "saveWebSourceContext" in service,
@@ -20,7 +20,7 @@ checks = {
     "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
     "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
     "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("STREAMING PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
-    "training UI advertises the integrated Core 0.34 release": "CORE 0.35" in main,
+    "training UI reads the integrated Core release dynamically": "BuildConfig.CORE_VERSION" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
