@@ -30,6 +30,11 @@ internal data class TemporalModelSnapshot(
     internal val bias: FloatArray
 )
 
+internal data class TemporalValidationSample(
+    internal val input: FloatArray,
+    internal val target: FloatArray
+)
+
 internal data class TemporalModelDelta(
     val beforeSha256: String,
     val afterSha256: String,
@@ -75,6 +80,44 @@ internal class StreamingTemporalLearner(private val directory: File) {
         if (prior == null) return false
         train(prior, current)
         return true
+    }
+
+    /**
+     * Adds a consecutive-frame pair either to training or to a bounded in-memory
+     * holdout set. Holdout pairs never update weights.
+     */
+    fun observeWithHoldout(bitmap: Bitmap, trainCurrentPair: Boolean): TemporalValidationSample? {
+        val current = toFeatures(bitmap)
+        val prior = previous
+        previous = current
+        if (prior == null) return null
+        if (trainCurrentPair) {
+            train(prior, current)
+            return null
+        }
+        return TemporalValidationSample(prior.clone(), current.clone())
+    }
+
+    /** Evaluates fixed holdout pairs against an immutable model snapshot or current weights. */
+    fun evaluate(snapshot: TemporalModelSnapshot, samples: List<TemporalValidationSample>): Double? {
+        if (samples.isEmpty()) return null
+        require(snapshot.weights.size == weights.size && snapshot.bias.size == bias.size) {
+            "Validierungs-Snapshot passt nicht zur Modellstruktur."
+        }
+        var totalLoss = 0.0
+        for (sample in samples) {
+            var loss = 0.0
+            for (row in 0 until FEATURES) {
+                val base = row * FEATURES
+                var activation = snapshot.bias[row]
+                for (column in 0 until FEATURES) activation += snapshot.weights[base + column] * sample.input[column]
+                val prediction = tanh(activation)
+                val error = prediction - sample.target[row]
+                loss += error.toDouble() * error.toDouble()
+            }
+            totalLoss += loss / FEATURES
+        }
+        return totalLoss / samples.size
     }
 
     fun endClip() {
