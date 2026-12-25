@@ -5,7 +5,6 @@ import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * Runs Experiments 007..100 as one sequential continual-learning challenge.
@@ -80,7 +79,6 @@ internal class ContinuousLearningChallenge(
         var gainCount = 0
         var firstHoldoutMse: Double? = null
         var lastHoldoutMse = Double.NaN
-        val allValidation = mutableListOf<TemporalValidationSample>()
 
         for (experiment in FIRST_EXPERIMENT..LAST_EXPERIMENT) {
             val task = taskFor(experiment)
@@ -91,7 +89,9 @@ internal class ContinuousLearningChallenge(
                 "Experiment $experiment hat keinen vollständigen Trainings-/Holdout-Satz."
             }
 
-            val beforeMse = learner.evaluate(stageBefore, validationSamples)
+            val heldOut = collectHoldout(learner, validationSamples)
+            check(heldOut.isNotEmpty()) { "Experiment $experiment: unabhängiger Holdout ist leer." }
+            val beforeMse = learner.evaluate(stageBefore, heldOut)
                 ?: error("Experiment $experiment: Holdout vor Training nicht auswertbar.")
             if (firstHoldoutMse == null) firstHoldoutMse = beforeMse
 
@@ -107,21 +107,7 @@ internal class ContinuousLearningChallenge(
                 learner.endClip()
             }
 
-            // Holdout trajectories are constructed independently and never passed to train().
-            val heldOut = validationSamples.flatMap { frames ->
-                learner.beginClip()
-                val pairs = mutableListOf<TemporalValidationSample>()
-                frames.forEach { bitmap ->
-                    try {
-                        learner.observeWithHoldout(bitmap, false)?.let(pairs::add)
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }
-                learner.endClip()
-                pairs
-            }
-            check(heldOut.isNotEmpty()) { "Experiment $experiment: unabhängiger Holdout ist leer." }
+            // Reuse the same immutable validation pairs after training; they never update weights.
             val afterSnapshot = learner.captureSnapshot()
             val afterMse = learner.evaluate(afterSnapshot, heldOut)
                 ?: error("Experiment $experiment: Holdout nach Training nicht auswertbar.")
@@ -131,7 +117,6 @@ internal class ContinuousLearningChallenge(
                 gainCount++
             }
             lastHoldoutMse = afterMse
-            allValidation += heldOut
 
             learner.save()
             val stageDelta = learner.measureChange(stageBefore)
@@ -182,6 +167,25 @@ internal class ContinuousLearningChallenge(
             if (gainCount > 0) gainTotal / gainCount else 0.0,
             initial.sha256, finalSnapshot.sha256, reloaded.sha256, passed, stages
         )
+    }
+
+    private fun collectHoldout(
+        learner: StreamingTemporalLearner,
+        trajectories: List<List<Bitmap>>
+    ): List<TemporalValidationSample> {
+        val samples = mutableListOf<TemporalValidationSample>()
+        trajectories.forEach { frames ->
+            learner.beginClip()
+            frames.forEach { bitmap ->
+                try {
+                    learner.observeWithHoldout(bitmap, false)?.let(samples::add)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            learner.endClip()
+        }
+        return samples
     }
 
     private fun taskFor(experiment: Int): Task {
