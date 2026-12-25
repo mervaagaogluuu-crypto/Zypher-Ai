@@ -74,6 +74,7 @@ internal object Core040AdvancedExperimentRunner {
             }
             progress("Experiment ${stage.id}/115 · ${stage.challenge}")
             val before = learner.captureSnapshot()
+            val stepsBefore = learner.trainingSteps
             val units = max(10, (stage.baseUnits * 2.0).toInt())
             val holdout = ArrayList<TemporalValidationSample>()
             val trainSeed = 0x5A17L + stage.id
@@ -89,7 +90,7 @@ internal object Core040AdvancedExperimentRunner {
             // A bounded, deterministic workload scales with the declared multiplier.
             val requestedTransitions = (units * stage.multiplier).toInt().coerceAtLeast(1)
             val chunkLimit = min(requestedTransitions, 12000)
-            for (index in 0 until chunkLimit) {
+            for (index in 0..chunkLimit) {
                 if (cancelled.get()) break
                 drawSyntheticFrame(canvas, paint, trainRandom, stage, index, units)
                 val sample = learner.observeWithHoldout(bitmap, true)
@@ -128,7 +129,7 @@ internal object Core040AdvancedExperimentRunner {
                 .put("trainSeed", trainSeed).put("independentHoldoutSeed", holdoutSeed)
                 .put("holdoutPairs", holdout.size).put("preTrainingHoldoutMse", preLoss ?: JSONObject.NULL)
                 .put("postTrainingHoldoutMse", postLoss ?: JSONObject.NULL)
-                .put("trainingStepsDelta", learner.trainingSteps)
+                .put("trainingStepsDelta", learner.trainingSteps - stepsBefore)
                 .put("changedParameters", delta.changedParameters).put("parameterCount", delta.parameterCount)
                 .put("parameterL2Delta", delta.l2Delta).put("beforeSha256", delta.beforeSha256)
                 .put("afterSha256", delta.afterSha256).put("reloadSha256", reloaded.sha256)
@@ -160,14 +161,20 @@ internal object Core040AdvancedExperimentRunner {
         canvas.drawColor(Color.BLACK)
         val objects = min(24, 2 + stage.id - 105 + units / 24)
         for (objectIndex in 0 until objects) {
-            val phase = frame * (0.035 + objectIndex * 0.002)
-            val x = ((random.nextFloat() * 48f + kotlin.math.sin(phase).toFloat() * 8f) + 8f).coerceIn(2f, 62f)
-            val y = ((random.nextFloat() * 48f + kotlin.math.cos(phase * 0.8).toFloat() * 8f) + 8f).coerceIn(2f, 62f)
+            val temporalFrame = if (stage.id >= 112) frame * 3 else frame
+            val phase = temporalFrame * (0.035 + objectIndex * 0.002)
+            val cameraPan = if (stage.id >= 110) kotlin.math.sin(frame * 0.025).toFloat() * 7f else 0f
+            val zoom = if (stage.id >= 110) 1f + kotlin.math.sin(frame * 0.01).toFloat() * 0.12f else 1f
+            val parallax = if (stage.id >= 111) (objectIndex % 3) * 2f else 0f
+            val x = (((random.nextFloat() * 48f + kotlin.math.sin(phase).toFloat() * 8f) + 8f - cameraPan + parallax) * zoom).coerceIn(2f, 62f)
+            val y = (((random.nextFloat() * 48f + kotlin.math.cos(phase * 0.8).toFloat() * 8f) + 8f) * zoom).coerceIn(2f, 62f)
             val radius = 2f + (objectIndex % 4)
             paint.color = Color.rgb((objectIndex * 67 + frame * 3) % 255, (objectIndex * 37 + 90) % 255, (frame * 11 + 130) % 255)
             if (stage.id >= 108 && objectIndex % 3 == 0 && frame % 5 < 3) continue
             if (stage.id >= 114 && random.nextFloat() < 0.08f) continue
+            if (stage.id >= 113 && objectIndex % 2 == 0) paint.alpha = 150 else paint.alpha = 255
             canvas.drawCircle(x, y, radius, paint)
+            paint.alpha = 255
         }
     }
 
