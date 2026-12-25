@@ -90,6 +90,7 @@ internal object Core040AdvancedExperimentRunner {
             // per-stage transition cap. Work is checkpointed in small chunks and can be
             // interrupted by cancellation or thermal protection.
             val requestedTransitions = (units * stage.multiplier).toInt().coerceAtLeast(1)
+            var deviceStopReason: String? = null
             for (index in 0 until requestedTransitions) {
                 if (cancelled.get()) break
                 drawSyntheticFrame(canvas, paint, trainRandom, stage, index, units)
@@ -97,6 +98,21 @@ internal object Core040AdvancedExperimentRunner {
                 framesPresented++
                 if (index % 128 == 127) {
                     learner.save()
+                    val currentBattery = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+                        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    val currentThermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
+                    val memoryManager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    val memoryInfo = android.app.ActivityManager.MemoryInfo().also { memoryManager.getMemoryInfo(it) }
+                    deviceStopReason = when {
+                        currentBattery in 1..14 || power.isPowerSaveMode -> "Akku unter 15 % oder Energiesparmodus aktiv"
+                        currentThermal >= PowerManager.THERMAL_STATUS_SEVERE -> "Thermalzustand SEVERE oder höher"
+                        memoryInfo.lowMemory -> "Android meldet niedrigen Arbeitsspeicher"
+                        else -> null
+                    }
+                    if (deviceStopReason != null) {
+                        progress("Experiment ${stage.id}: sicher pausiert · $deviceStopReason")
+                        break
+                    }
                     progress("Experiment ${stage.id}: ${index + 1}/$requestedTransitions Übergänge abgeschlossen")
                 }
             }
@@ -130,6 +146,7 @@ internal object Core040AdvancedExperimentRunner {
                 .put("targetWorkloadMultiplierVs105", stage.multiplier)
                 .put("requestedTransitions", requestedTransitions).put("completedTransitions", transitions)
                 .put("framesPresented", framesPresented)
+                .put("partialStopReason", deviceStopReason ?: JSONObject.NULL)
                 .put("transitionCountBasis", "trainingStepsDelta; observeWithHoldout returns null for successfully trained pairs")
                 .put("trainSeed", trainSeed).put("independentHoldoutSeed", holdoutSeed)
                 .put("holdoutPairs", holdout.size).put("preTrainingHoldoutMse", preLoss ?: JSONObject.NULL)
