@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-source = (JAVA / "LearningExperiment005.kt").read_text(encoding="utf-8")
+source = (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment005.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 checks = {
     "Dedicated temporal patch model uses two frames": "PATCH = 5 * 5 * 2" in source and "experiment-005-spatiotemporal.bin" in source,
@@ -14,7 +14,8 @@ checks = {
     "Changed parameters and SHA-256 hashes are reported": "changed, weights.size + 1" in source and "beforeHash" in source,
     "Checkpoint reload is verified exactly": "restored.load()" in source and "reloadHash == afterHash" in source,
     "Scientific claim is bounded": "one-frame synthetic occlusion only" in source,
-    "Experiment 005 is exposed in the Android UI": "LEARNING EXPERIMENT 005 STARTEN" in main,
+    "Experiment 005 source is archived outside the Android app": (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment005.kt").is_file() and not (JAVA / "LearningExperiment005.kt").exists(),
+    "Experiment 005 is not exposed in the public Android UI": "LEARNING EXPERIMENT 005 STARTEN" not in main,
 }
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
