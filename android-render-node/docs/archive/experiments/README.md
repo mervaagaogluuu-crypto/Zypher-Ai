@@ -80,3 +80,18 @@ These are synthetic next-frame prediction results. They do not establish general
 - Limitation: this is a narrow synthetic one-frame occlusion task with only four independent holdout trajectories. It does not establish general reasoning, real-world object permanence, or broad video understanding.
 
 Experiments 004 and 005 are now documented here as completed archive records. Their current Android UI/source removal is a separate code change and is not yet complete in this branch.
+
+
+## Archive maintenance · Experiments 004 and 005
+- The original Kotlin implementations are retained as `LearningExperiment004.kt` and `LearningExperiment005.kt` in this archive directory.
+- They are no longer compiled into the public Android app and their individual start buttons have been removed from the app UI.
+- Their CI contracts continue to validate the archived implementations and the absence of the old UI entries.
+
+## Continuous Learning Challenge · Experiments 007–100
+- The app exposes one combined local challenge instead of 94 separate start buttons.
+- Experiments 007 through 100 inclusive are 94 stages (not 93); they run sequentially.
+- All stages continue training the same dedicated `StreamingTemporalLearner` checkpoint. The checkpoint is saved after every stage.
+- Each stage uses independently generated 8×8 motion trajectories for training and a separate, immutable holdout set for before/after evaluation.
+- Per-stage loss, parameter changes, checkpoint hash and progress are recorded in a local JSON report.
+- The challenge measures cumulative learning and potential forgetting on a narrow synthetic motion task only. It does not establish general reasoning, broad video understanding or video generation.
+- The challenge is implemented and CI-guarded in source; an Android build and on-device run are still required before it can be marked complete.
