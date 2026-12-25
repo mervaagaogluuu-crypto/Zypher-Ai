@@ -46,3 +46,37 @@ Completed on-device experiments are removed from the public APK UI and compiled 
 - After SHA-256: 19f65a6f601f8faa31858343d2092028f5d115e54063b5fb78a0265389104117
 
 These are synthetic next-frame prediction results. They do not establish general reasoning, consciousness, broad video understanding, or video generation.
+
+## Experiment 004 · PASS
+- Task: three-object compositional next-frame prediction on an 8x8 grid.
+- Training: bright RIGHT, gray DOWN, dark gray LEFT; objects trained separately at speeds 1 and 2.
+- Holdout: all three objects together; unseen joint speed triples (1,2,1) and (2,1,2).
+- Training steps: 10,752.
+- Changed parameters: 4,160/4,160.
+- Independent three-object holdout pairs: 896.
+- Persistence baseline MSE: 0.200136.
+- Before MSE: 0.973702.
+- After MSE: 0.103172.
+- Improvement vs baseline: 48.45%.
+- Improvement vs initial model: 89.40%.
+- Checkpoint reload: exact SHA-256 match.
+- Before SHA-256: af06c95b066477742f815814f36b6c986ceca43765bc7b5fa978052ec736844f
+- After/reload SHA-256: bc6fdf58ecc55b0e9e50186bf01e9595de3630f2f7c5e95f2ca8e1ea42be642b
+
+## Experiment 005 · PASS
+- Task: synthetic 8x8 motion prediction after one opaque occlusion frame, using two-frame temporal input.
+- Training: horizontal motion in rows 0-5, both directions, one hidden frame.
+- Holdout: 4 independent trajectories in rows 6-7, never used for training.
+- Training steps: 21,600.
+- Changed parameters: 51/51.
+- Persistence baseline MSE: 0.562500.
+- Before MSE: 1.000000.
+- After MSE: 0.000481.
+- Improvement vs baseline: 99.91%.
+- Improvement vs initial model: 99.95%.
+- Checkpoint reload: exact SHA-256 match.
+- Before SHA-256: c0c74543cc9dcc7f0ddc24eaced85c278aa3e357d3cb319977a8140d26268d06
+- After/reload SHA-256: 7283141750ca575abf21f32860b849b73cc7ceff6f72a0434455f0d74f380c0a
+- Limitation: this is a narrow synthetic one-frame occlusion task with only four independent holdout trajectories. It does not establish general reasoning, real-world object permanence, or broad video understanding.
+
+Experiments 004 and 005 are now documented here as completed archive records. Their current Android UI/source removal is a separate code change and is not yet complete in this branch.
