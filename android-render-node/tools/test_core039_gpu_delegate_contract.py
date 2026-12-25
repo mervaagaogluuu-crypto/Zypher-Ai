@@ -13,7 +13,7 @@ checks = {
     "delegate confirmation requires execution and dispatch evidence": "DELEGATE_CALL" in main and "ETVK_COMPUTE_GRAPH_EXECUTE" in main and "ETVK_EXECUTE" in main and "kernelDispatchRecords" in main,
     "numerical correctness is required independently of backend declaration": "numericalComparisonsValid" in main and "gpuDelegateExecutionConfirmed" in main,
     "unconfirmed delegate stays explicitly unconfirmed": "completed_numerically_valid_gpu_unverified" in main,
-    "diagnostics disclose that Core 0.06 is not the trained video checkpoint": "not auf den trainierten Video-Checkpoint" in main,
+    "diagnostics disclose that Core 0.06 is not the trained video checkpoint": "nicht auf den trainierten Video-Checkpoint" in main,
     "benchmark runs in an isolated foreground service": "android:process=\":benchmark\"" in (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8") and "startForeground" in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
