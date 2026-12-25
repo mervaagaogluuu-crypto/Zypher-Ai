@@ -1083,7 +1083,7 @@ class MainActivity : Activity() {
                 if (history.length() == 0) {
                     append("Noch kein autonomer Web-Lernlauf abgeschlossen. Der erste Bericht wird nach dem nächsten Lauf hier gespeichert.")
                 } else {
-                    append("Angezeigt werden die letzten maximal 10 Lernläufe; die vollständige Historie bleibt gespeichert.\\n\\n")
+                    append("Angezeigt werden die letzten maximal 10 Lernläufe; die vollständige Historie bleibt gespeichert.\n\n")
                     for (index in history.length() - 1 downTo maxOf(0, history.length() - 10)) {
                         val report = history.optJSONObject(index) ?: continue
                         val beforeLoss = if (report.isNull("validation_loss_before_avg")) "n. v." else "%.6f".format(java.util.Locale.US, report.optDouble("validation_loss_before_avg"))
