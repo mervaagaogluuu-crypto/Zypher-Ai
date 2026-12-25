@@ -40,7 +40,7 @@ checks = {
 
 main = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 local_start = service.index("private fun processUserSelectedVideo(")
-local_end = service.index("private fun checkStorage(", local_start)
+local_end = service.index("private fun checkLocalVideoStorage(", local_start)
 local_import = service[local_start:local_end]
 checks.update({
     "learner captures parameter snapshots with SHA-256 fingerprints": "fun captureSnapshot()" in learner and "MessageDigest.getInstance(\"SHA-256\")" in learner,
