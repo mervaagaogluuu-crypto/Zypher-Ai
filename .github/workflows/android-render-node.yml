@@ -4,8 +4,8 @@ name: Zypher AI Android Build · Build Guard + Android
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
 # Release metadata is maintained only in android-render-node/release.properties.
-# Historical contracts validate archived experiments 001–005 and 007–100; the public APK exposes the active 101–105 curriculum.
-# Core 0.38 adds progressive Experiments 101–105 and verifies retired validation tooling is absent from the APK.
+# Historical contracts validate archived experiments 001–005, 007–100 and 101–105; completed runners are excluded from the public APK.
+# Core 0.39 adds timed public research, a shared nightly run and explicit ExecuTorch GPU-delegate proof.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
@@ -424,15 +424,17 @@ jobs:
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
           echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
           DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex$'); do unzip -p "$APK" "$dex" | strings; done)"
-          if [[ "$DEX_STRINGS" != *"LearningExperiments101To105"* ]]; then
-            echo "::error::Active Experiments 101-105 runner is missing from the APK."
+          if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
+            echo "::error::Completed experiment/validation runners are still packaged in the public APK."
             exit 1
           fi
-          if [[ "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
-            echo "::error::Retired one-off validation/007-100 runner is still packaged in the public APK."
-            exit 1
-          fi
-          echo "Verified active 101-105 runner is packaged and retired validation classes are excluded."
+          for required in "ResearchRunService" "NightRunCoordinator" "GPU-DELEGATE-NACHWEIS"; do
+            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
+              echo "::error::Required Core 0.39 feature is missing from the APK: $required"
+              exit 1
+            fi
+          done
+          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code is packaged."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
