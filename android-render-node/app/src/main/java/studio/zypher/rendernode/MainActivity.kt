@@ -675,6 +675,35 @@ class MainActivity : Activity() {
         studioTiles.addView(text("RENDER ENGINE", 13f, 0xFFF4F7FB.toInt()))
         studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
+
+        val researchCard = card()
+        researchCard.addView(text("ZYPHER RESEARCH ENGINE", 11f, 0xFF9BAAC0.toInt()))
+        researchCard.addView(text("Öffentliche Video-KI-Forschung finden und technisch einordnen.", 17f, 0xFFF4F7FB.toInt()))
+        researchCard.addView(text("Phase 1 durchsucht GitHub und Hugging Face nach Video-Generierungsprojekten und Modellen. Es werden nur Metadaten erfasst. Keine fremden Gewichte, Archive oder Skripte werden heruntergeladen oder ausgeführt.", 12f))
+        val researchStatus = text("Noch kein Research-Scan gestartet.", 12f, 0xFF9BAAC0.toInt())
+        lateinit var researchButton: Button
+        researchButton = action("RESEARCH-SCAN STARTEN") {
+            researchButton.isEnabled = false
+            researchStatus.text = "Suche läuft · GitHub und Hugging Face werden abgefragt …"
+            worker.execute {
+                val result = runCatching { ResearchEngine.discover(filesDir) }
+                mainHandler.post {
+                    researchButton.isEnabled = true
+                    result.onSuccess { report ->
+                        val approved = report.candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
+                        val review = report.candidates.size - approved
+                        researchStatus.text = "Scan abgeschlossen · ${report.candidates.size} Einträge · $approved mit erlaubter Lizenzkennung zur weiteren Prüfung · $review benötigen Lizenzprüfung.\nKatalog lokal gespeichert." +
+                            if (report.errors.isEmpty()) "" else "\nQuellenfehler: " + report.errors.joinToString(" · ").take(240)
+                        Toast.makeText(this, "Research-Scan abgeschlossen: ${report.candidates.size} Quellenkandidaten.", Toast.LENGTH_LONG).show()
+                    }.onFailure { error ->
+                        researchStatus.text = "Research-Scan fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+                    }
+                }
+            }
+        }
+        researchCard.addView(researchButton)
+        researchCard.addView(researchStatus)
+        studioContent.addView(researchCard)
         val studioPage = scrollPage(studioContent)
 
         // Core 0.20 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
