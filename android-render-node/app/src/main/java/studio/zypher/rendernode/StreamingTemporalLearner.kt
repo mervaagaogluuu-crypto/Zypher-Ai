@@ -72,16 +72,6 @@ internal class StreamingTemporalLearner(private val directory: File) {
         previous = null
     }
 
-    /** Returns true when this frame completed one self-supervised training step. */
-    fun observe(bitmap: Bitmap): Boolean {
-        val current = toFeatures(bitmap)
-        val prior = previous
-        previous = current
-        if (prior == null) return false
-        train(prior, current)
-        return true
-    }
-
     /**
      * Adds a consecutive-frame pair either to training or to a bounded in-memory
      * holdout set. Holdout pairs never update weights.
