@@ -419,7 +419,7 @@ class OnDeviceVideoTrainingService : Service() {
             file.isFile && (
                 file.name.endsWith(".animation.mp4") ||
                 file.name.endsWith(".animation.mp4.part") ||
-                file.name.startsWith("zypher_web_") ||
+                (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
                 file.name.endsWith(".import") ||
                 file.name.endsWith(".metadata.json") ||
                 file.name.endsWith(".metadata.json.part")
