@@ -1,0 +1,56 @@
+// Archived public-APK Training page actions for completed Experiments 007–100 and Core 0.37.
+// Preserved verbatim from the pre-cleanup MainActivity source; not compiled into the public APK.
+        onDeviceCard.addView(action("CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "94 aufeinanderfolgende Lernexperimente starten lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    ContinuousLearningChallenge(
+                        File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
+                    ) { completed, total, stage ->
+                        runOnUiThread {
+                            setStatus("Continuous Learning · Experiment $stage · $completed/$total", completed * 100 / total)
+                        }
+                    }.run().asReport()
+                }.getOrElse { error ->
+                    "CONTINUOUS LEARNING CHALLENGE · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Continuous Learning · 007–100")
+                        .setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Continuous Learning Challenge", report))
+                        }.show()
+                }
+            }, "zypher-continuous-learning-007-100").start()
+        })
+        onDeviceCard.addView(action("UNABHÄNGIGE LERNVALIDIERUNG STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "Unabhängige Holdout-Prüfung läuft lokal und verändert das Modell nicht …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    IndependentLearningValidation(File(filesDir, "zypher-training")).run().asReport()
+                }.getOrElse { error ->
+                    "UNABHÄNGIGE LERNVALIDIERUNG · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Unabhängige Lernvalidierung").setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher unabhängige Lernvalidierung", report))
+                        }.show()
+                }
+            }, "zypher-independent-learning-validation").start()
+        })
