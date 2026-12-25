@@ -20,7 +20,7 @@ checks = {
     "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
     "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
     "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("STREAMING PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
-    "training UI advertises the integrated Core 0.30 release": "CORE 0.29" in main,
+    "training UI advertises the integrated Core 0.30 release": "CORE 0.30" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
