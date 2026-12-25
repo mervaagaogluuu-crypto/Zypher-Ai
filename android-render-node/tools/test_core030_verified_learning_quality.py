@@ -42,7 +42,7 @@ checks = {
         "Qualitätsvergleich · wird trainiert" in main and
         "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
     "Release metadata is Zypher AI 1.22.0 / versionCode 83":
-        bool(re.search(r"\\bversionCode\\s*=\\s*83\\b", gradle)) and
+        bool(re.search(r"\bversionCode\s*=\s*83\b", gradle)) and
         'versionName = "1.22.0"' in gradle and
         "versionCode='83' versionName='1.22.0'" in workflow,
     "Android CI executes the Core 0.30 verified-learning contract":
