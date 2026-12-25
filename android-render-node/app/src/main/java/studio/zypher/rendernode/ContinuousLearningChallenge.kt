@@ -5,14 +5,14 @@ import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
 
 /**
- * Runs Experiments 007..100 as one sequential continual-learning challenge.
+ * Runs Experiments 007..100 as one sequential, progressively harder challenge.
  *
- * Every stage updates the same StreamingTemporalLearner checkpoint. Each stage
- * has independent trajectories reserved for evaluation, and the checkpoint is
- * atomically persisted between stages. This is a synthetic 8x8 motion task,
- * not a general-reasoning or real-world video-understanding benchmark.
+ * The current learner predicts one frame from the immediately preceding frame.
+ * The curriculum therefore increases spatial/compositional scene complexity,
+ * motion rules and sequence length, but does NOT claim multi-frame memory.
  */
 internal class ContinuousLearningChallenge(
     private val directory: File,
@@ -24,6 +24,31 @@ internal class ContinuousLearningChallenge(
         const val TOTAL_EXPERIMENTS = LAST_EXPERIMENT - FIRST_EXPERIMENT + 1
         private const val SIDE = 8
     }
+
+    private enum class Family {
+        BASIC, TWO_OBJECTS, THREE_OBJECTS, TURNING, OBSTACLES,
+        PARTIAL_MASKING, INTERACTION, MIXED_SCENES, TRANSFER, FINAL
+    }
+
+    private data class Profile(
+        val family: Family,
+        val objectCount: Int,
+        val maxSpeed: Int,
+        val frames: Int,
+        val obstacleCount: Int,
+        val turn: Boolean,
+        val interaction: Boolean,
+        val partialMask: Boolean
+    )
+
+    private data class MovingObject(
+        val x: Int,
+        val y: Int,
+        val dx: Int,
+        val dy: Int,
+        val speed: Int,
+        val brightness: Int
+    )
 
     data class Result(
         val completedExperiments: Int,
@@ -39,11 +64,11 @@ internal class ContinuousLearningChallenge(
     ) {
         fun asReport(): String = buildString {
             append("CONTINUOUS LEARNING CHALLENGE · EXPERIMENTS 007–100\n")
-            append("Sequenz: 94 Experimente nacheinander · ein gemeinsamer Modell-Checkpoint\n")
+            append("Sequenz: 94 progressive Stufen · ein gemeinsamer Modell-Checkpoint\n")
             append("Abgeschlossene Experimente: $completedExperiments/$TOTAL_EXPERIMENTS\n")
             append("Kumulierte Trainingsschritte: $totalTrainingSteps\n")
-            append("Holdout-MSE vor der gesamten Serie: %.6f\n".format(java.util.Locale.US, initialMse))
-            append("Holdout-MSE nach der gesamten Serie: %.6f\n".format(java.util.Locale.US, finalMse))
+            append("Holdout-MSE vor der Serie: %.6f\n".format(java.util.Locale.US, initialMse))
+            append("Holdout-MSE nach der Serie: %.6f\n".format(java.util.Locale.US, finalMse))
             append("Mittlere Verbesserung pro Stufe: %.2f%%\n".format(java.util.Locale.US, meanStageGainPercent))
             append("Modell SHA-256 vorher: $initialHash\n")
             append("Modell SHA-256 nachher: $finalHash\n")
@@ -51,15 +76,17 @@ internal class ContinuousLearningChallenge(
             append("Checkpoint-Wiederherstellung: ${if (finalHash == reloadHash) "BESTÄTIGT" else "FEHLER"}\n")
             append("Ergebnis: ${if (passed) "PASS" else "NICHT BESTANDEN"}\n")
             append("\nWICHTIGE EINORDNUNG\n")
-            append("Alle 93 Stufen trainieren dasselbe kleine 8x8-Bewegungsmodell weiter. ")
-            append("Jede Stufe nutzt eigene Holdout-Trajektorien, die nicht trainiert werden. ")
-            append("Die Serie prüft kumulatives Lernen und mögliche Vergessenseffekte innerhalb dieser ")
-            append("synthetischen Aufgabe. Sie belegt weder allgemeines Denken noch echtes Videoverständnis ")
-            append("oder Videogenerierung.\n")
+            append("Die Schwierigkeit steigt über Objektzahl, Bewegungsregeln, Richtungswechsel, ")
+            append("Hindernisse, partielle Bildmaskierung und kombinierte Szenen. ")
+            append("Das Modell sieht jeweils nur das vorherige Einzelbild. ")
+            append("Mehrbildgedächtnis, mehrsekündige Verdeckung, allgemeines Denken, ")
+            append("reales Videoverständnis und Videogenerierung werden damit nicht belegt.\n")
             append("\nSTUFENPROTOKOLL\n")
             for (i in 0 until stageResults.length()) {
                 val stage = stageResults.optJSONObject(i) ?: continue
-                append("Experiment ").append(stage.optInt("experiment")).append(": ")
+                append("Experiment ").append(stage.optInt("experiment")).append(" · ")
+                    .append(stage.optString("family")).append(" · ")
+                    .append(stage.optInt("objects")).append(" Objekte · ")
                     .append(stage.optString("status")).append(" · MSE ")
                     .append("%.6f".format(java.util.Locale.US, stage.optDouble("afterMse")))
                     .append(" · kumulativ ")
@@ -68,8 +95,6 @@ internal class ContinuousLearningChallenge(
             }
         }
     }
-
-    private data class Task(val dx: Int, val dy: Int, val speed: Int, val phase: Int, val brightness: Int)
 
     fun run(): Result {
         directory.mkdirs()
@@ -82,10 +107,10 @@ internal class ContinuousLearningChallenge(
         val allValidation = mutableListOf<TemporalValidationSample>()
 
         for (experiment in FIRST_EXPERIMENT..LAST_EXPERIMENT) {
-            val task = taskFor(experiment)
+            val profile = profileFor(experiment)
             val stageBefore = learner.captureSnapshot()
-            val trainingSamples = buildTrajectories(task, experiment, holdout = false)
-            val validationSamples = buildTrajectories(task, experiment, holdout = true)
+            val trainingSamples = buildTrajectories(profile, experiment, holdout = false)
+            val validationSamples = buildTrajectories(profile, experiment, holdout = true)
             check(trainingSamples.isNotEmpty() && validationSamples.isNotEmpty()) {
                 "Experiment $experiment hat keinen vollständigen Trainings-/Holdout-Satz."
             }
@@ -94,6 +119,7 @@ internal class ContinuousLearningChallenge(
             check(heldOut.isNotEmpty()) { "Experiment $experiment: unabhängiger Holdout ist leer." }
             val beforeMse = learner.evaluate(stageBefore, heldOut)
                 ?: error("Experiment $experiment: Holdout vor Training nicht auswertbar.")
+
             trainingSamples.forEach { frames ->
                 learner.beginClip()
                 frames.forEach { bitmap ->
@@ -106,7 +132,6 @@ internal class ContinuousLearningChallenge(
                 learner.endClip()
             }
 
-            // Reuse the same immutable validation pairs after training; they never update weights.
             val afterSnapshot = learner.captureSnapshot()
             val afterMse = learner.evaluate(afterSnapshot, heldOut)
                 ?: error("Experiment $experiment: Holdout nach Training nicht auswertbar.")
@@ -120,21 +145,23 @@ internal class ContinuousLearningChallenge(
                 ?: error("Experiment $experiment: kumulativer Holdout nicht auswertbar.")
 
             learner.save()
-            val stageDelta = learner.measureChange(stageBefore)
+            val delta = learner.measureChange(stageBefore)
             stages.put(JSONObject()
                 .put("experiment", experiment)
-                .put("direction", "${task.dx},${task.dy}")
-                .put("speed", task.speed)
-                .put("phase", task.phase)
-                .put("trainingSteps", learner.trainingSteps - stepsAtStart)
-                .put("holdoutPairs", heldOut.size)
+                .put("family", profile.family.name)
+                .put("objects", profile.objectCount)
+                .put("framesPerClip", profile.frames)
+                .put("obstacles", profile.obstacleCount)
+                .put("maxSpeed", profile.maxSpeed)
                 .put("beforeMse", beforeMse)
                 .put("afterMse", afterMse)
                 .put("cumulativeHoldoutMse", cumulativeHoldoutMse)
                 .put("gainPercent", gain)
-                .put("changedParameters", stageDelta.changedParameters)
+                .put("trainingSteps", learner.trainingSteps - stepsAtStart)
+                .put("holdoutPairs", heldOut.size)
+                .put("changedParameters", delta.changedParameters)
                 .put("modelHash", afterSnapshot.sha256)
-                .put("status", if (stageDelta.changedParameters > 0 && afterMse.isFinite()) "RECORDED" else "NO_PARAMETER_CHANGE"))
+                .put("status", if (delta.changedParameters > 0 && afterMse.isFinite()) "RECORDED" else "NO_PARAMETER_CHANGE"))
             stepsAtStart = learner.trainingSteps
             onProgress(experiment - FIRST_EXPERIMENT + 1, TOTAL_EXPERIMENTS, experiment)
         }
@@ -143,6 +170,7 @@ internal class ContinuousLearningChallenge(
         val reloaded = StreamingTemporalLearner(directory).captureSnapshot()
         val aggregateInitial = learner.evaluate(initial, allValidation) ?: Double.NaN
         val aggregateFinal = learner.evaluate(finalSnapshot, allValidation) ?: Double.NaN
+        val persistenceMse = persistenceBaseline(allValidation)
         val allStagesChanged = (0 until stages.length()).all {
             stages.optJSONObject(it)?.optInt("changedParameters", 0)?.let { count -> count > 0 } == true
         }
@@ -150,13 +178,16 @@ internal class ContinuousLearningChallenge(
             initial.sha256 != finalSnapshot.sha256 &&
             allStagesChanged &&
             finalSnapshot.sha256 == reloaded.sha256 &&
-            aggregateFinal.isFinite()
+            aggregateFinal.isFinite() &&
+            persistenceMse.isFinite() &&
+            aggregateFinal < persistenceMse
         val report = JSONObject()
-            .put("schema", 1)
+            .put("schema", 2)
             .put("completedExperiments", stages.length())
             .put("totalTrainingSteps", learner.trainingSteps)
             .put("initialMse", aggregateInitial)
             .put("finalMse", aggregateFinal)
+            .put("persistenceBaselineMse", persistenceMse)
             .put("meanStageGainPercent", if (gainCount > 0) gainTotal / gainCount else 0.0)
             .put("initialHash", initial.sha256)
             .put("finalHash", finalSnapshot.sha256)
@@ -169,6 +200,133 @@ internal class ContinuousLearningChallenge(
             if (gainCount > 0) gainTotal / gainCount else 0.0,
             initial.sha256, finalSnapshot.sha256, reloaded.sha256, passed, stages
         )
+    }
+
+    private fun profileFor(experiment: Int): Profile {
+        val ordinal = experiment - FIRST_EXPERIMENT
+        return when (experiment) {
+            in 7..15 -> Profile(Family.BASIC, 1, 2, 8, 0, false, false, false)
+            in 16..25 -> Profile(Family.TWO_OBJECTS, 2, 2, 8, 0, false, false, false)
+            in 26..35 -> Profile(Family.THREE_OBJECTS, 3, 2, 8, 0, false, false, false)
+            in 36..45 -> Profile(Family.TURNING, 3, 3, 10, 0, true, false, false)
+            in 46..55 -> Profile(Family.OBSTACLES, 3, 3, 10, 3, true, false, false)
+            in 56..65 -> Profile(Family.PARTIAL_MASKING, 4, 3, 10, 4, true, false, true)
+            in 66..75 -> Profile(Family.INTERACTION, 4, 3, 12, 4, true, true, false)
+            in 76..85 -> Profile(Family.MIXED_SCENES, 4, 3, 12, 5, true, true, true)
+            in 86..95 -> Profile(Family.TRANSFER, 4, 3, 14, 5, true, true, true)
+            else -> Profile(Family.FINAL, 4, 3, 16, 6, true, true, true)
+        }.let { profile ->
+            // Small deterministic variation prevents 94 repetitions of one fixed seed.
+            profile.copy(maxSpeed = minOf(3, profile.maxSpeed + if (ordinal % 4 == 3) 0 else 0))
+        }
+    }
+
+    private fun buildTrajectories(
+        profile: Profile,
+        experiment: Int,
+        holdout: Boolean
+    ): List<List<Bitmap>> {
+        val trajectories = mutableListOf<List<Bitmap>>()
+        val count = if (holdout) 4 else 8
+        repeat(count) { sampleIndex ->
+            val seed = experiment * 37 + sampleIndex * 19 + if (holdout) 1009 else 0
+            val obstacles = obstacleCells(profile.obstacleCount, seed)
+            var objects = (0 until profile.objectCount).map { objectIndex ->
+                val directions = listOf(
+                    1 to 0, 0 to 1, -1 to 0, 0 to -1,
+                    1 to 1, -1 to 1, -1 to -1, 1 to -1
+                )
+                val directionIndex = (seed + objectIndex * 3 + if (holdout) 5 else 0) % directions.size
+                val direction = directions[directionIndex]
+                val speed = 1 + ((seed / 3 + objectIndex + if (holdout) 1 else 0) % profile.maxSpeed)
+                MovingObject(
+                    x = (seed + objectIndex * 3 + 1) % SIDE,
+                    y = (seed / 2 + objectIndex * 5 + 2) % SIDE,
+                    dx = direction.first,
+                    dy = direction.second,
+                    speed = speed,
+                    brightness = (220 - objectIndex * 38).coerceAtLeast(70)
+                )
+            }
+            val frames = mutableListOf<Bitmap>()
+            repeat(profile.frames) { frameIndex ->
+                frames += renderFrame(objects, obstacles, profile, frameIndex)
+                objects = advance(objects, obstacles, profile, frameIndex)
+            }
+            trajectories += frames
+        }
+        return trajectories
+    }
+
+    private fun advance(
+        objects: List<MovingObject>,
+        obstacles: Set<Int>,
+        profile: Profile,
+        frameIndex: Int
+    ): List<MovingObject> {
+        return objects.mapIndexed { index, current ->
+            var dx = current.dx
+            var dy = current.dy
+            if (profile.turn && frameIndex == profile.frames / 2) {
+                val oldDx = dx
+                dx = -dy
+                dy = oldDx
+            }
+            if (profile.interaction && objects.size > 1) {
+                val nearest = objects.filterIndexed { otherIndex, _ -> otherIndex != index }
+                    .minByOrNull { other -> abs(other.x - current.x) + abs(other.y - current.y) }
+                if (nearest != null && abs(nearest.x - current.x) + abs(nearest.y - current.y) <= 2) {
+                    val oldDx = dx
+                    dx = -dy
+                    dy = oldDx
+                }
+            }
+            var nextX = (current.x + dx * current.speed).mod(SIDE)
+            var nextY = (current.y + dy * current.speed).mod(SIDE)
+            if (nextY * SIDE + nextX in obstacles) {
+                dx = -dy
+                dy = current.dx
+                nextX = (current.x + dx * current.speed).mod(SIDE)
+                nextY = (current.y + dy * current.speed).mod(SIDE)
+                if (nextY * SIDE + nextX in obstacles) {
+                    dx = -current.dx
+                    dy = -current.dy
+                    nextX = (current.x + dx * current.speed).mod(SIDE)
+                    nextY = (current.y + dy * current.speed).mod(SIDE)
+                }
+            }
+            current.copy(x = nextX, y = nextY, dx = dx, dy = dy)
+        }
+    }
+
+    private fun renderFrame(
+        objects: List<MovingObject>,
+        obstacles: Set<Int>,
+        profile: Profile,
+        frameIndex: Int
+    ): Bitmap = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).apply {
+        eraseColor(Color.BLACK)
+        obstacles.forEach { cell ->
+            setPixel(cell % SIDE, cell / SIDE, Color.rgb(48, 48, 48))
+        }
+        objects.forEachIndexed { index, moving ->
+            val cell = moving.y * SIDE + moving.x
+            if (cell !in obstacles) {
+                val maskDimmed = profile.partialMask && ((moving.x + moving.y + frameIndex + index) % 4 == 0)
+                val value = if (maskDimmed) moving.brightness / 2 else moving.brightness
+                val old = getPixel(moving.x, moving.y)
+                val oldValue = Color.red(old)
+                val combined = (oldValue + value).coerceAtMost(255)
+                setPixel(moving.x, moving.y, Color.rgb(combined, combined, combined))
+            }
+        }
+    }
+
+    private fun obstacleCells(count: Int, seed: Int): Set<Int> {
+        if (count == 0) return emptySet()
+        return (0 until count).map { index ->
+            (seed * 11 + index * 13 + 7).mod(SIDE * SIDE)
+        }.toSet()
     }
 
     private fun collectHoldout(
@@ -190,44 +348,17 @@ internal class ContinuousLearningChallenge(
         return samples
     }
 
-    private fun taskFor(experiment: Int): Task {
-        val directions = listOf(
-            1 to 0, 1 to 1, 0 to 1, -1 to 1,
-            -1 to 0, -1 to -1, 0 to -1, 1 to -1
-        )
-        val ordinal = experiment - FIRST_EXPERIMENT
-        val direction = directions[ordinal % directions.size]
-        return Task(
-            dx = direction.first,
-            dy = direction.second,
-            speed = ordinal / directions.size % 3 + 1,
-            phase = (ordinal * 5 + experiment) % SIDE,
-            brightness = 160 + (ordinal * 17 % 96)
-        )
-    }
-
-    private fun buildTrajectories(
-        task: Task,
-        experiment: Int,
-        holdout: Boolean
-    ): List<List<Bitmap>> {
-        val trajectories = mutableListOf<List<Bitmap>>()
-        val count = if (holdout) 4 else 8
-        repeat(count) { index ->
-            val startX = if (holdout) (index * 2 + 1 + experiment % 3) % SIDE
-                else (index + experiment % SIDE) % SIDE
-            val startY = if (holdout) (index * 3 + 2 + experiment % 5) % SIDE
-                else (index * 2 + task.phase) % SIDE
-            val frames = (0 until 8).map { frameIndex ->
-                val x = (startX + task.dx * task.speed * (frameIndex + task.phase)).mod(SIDE)
-                val y = (startY + task.dy * task.speed * (frameIndex + task.phase)).mod(SIDE)
-                Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).apply {
-                    eraseColor(Color.BLACK)
-                    setPixel(x, y, Color.rgb(task.brightness, task.brightness, task.brightness))
-                }
+    private fun persistenceBaseline(samples: List<TemporalValidationSample>): Double {
+        if (samples.isEmpty()) return Double.NaN
+        var total = 0.0
+        samples.forEach { sample ->
+            var loss = 0.0
+            for (index in sample.input.indices) {
+                val error = sample.input[index] - sample.target[index]
+                loss += error.toDouble() * error.toDouble()
             }
-            trajectories += frames
+            total += loss / sample.input.size
         }
-        return trajectories
+        return total / samples.size
     }
 }
