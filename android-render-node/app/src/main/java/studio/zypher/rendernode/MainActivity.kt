@@ -1089,7 +1089,7 @@ class MainActivity : Activity() {
                         }
                     }.run().asReport()
                 }.getOrElse { error ->
-                    "EXPERIMENTE 101–105 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                    "EXPERIMENTE 101–105 · FEHLGESCHLAGEN\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
                 }
                 runOnUiThread {
                     AlertDialog.Builder(this)
