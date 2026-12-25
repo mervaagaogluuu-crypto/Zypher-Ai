@@ -68,6 +68,8 @@ object NightRunCoordinator {
             .putString("run_id", runId)
             .putLong("started_at", startedAt)
             .putString("status", "running")
+            .remove("start_error_video")
+            .remove("start_error_research")
             .apply()
 
         val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
@@ -140,6 +142,19 @@ object NightRunCoordinator {
         val memoryManager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memoryInfo = android.app.ActivityManager.MemoryInfo().also { memoryManager.getMemoryInfo(it) }
         val checkpointFile = File(context.filesDir, "zypher-training/streaming-checkpoint.json")
+        val modelWeightsFile = File(context.filesDir, "zypher-training/streaming-temporal-model-v001.bin")
+        val modelWeightsHash = if (modelWeightsFile.isFile) runCatching {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            modelWeightsFile.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull() else null
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("reportType", "combined_autonomous_night_run")
@@ -163,7 +178,7 @@ object NightRunCoordinator {
                 listOf("video", "research").forEach { key ->
                     prefs.getString("start_error_$key", null)?.let { put("$key start: $it") }
                 }
-                trainingPrefs.getString("last_error", null)?.let { put("video: $it") }
+                latestVideo.optString("last_failure").takeIf { it.isNotBlank() }?.let { put("video: $it") }
                 if (researchState != "completed") put("research final status: $researchState")
             })
             .put("device", JSONObject()
@@ -174,8 +189,11 @@ object NightRunCoordinator {
                 .put("batteryPercent", batteryLevel)
                 .put("batteryTemperatureC", if (batteryTemperature >= 0) batteryTemperature / 10.0 else JSONObject.NULL)
                 .put("thermalStatus", thermalStatus)
-                .put("videoCheckpointExists", checkpointFile.isFile && checkpointFile.length() > 0L)
-                .put("videoCheckpointBytes", if (checkpointFile.isFile) checkpointFile.length() else 0L))
+                .put("videoCheckpointMetadataExists", checkpointFile.isFile && checkpointFile.length() > 0L)
+                .put("videoCheckpointMetadataBytes", if (checkpointFile.isFile) checkpointFile.length() else 0L)
+                .put("videoModelWeightsExists", modelWeightsFile.isFile && modelWeightsFile.length() > 0L)
+                .put("videoModelWeightsBytes", if (modelWeightsFile.isFile) modelWeightsFile.length() else 0L)
+                .put("videoModelWeightsSha256", modelWeightsHash ?: JSONObject.NULL))
             .put("reportRule", "Only the shared 00:00-06:00 autonomous run is represented by this combined report. Manual runs keep their own reports.")
         val directory = File(context.filesDir, "zypher-night-reports").apply { mkdirs() }
         val file = File(directory, "combined-$runId.json")
