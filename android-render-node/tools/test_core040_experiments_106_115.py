@@ -17,6 +17,15 @@ assert 'continuous-learning-106-115' in RUNNER
 assert 'continuous-learning-007-100' in RUNNER
 assert 'independentHoldoutSeed' in RUNNER
 assert 'checkpointReloadVerified' in RUNNER
+# Training observations return null by design; completed pairs must be counted from
+# the learner's training-step delta, not from the holdout sample return value.
+assert 'val transitions = (learner.trainingSteps - stepsBefore)' in RUNNER
+assert 'if (sample != null) { transitions++' not in RUNNER
+assert 'framesPresented' in RUNNER
+assert 'transitionCountBasis' in RUNNER
+# PARTIAL stages must not prevent diagnostics for later stages 107–115.
+assert 'if (status == "FAIL") break' in RUNNER
+assert 'if (status != "PASS") break' not in RUNNER
 assert 'Thermal' in RUNNER or 'THERMAL_STATUS_SEVERE' in RUNNER
 assert 'Battery unter 15 %' in RUNNER
 assert 'PARTIAL' in RUNNER and 'FAIL' in RUNNER and 'PASS' in RUNNER
