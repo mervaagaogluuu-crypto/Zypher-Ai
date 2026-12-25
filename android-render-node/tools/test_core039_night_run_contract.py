@@ -1,0 +1,27 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
+coordinator = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
+research_service = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
+manifest = (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+
+checks = {
+    "night window uses Europe/Berlin": 'ZoneId.of("Europe/Berlin")' in coordinator,
+    "daily schedule starts at local midnight and finalizes after 06:00": "atStartOfDay(zone)" in coordinator and "atTime(6, 5)" in coordinator,
+    "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this)" in main and "NACHTLAUF" in main,
+    "video learning and public research are launched in parallel": "startForegroundService(videoIntent)" in coordinator and "startForegroundService(researchIntent)" in coordinator,
+    "video learning receives the shared remaining duration": "EXTRA_RUN_DURATION_MS, duration" in coordinator,
+    "research runs as a foreground service with stop control": "ResearchRunService" in manifest and "ACTION_STOP" in research_service and "startForeground" in research_service,
+    "nightly output is one combined report": '"combined_autonomous_night_run"' in coordinator and '"videoLearning"' in coordinator and '"publicAiResearch"' in coordinator,
+    "partial/interrupted nightly work is labelled": '"partial_or_interrupted"' in coordinator,
+    "boot and app replacement restore the schedule": "BOOT_COMPLETED" in manifest and "MY_PACKAGE_REPLACED" in manifest and "NightRunBootReceiver" in manifest,
+    "manual and nightly report separation is documented": "Manual runs keep their own reports" in coordinator,
+}
+failed = [name for name, passed in checks.items() if not passed]
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Night-run contract failed: " + "; ".join(failed))
+print(f"Core 0.39 nightly run contract PASS · {len(checks)} checks")
