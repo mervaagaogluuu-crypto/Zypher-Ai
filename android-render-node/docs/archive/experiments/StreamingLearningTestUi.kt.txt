@@ -1,0 +1,18 @@
+// Archived UI-only streaming test action removed from the public APK.
+// The underlying training service and source adapters are retained.
+        advancedTrainingOptions.addView(action("STREAMING-LERNTEST STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            beginTrainingStatus("Streaming-Lernlauf wird gestartet", "Neuer Lauf angefordert. Warte auf den Android-Trainingsdienst …")
+            val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
+                .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
+            try {
+                startForegroundService(startIntent)
+            } catch (error: Exception) {
+                setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
+            }
+        })
