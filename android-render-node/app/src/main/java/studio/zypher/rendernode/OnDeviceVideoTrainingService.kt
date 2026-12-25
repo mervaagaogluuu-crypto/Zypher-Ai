@@ -38,6 +38,7 @@ class OnDeviceVideoTrainingService : Service() {
     @Volatile private var workerActive = false
     @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile private var autonomousMaxVideoBytes: Long = 100L * 1024L * 1024L
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -660,6 +661,14 @@ class OnDeviceVideoTrainingService : Service() {
      * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
      * Completed catalog IDs are checkpointed after each successful clip.
      */
+    private fun autonomousVideoMaxBytes(durationMs: Long): Long = when {
+        durationMs >= 6L * 60L * 60L * 1000L -> 2L * 1024L * 1024L * 1024L
+        durationMs >= 3L * 60L * 60L * 1000L -> 1L * 1024L * 1024L * 1024L
+        durationMs >= 60L * 60L * 1000L -> 500L * 1024L * 1024L
+        durationMs >= 30L * 60L * 1000L -> 250L * 1024L * 1024L
+        else -> 100L * 1024L * 1024L
+    }
+
     private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         val initialCheckpoint = loadStreamingCheckpoint()
@@ -669,8 +678,10 @@ class OnDeviceVideoTrainingService : Service() {
         val beforeModelBytes = beforeLearner.modelBytes()
         val beforeModelHash = beforeSnapshot.sha256
         val beforeRecordCount = (initialCheckpoint.optJSONArray("records") ?: JSONArray()).length()
-        val deadline = startedAt + durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
-        autonomousDeadlineElapsedRealtime = deadline
+        val boundedDurationMs = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+        val maxVideoBytes = autonomousVideoMaxBytes(boundedDurationMs)
+        autonomousMaxVideoBytes = maxVideoBytes
+        autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
@@ -700,10 +711,10 @@ class OnDeviceVideoTrainingService : Service() {
         var failed = 0
         var emptyPages = 0
         var lastFailure = ""
-        update("Autonomes Lernen gestartet", "Laufzeit: " + (durationMs / 60000L) + " Minuten · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
+        update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline) {
             checkStreamingStorage(allowMobileData)
-            val candidates = WebVideoCatalog.discover(10, page)
+            val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
             if (candidates.isEmpty()) {
                 emptyPages++
                 page++
@@ -1188,7 +1199,7 @@ class OnDeviceVideoTrainingService : Service() {
         if (isPrivateNetworkHost(host)) {
             throw IllegalArgumentException("Lokale/private Netzwerkadressen sind als Webvideoquelle nicht erlaubt.")
         }
-        val maxDownloadBytes = if (catalogCandidate != null) MAX_AUTONOMOUS_VIDEO_FILE_BYTES else MAX_VIDEO_FILE_BYTES
+        val maxDownloadBytes = if (catalogCandidate != null) autonomousMaxVideoBytes else MAX_VIDEO_FILE_BYTES
         val downloaded = File(cacheDir, "zypher_web_${System.currentTimeMillis()}.video")
         prefs.edit()
             .putString("last_download_http", "noch nicht erhalten")
@@ -1242,7 +1253,8 @@ class OnDeviceVideoTrainingService : Service() {
                 if (!acceptedVideoMime && !knownVideoExtension) {
                     throw IllegalStateException("Die URL liefert keine erkennbare Videodatei (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · URL: ${safeDisplayUrl(connection.url.toString())}).")
                 }
-                if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
+                if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
+                if (declared > 0L && filesDir.usableSpace < declared + MIN_FREE_STORAGE_RESERVE_BYTES) throw IllegalStateException("Nicht genügend freier Gerätespeicher für ${declared / (1024L * 1024L)} MB Download plus 64-MB-Reserve.")
                 connection.inputStream.use { input ->
                     FileOutputStream(downloaded).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -1253,8 +1265,8 @@ class OnDeviceVideoTrainingService : Service() {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            if (total > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das zulässige Downloadlimit.")
-                            if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
+                            if (total > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit von ${maxDownloadBytes / (1024L * 1024L)} MB.")
+                            if (filesDir.usableSpace < count.toLong() + MIN_FREE_STORAGE_RESERVE_BYTES) {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
                             output.write(buffer, 0, count)
@@ -1341,8 +1353,9 @@ class OnDeviceVideoTrainingService : Service() {
                         if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                         val count = source.read(buffer)
                         if (count < 0) break
-                        if (videoFile.length() + count > MAX_VIDEO_FILE_BYTES) {
-                            throw IllegalStateException("Das ausgewählte Video überschreitet das Limit von 512 MB.")
+                        val importLimit = if (catalogCandidate != null) autonomousMaxVideoBytes else MAX_VIDEO_FILE_BYTES
+                        if (videoFile.length() + count > importLimit) {
+                            throw IllegalStateException("Das ausgewählte Video überschreitet das zulässige Limit von ${importLimit / (1024L * 1024L)} MB.")
                         }
                         if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
                             throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
@@ -1817,7 +1830,7 @@ class OnDeviceVideoTrainingService : Service() {
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
         private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = Int.MAX_VALUE
-        private const val MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L
+        private const val MIN_FREE_STORAGE_RESERVE_BYTES = 64L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 500
         private const val PREFS = "zypher_ondevice_training"
