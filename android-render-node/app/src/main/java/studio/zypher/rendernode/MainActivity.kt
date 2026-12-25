@@ -379,13 +379,15 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
-        NightRunCoordinator.schedule(this)
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
+        mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
         refreshOnDeviceStatus()
     }
 
     override fun onResume() {
         super.onResume()
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         if (state == "starting" || state == "running" || state == "cancelling") {
@@ -396,6 +398,30 @@ class MainActivity : Activity() {
     override fun onPause() {
         mainHandler.removeCallbacks(trainingStatusPoll)
         super.onPause()
+    }
+
+    private fun requestNightAlarmPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val alarms = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        if (alarms.canScheduleExactAlarms()) return
+        val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        if (prefs.getBoolean("exact_alarm_prompted", false)) return
+        prefs.edit().putBoolean("exact_alarm_prompted", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Autonomer Nachtlauf pünktlich starten")
+            .setMessage("Android benötigt eine Systemberechtigung für möglichst genaue tägliche Alarme um 00:00 und 06:00 Uhr. Ohne diese Berechtigung bleibt der Nachtlauf aktiv geplant, kann durch Energiesparregeln aber verspätet starten.")
+            .setPositiveButton("Systemberechtigung öffnen") { _, _ ->
+                runCatching {
+                    startActivity(Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:$packageName")
+                    ))
+                }.onFailure {
+                    Toast.makeText(this, "Android-Einstellung konnte nicht geöffnet werden: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Später", null)
+            .show()
     }
 
     private fun startTrainingStatusPolling() {
