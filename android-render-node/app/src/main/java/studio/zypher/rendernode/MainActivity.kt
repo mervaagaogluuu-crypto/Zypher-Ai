@@ -778,6 +778,7 @@ class MainActivity : Activity() {
                 }.show()
         })
         researchCard.addView(researchStatus)
+        mainHandler.post(researchPoll)
         studioContent.addView(researchCard)
         val studioPage = scrollPage(studioContent)
 
