@@ -84,11 +84,33 @@ for retired in ("001", "002", "003", "004", "005"):
 for contract in ("test_learning_experiment_004.py", "test_learning_experiment_005.py", "test_learning_challenge_007_100.py"):
     if contract not in WORKFLOW:
         errors.append(f"workflow does not execute {contract}")
-challenge_source = JAVA / "ContinuousLearningChallenge.kt"
-if not challenge_source.is_file():
-    errors.append("ContinuousLearningChallenge.kt is missing")
-if "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in MAIN:
-    errors.append("combined Continuous Learning Challenge 007–100 launch action is missing")
+# Completed 007–100 and Core 0.37 validation remain in the repository archive,
+# but their one-off runners and validator classes are excluded from the public APK.
+archived_challenge = ROOT / "docs" / "archive" / "experiments" / "ContinuousLearningChallenge007100.kt.txt"
+archived_validator = ROOT / "docs" / "archive" / "experiments" / "IndependentLearningValidation.kt.txt"
+archived_streaming_ui = ROOT / "docs" / "archive" / "experiments" / "StreamingLearningTestUi.kt.txt"
+if not archived_challenge.is_file():
+    errors.append("completed 007–100 challenge source is missing from the archive")
+if not archived_validator.is_file():
+    errors.append("Core 0.37 independent validator source is missing from the archive")
+if not archived_streaming_ui.is_file():
+    errors.append("retired streaming test UI source is missing from the archive")
+if (JAVA / "ContinuousLearningChallenge.kt").exists():
+    errors.append("completed 007–100 challenge is still compiled into the public APK")
+if (JAVA / "IndependentLearningValidation.kt").exists():
+    errors.append("completed Core 0.37 validator is still compiled into the public APK")
+if not (JAVA / "LearningExperiments101To105.kt").is_file():
+    errors.append("LearningExperiments101To105.kt is missing")
+if "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" in MAIN:
+    errors.append("completed 007–100 challenge is still exposed in the public APK")
+if "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" in MAIN:
+    errors.append("completed Core 0.37 validation action is still exposed in the public APK")
+if "STREAMING-LERNTEST STARTEN" in MAIN:
+    errors.append("retired one-off streaming test is still exposed in the public APK")
+if "EXPERIMENTE 101–105 STARTEN" not in MAIN:
+    errors.append("Experiments 101–105 launch action is missing")
+if "test_learning_experiments_101_105.py" not in WORKFLOW:
+    errors.append("workflow does not execute the Experiments 101–105 contract")
 
 report = {
     "component": "Zypher Build Guard",
