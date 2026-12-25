@@ -121,6 +121,18 @@ object ResearchEngine {
         val deadline = startedElapsed + durationMs
         val reviewed = linkedMapOf<String, Candidate>()
         val errors = linkedSetOf<String>()
+        val knownSourceIds = linkedSetOf<String>()
+        val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
+        if (catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (index in 0 until previous.length()) {
+                val item = previous.optJSONObject(index) ?: continue
+                val provider = item.optString("provider")
+                val id = item.optString("id")
+                if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
+            }
+        }
+        var skippedKnown = 0
         var cycles = 0
         var interrupted = false
         var status = "completed"
@@ -159,7 +171,8 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sourcesSkippedOrRejected", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
+                .put("sourcesSkippedOrRejected", skippedKnown)
+                .put("sourcesRequiringLicenseReview", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
                 .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
                 .put("technicalAnalysis", technical)
                 .put("errors", JSONArray(errors.toList()))
@@ -186,7 +199,13 @@ object ResearchEngine {
                 val result = runCatching { discover(filesDir, 25) }
                 result.onSuccess { report ->
                     report.candidates.forEach { candidate ->
-                        reviewed.putIfAbsent("${candidate.provider}:${candidate.id}", candidate)
+                        val key = "${candidate.provider}:${candidate.id}"
+                        if (knownSourceIds.contains(key)) {
+                            skippedKnown++
+                        } else {
+                            reviewed.putIfAbsent(key, candidate)
+                            knownSourceIds += key
+                        }
                     }
                     errors.addAll(report.errors)
                 }.onFailure { errors += safeError(it) }
