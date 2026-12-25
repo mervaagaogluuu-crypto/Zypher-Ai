@@ -1214,7 +1214,8 @@ class OnDeviceVideoTrainingService : Service() {
         }
         val maxDownloadBytes = if (catalogCandidate != null) autonomousMaxVideoBytes else MAX_VIDEO_FILE_BYTES
         val downloadKey = sha256Text((catalogCandidate?.id ?: rawUrl).trim()).take(32)
-        val downloaded = File(cacheDir, "zypher_web_${downloadKey}.video")
+        val webDownloadDir = File(filesDir, "zypher-training/web-downloads").apply { mkdirs() }
+        val downloaded = File(webDownloadDir, "zypher_web_${downloadKey}.video")
         val partial = File(downloaded.absolutePath + ".part")
         if (downloaded.exists()) downloaded.delete()
         prefs.edit()
