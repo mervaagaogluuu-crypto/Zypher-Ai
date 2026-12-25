@@ -102,6 +102,7 @@ object NightRunCoordinator {
     }
 
     fun finish(context: Context) {
+        ResearchEngine.recoverInterruptedReports(context.filesDir)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val runId = prefs.getString("run_id", null) ?: run {
             schedule(context)
