@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 coordinator = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 research_service = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
+video_service = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 manifest = (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
@@ -15,6 +16,9 @@ checks = {
     "video learning receives the shared remaining duration": "EXTRA_RUN_DURATION_MS, duration" in coordinator,
     "research runs as a foreground service with stop control": "ResearchRunService" in manifest and "ACTION_STOP" in research_service and "startForeground" in research_service,
     "nightly output is one combined report": '"combined_autonomous_night_run"' in coordinator and '"videoLearning"' in coordinator and '"publicAiResearch"' in coordinator,
+    "combined report includes actual processed frame counts": '"frames_processed"' in video_service and '"latestRun"' in coordinator,
+    "combined report records device, storage and checkpoint persistence": '"availableStorageBytes"' in coordinator and '"videoModelWeightsSha256"' in coordinator and '"thermalStatus"' in coordinator,
+
     "partial/interrupted nightly work is labelled": '"partial_or_interrupted"' in coordinator,
     "boot and app replacement restore the schedule": "BOOT_COMPLETED" in manifest and "MY_PACKAGE_REPLACED" in manifest and "NightRunBootReceiver" in manifest,
     "exact-alarm permission and exact scheduling are used when available": "SCHEDULE_EXACT_ALARM" in manifest and "setExactAndAllowWhileIdle" in coordinator and "canScheduleExactAlarms" in coordinator,
