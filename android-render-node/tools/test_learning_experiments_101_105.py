@@ -16,6 +16,10 @@ checks = {
     "The same learner instance and checkpoint are reused":
         "val learner = StreamingTemporalLearner(directory)" in SOURCE and
         "learner.save()" in SOURCE,
+    "Missing 007-100 checkpoint aborts instead of silently starting from zero":
+        'File(directory, "streaming-temporal-model-v001.bin")' in SOURCE and
+        "existingCheckpoint.isFile" in SOURCE and
+        "Es wird nicht mit einem neuen Modell begonnen." in SOURCE,
     "Experiment 101 starts from the final 007-100 checkpoint directory":
         'File(filesDir, "zypher-training/experiments/continuous-learning-007-100")' in MAIN,
     "Holdout samples are generated without training":
