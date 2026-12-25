@@ -57,6 +57,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_core021_model_proof_mobile_data_icon.py
           python test_core021_model_proof_mobile_data_icon.py
+      - name: Validate Zypher Research Engine metadata-only safety contract
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_research_engine_contract.py
+          python test_research_engine_contract.py
       - name: Install PyTorch CPU exporter dependency
         run: |
           python -m pip install --upgrade pip
