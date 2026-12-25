@@ -28,7 +28,8 @@ checks = {
         "beforeTrainingSteps" in service and "afterTrainingSteps" in service and
         '"training_steps_delta"' in service and '"model_bytes_before"' in service and
         '"model_bytes_after"' in service and '"model_sha256_before"' in service and
-        '"model_sha256_after"' in service,
+        '"model_sha256_after"' in service and '"parameters_changed_last_clip"' in service and
+        '"parameter_delta_l2_last_clip"' in service,
     "Autonomous reports aggregate only validation records added during the current run":
         "beforeRecordCount" in service and "for (index in beforeRecordCount until records.length())" in service and
         '"validation_loss_before_avg"' in service and '"validation_loss_after_avg"' in service and
