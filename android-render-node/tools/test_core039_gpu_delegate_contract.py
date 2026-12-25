@@ -14,6 +14,8 @@ checks = {
     "numerical correctness is required independently of backend declaration": "numericalComparisonsValid" in main and "gpuDelegateExecutionConfirmed" in main,
     "unconfirmed delegate stays explicitly unconfirmed": "completed_numerically_valid_gpu_unverified" in main,
     "diagnostics disclose that Core 0.06 is not the trained video checkpoint": "nicht auf den trainierten Video-Checkpoint" in main,
+    "model status action is visible and includes the separate experiment checkpoint": "MODELLSTATUS ANZEIGEN" in main and "SEPARATER EXPERIMENT-CHECKPOINT 007–105" in main and "continuous-learning-101-105-report.json" in main,
+
     "benchmark runs in an isolated foreground service": "android:process=\":benchmark\"" in (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8") and "startForeground" in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
