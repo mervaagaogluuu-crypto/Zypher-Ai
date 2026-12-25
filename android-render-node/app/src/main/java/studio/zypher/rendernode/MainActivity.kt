@@ -1058,6 +1058,31 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
+        onDeviceCard.addView(action("LEARNING EXPERIMENT 001 STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "Learning Experiment 001 läuft lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    LearningExperiment001(File(filesDir, "zypher-training/experiments/learning-experiment-001")).run().asReport()
+                }.getOrElse { error ->
+                    "LEARNING EXPERIMENT 001 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Learning Experiment 001")
+                        .setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Learning Experiment 001", report))
+                        }.show()
+                }
+            }, "zypher-learning-experiment-001").start()
+        })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
                 org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
