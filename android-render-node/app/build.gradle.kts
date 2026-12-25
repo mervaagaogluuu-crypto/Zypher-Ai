@@ -1,14 +1,14 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
 val zypherRelease = java.util.Properties().apply {
     rootProject.file("release.properties").inputStream().use { load(it) }
 }
 val zypherAppVersion = zypherRelease.getProperty("APP_VERSION")
 val zypherVersionCode = zypherRelease.getProperty("VERSION_CODE").toInt()
 val zypherCoreVersion = zypherRelease.getProperty("CORE_VERSION")
-
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
 
 android {
     buildFeatures {
