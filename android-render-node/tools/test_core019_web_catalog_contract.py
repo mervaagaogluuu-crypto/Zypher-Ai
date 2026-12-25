@@ -11,8 +11,8 @@ manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Current Core 0.31 version code and name match": "versionCode = 86" in gradle and 'versionName = "1.25.0"' in gradle,
-    "UI advertises Core 0.31": "CORE 0.31" in main,
+    "Current Core 0.33 version code and name match": "versionCode = 86" in gradle and 'versionName = "1.25.0"' in gradle,
+    "UI advertises Core 0.33": "CORE 0.33" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
@@ -31,11 +31,11 @@ checks = {
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
-    "CI builds the Core 0.31 branch and checks matching package version": "feat/1.25.0-core-032-learning-experiment-001" in workflow and "versionCode='86' versionName='1.25.0'" in workflow,
+    "CI builds the Core 0.33 branch and checks matching package version": "feat/1.25.0-core-033-learning-experiment-003" in workflow and "versionCode='86' versionName='1.25.0'" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
     raise SystemExit("Core 0.21 autonomous discovery contract failed: " + "; ".join(failed))
-print(f"Core 0.31 autonomous discovery compatibility contract PASS · {len(checks)} checks")
+print(f"Core 0.33 autonomous discovery compatibility contract PASS · {len(checks)} checks")
