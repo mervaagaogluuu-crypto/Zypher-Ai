@@ -100,7 +100,7 @@ These are synthetic next-frame prediction results. They do not establish general
   9. 086–095: transfer-oriented combinations with new seeded positions, directions and speeds.
   10. 096–100: final mixed-scene challenge with the longest clips and densest obstacle layouts.
 - Every stage creates separate training and immutable holdout trajectories. Per-stage loss, family, object count, clip length, obstacle count, parameter changes and model hash are recorded.
-- The complete accumulated holdout is re-evaluated after each stage to expose forgetting. The final report also compares against a persistence baseline and verifies checkpoint reload by exact SHA-256.
+- A bounded representative sample (up to 384 pairs) drawn across the accumulated stage holdouts is re-evaluated after each stage to expose forgetting without unbounded phone-side compute. The final report also compares against a persistence baseline and verifies checkpoint reload by exact SHA-256.
 - **Model limitation:** `StreamingTemporalLearner` predicts the next frame from only the immediately previous frame. The curriculum therefore tests increasingly complex one-step synthetic scene prediction. Partial masking is not multi-frame occlusion memory; it does not test hidden-object persistence across multiple frames.
 - The challenge measures performance only on these controlled synthetic scenes. It does not establish general reasoning, consciousness, broad real-world video understanding or video generation.
 - The progressive curriculum is implemented and CI-guarded in source. A successful Android build and an on-device run are still required before it can be marked complete.
