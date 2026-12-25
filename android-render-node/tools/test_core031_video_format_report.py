@@ -65,7 +65,8 @@ checks = {
     "Download enforces actual received bytes and protects free storage":
         "partial.length() + count > maxDownloadBytes" in service and "MIN_FREE_STORAGE_RESERVE_BYTES" in service,
     "Autonomous web downloads resume from durable partial files":
-        "File(filesDir, \"zypher-training/web-downloads\")" in service and\n        'File(downloaded.absolutePath + ".part")' in service and
+        "File(filesDir, \"zypher-training/web-downloads\")" in service and
+        'File(downloaded.absolutePath + ".part")' in service and
         'setRequestProperty("Range", "bytes=$rangeStart-")' in service and
         'FileOutputStream(partial, code == 206 && resumeOffset > 0L)' in service,
     "Autonomous report distinguishes no-training runs and exposes search/download counts":
