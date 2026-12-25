@@ -310,6 +310,7 @@ class MainActivity : Activity() {
     private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
+    private val advancedExperimentsCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
     private var trainingStatusView: TextView? = null
     private var trainingElapsedView: TextView? = null
@@ -900,6 +901,50 @@ class MainActivity : Activity() {
         trainingDetailView = trainingDetail
         val trainingStorage = text(temporaryTrainingStorageSummary(), 11f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
+
+        onDeviceCard.addView(text("ADVANCED VALIDATION · EXPERIMENTE 106–115", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Expliziter synthetischer Belastungstest. Läuft isoliert auf dem Smartphone, verändert nicht das produktive Hauptmodell und startet nicht im Nachtlauf. Hohe Last kann Akku und Temperatur beeinflussen.", 12f))
+        onDeviceCard.addView(action("EXPERIMENTE 106–115 STARTEN") {
+            if (trainingPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            advancedExperimentsCancelled.set(false)
+            val dialogText = TextView(this).apply {
+                text = "Experimente werden vorbereitet …"
+                setTextColor(0xFFD0D8E2.toInt())
+                setPadding(24, 20, 24, 20)
+            }
+            val dialog = AlertDialog.Builder(this).setTitle("Core 0.40 · Experimente 106–115")
+                .setView(ScrollView(this).apply { addView(dialogText) })
+                .setNegativeButton("Abbrechen") { _, _ -> advancedExperimentsCancelled.set(true) }
+                .setCancelable(false).create()
+            dialog.show()
+            worker.execute {
+                val report = runCatching {
+                    Core040AdvancedExperimentRunner.run(this, advancedExperimentsCancelled) { phase ->
+                        mainHandler.post { if (!isFinishing && dialog.isShowing) dialogText.text = phase }
+                    }
+                }.getOrElse { error ->
+                    JSONObject().put("status", "FAIL").put("error", error.message ?: error.javaClass.simpleName)
+                }
+                mainHandler.post {
+                    if (!isFinishing && dialog.isShowing) {
+                        dialog.setCancelable(true)
+                        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", report.toString(2)))
+                        }
+                        dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Schließen") { _, _ -> dialog.dismiss() }
+                        dialogText.text = report.toString(2)
+                    }
+                }
+            }
+        })
+        onDeviceCard.addView(action("EXPERIMENT-LAUF ABBRECHEN") {
+            advancedExperimentsCancelled.set(true)
+            Toast.makeText(this, "Sicherer Abbruch angefordert. Der aktuelle Checkpoint bleibt erhalten.", Toast.LENGTH_LONG).show()
+        })
 
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
             android.app.AlertDialog.Builder(this)
