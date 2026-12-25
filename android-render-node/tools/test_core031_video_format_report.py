@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 service = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Local imports inspect actual container and media tracks before training":
