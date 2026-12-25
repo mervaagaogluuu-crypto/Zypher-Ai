@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail-fast compatibility guard for release metadata drift in legacy CI contracts."""
 from pathlib import Path
+import json
 import re
 import sys
 
@@ -24,10 +25,31 @@ core_digits = core_version.replace(".", "")
 branch = f"feat/{version_name}-core-{core_digits}"
 
 errors = []
+repair_hints = []
 if f"versionCode='{version_code}' versionName='{version_name}'" not in WORKFLOW:
     errors.append("workflow release metadata differs from Gradle")
+    repair_hints.append("SAFE_CANDIDATE: synchronize workflow release metadata with Gradle after reviewing the diff")
 if branch not in WORKFLOW:
     errors.append("current release branch is missing from workflow trigger list")
+    repair_hints.append("SAFE_CANDIDATE: add the exact release branch to the workflow push trigger")
+
+# Enforce the completed-experiment cleanup policy: only the current experiment
+# may ship as executable Android source or as a visible experiment action.
+for retired in ("001", "002", "003"):
+    source_path = JAVA / f"LearningExperiment{retired}.kt"
+    archive_path = ROOT / "docs" / "archive" / "experiments" / f"LearningExperiment{retired}.kt.txt"
+    if source_path.exists():
+        errors.append(f"completed Experiment {retired} is still compiled from Android source")
+    if not archive_path.is_file():
+        errors.append(f"completed Experiment {retired} source is missing from the archive")
+    if f"LEARNING EXPERIMENT {retired} STARTEN" in MAIN:
+        errors.append(f"completed Experiment {retired} is still exposed in the APK UI")
+
+active_experiment = JAVA / "LearningExperiment004.kt"
+if not active_experiment.is_file():
+    errors.append("active LearningExperiment004.kt is missing")
+if "LEARNING EXPERIMENT 004 STARTEN" not in MAIN:
+    errors.append("active Experiment 004 launch action is missing")
 
 for test in sorted((ROOT / "tools").glob("test_*.py")):
     source = test.read_text(encoding="utf-8")
@@ -44,12 +66,27 @@ for test in sorted((ROOT / "tools").glob("test_*.py")):
             if value != version_name:
                 errors.append(f"{test.name}:{line_no}: stale versionName {value}; current is {version_name}")
 
+report = {
+    "component": "Zypher Build Guard",
+    "status": "blocked" if errors else "pass",
+    "app_version": version_name,
+    "version_code": int(version_code),
+    "core_version": core_version,
+    "expected_branch_prefix": branch,
+    "errors": errors,
+    "safe_repair_candidates": repair_hints,
+    "automatic_repairs_applied": 0,
+}
+print("ZYPHER_BUILD_GUARD_JSON " + json.dumps(report, sort_keys=True))
+
 if errors:
     print("ZYPHER BUILD GUARD · COMPATIBILITY FAILURE")
     for error in errors:
         print("BLOCK · " + error)
-    print("Fix the obsolete contract expectation; do not disable the test.")
+    for hint in repair_hints:
+        print("REPAIR REVIEW · " + hint)
+    print("No files were changed automatically. Risky or ambiguous repairs require review; never disable a failing test.")
     sys.exit(1)
 
 print(f"ZYPHER BUILD GUARD PASS · app={version_name} ({version_code}) · UI Core={core_version} · branch={branch}")
-print("Legacy contract scan: no stale release metadata or UI Core assertions.")
+print("Legacy contract scan: no stale release metadata, retired experiment UI, or compiled experiment sources.")
