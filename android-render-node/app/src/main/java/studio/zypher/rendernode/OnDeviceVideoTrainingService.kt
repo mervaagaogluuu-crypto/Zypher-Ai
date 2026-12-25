@@ -712,7 +712,7 @@ class OnDeviceVideoTrainingService : Service() {
         var emptyPages = 0
         var lastFailure = ""
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
-        while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline) {
+        while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             checkStreamingStorage(allowMobileData)
             val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
             if (candidates.isEmpty()) {
@@ -724,7 +724,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             emptyPages = 0
             for (candidate in candidates) {
-                if (cancelled.get() || SystemClock.elapsedRealtime() >= deadline) break
+                if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) break
                 val mediaKey = sha256Text(candidate.mediaUrl.trim().substringBefore("#"))
                 if (candidate.id in completedSet || candidate.id in rejectedSet || mediaKey in seenMedia) {
                     skipped++
@@ -1829,7 +1829,6 @@ class OnDeviceVideoTrainingService : Service() {
         private const val QUALITY_GROUP_ID = "high_quality_ai_01"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
-        private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = Int.MAX_VALUE
         private const val MIN_FREE_STORAGE_RESERVE_BYTES = 64L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 500
