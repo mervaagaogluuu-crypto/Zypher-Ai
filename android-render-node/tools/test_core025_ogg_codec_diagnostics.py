@@ -10,7 +10,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Current 1.26.0 release metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*87\b", gradle)) and bool(re.search(r'\bversionName\s*=\s*"1\.26\.0"', gradle)) and bool(re.search(r"""versionCode=['"]87['"]\s+versionName=['"]1.26.0['"]""", workflow)),
+    "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "Ogg parser scans up to 64 MiB with an explicit bounded read": "64L * 1024L * 1024L" in service and "inspectOggLogicalStreams" in service,
     "Ogg page capture pattern and lacing table are parsed": '"OggS"' in service and "segmentCount" in service and "bodyOffset" in service,
     "Theora, Vorbis, Opus, Speex and FLAC identification headers are recognized": all(token in service for token in ['"theora"', '"vorbis"', '"OpusHead"', '"Speex   "', '"FLAC"']),
