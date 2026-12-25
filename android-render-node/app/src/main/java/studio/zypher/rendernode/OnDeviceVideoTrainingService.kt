@@ -1177,6 +1177,9 @@ class OnDeviceVideoTrainingService : Service() {
         var digest = ""
         var learner: StreamingTemporalLearner? = null
         var modelDelta: TemporalModelDelta? = null
+        var validationSamples = ArrayList<TemporalValidationSample>()
+        var validationBeforeLoss: Double? = null
+        var validationAfterLoss: Double? = null
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Android konnte das ausgewählte Video nicht öffnen.")
@@ -1243,7 +1246,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
                 learner = activeLearner
                 val beforeModel = activeLearner.captureSnapshot()
-                val validationSamples = ArrayList<TemporalValidationSample>()
+                validationSamples = ArrayList()
                 var hasPreviousFrame = false
                 var temporalPairIndex = 0
                 activeLearner.beginClip()
@@ -1295,10 +1298,10 @@ class OnDeviceVideoTrainingService : Service() {
                 if (extracted < 2) {
                     throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
-                val validationBeforeLoss = activeLearner.evaluate(beforeModel, validationSamples)
+                validationBeforeLoss = activeLearner.evaluate(beforeModel, validationSamples)
                 val delta = activeLearner.measureChange(beforeModel)
                 activeLearner.save()
-                val validationAfterLoss = activeLearner.evaluate(activeLearner.captureSnapshot(), validationSamples)
+                validationAfterLoss = activeLearner.evaluate(activeLearner.captureSnapshot(), validationSamples)
                 val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
                 if (persistedHash != delta.afterSha256) {
                     throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
