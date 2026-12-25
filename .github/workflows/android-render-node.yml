@@ -1,11 +1,11 @@
 # Persistent signing-key verification build trigger
-name: Zypher AI 1.25.0 Core 0.33 · Build Guard + Android
+name: Zypher AI 1.26.0 Core 0.34 · Build Guard + Android
 # Minimal Core 0.06 CPU/Vulkan verification APK with on-device ExecuTorch ETDump profiling
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
-# Core 0.33 adds two-object compositional next-frame prediction; release metadata is versionCode 86 / versionName 1.25.0.
-# Legacy contracts validate current 1.25.0 / versionCode 86 release metadata.
-# Core 0.33 contract checks that simultaneous object compositions remain excluded from training.
+# Core 0.34 adds three-object compositional next-frame prediction; release metadata is versionCode 87 / versionName 1.26.0.
+# Legacy contracts validate archived experiments 001–003; the public APK retains only the active experiment.
+# Core 0.34 contract checks that simultaneous three-object compositions remain excluded from training.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion, feat/1.12.0-core-019-autonomous-video-discovery, feat/1.13.0-core-020-source-diagnostics-clean-ui, feat/1.14.0-core-021-model-proof-mobile-data-icon, fix/1.14.1-core-021-mobile-consent-dialog, feat/1.16.0-core-023-autonomous-learning-control, feat/1.17.0-core-024-video-format-diagnostics, feat/1.18.0-core-025-ogg-codec-diagnostics, feat/1.19.0-core-026-ogg-full-inspection-theora, feat/1.19.1-core-027-native-theora-probe, fix/1.19.1-theora-native-diagnostics, feat/1.20.0-core-028-theora-training-metadata, feat/1.21.0-core-029-theora-sequence-runtime, feat/1.22.0-core-030-verified-learning-quality-cohort, feat/1.23.0-core-031-video-format-report-inventory, feat/1.24.0-core-032-learning-experiment-001, feat/1.25.0-core-033-learning-experiment-003]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion, feat/1.12.0-core-019-autonomous-video-discovery, feat/1.13.0-core-020-source-diagnostics-clean-ui, feat/1.14.0-core-021-model-proof-mobile-data-icon, fix/1.14.1-core-021-mobile-consent-dialog, feat/1.16.0-core-023-autonomous-learning-control, feat/1.17.0-core-024-video-format-diagnostics, feat/1.18.0-core-025-ogg-codec-diagnostics, feat/1.19.0-core-026-ogg-full-inspection-theora, feat/1.19.1-core-027-native-theora-probe, fix/1.19.1-theora-native-diagnostics, feat/1.20.0-core-028-theora-training-metadata, feat/1.21.0-core-029-theora-sequence-runtime, feat/1.22.0-core-030-verified-learning-quality-cohort, feat/1.23.0-core-031-video-format-report-inventory, feat/1.24.0-core-032-learning-experiment-001, feat/1.25.0-core-033-learning-experiment-003, feat/1.26.0-core-034-learning-experiment-004]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -118,6 +118,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_003.py
           python test_learning_experiment_003.py
+      - name: Validate Learning Experiment 004 three-object compositional generalization contract
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_learning_experiment_004.py
+          python test_learning_experiment_004.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
@@ -360,7 +366,7 @@ jobs:
           glslc --version
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='86' versionName='1.25.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='87' versionName='1.26.0'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
           grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
