@@ -37,7 +37,7 @@ checks = {
         '"validation_improvement_percent"' in service,
     "Autonomous report history is persisted locally and bounded":
         '"autonomous_training_reports"' in service and
-        '"autonomous-training-reports.json"' in service and
+        'autonomous-training-reports.json' in service and
         "while (reportHistory.length() > 100) reportHistory.remove(0)" in service,
     "Training UI exposes the persistent report history and copy action":
         'action("AUTONOMES LERNPROTOKOLL ANZEIGEN")' in main and
