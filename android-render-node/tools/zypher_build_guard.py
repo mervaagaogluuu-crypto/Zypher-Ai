@@ -84,6 +84,12 @@ if not (JAVA / "LearningExperiment004.kt").is_file():
     errors.append("active LearningExperiment004.kt is missing")
 if "LEARNING EXPERIMENT 004 STARTEN" not in MAIN:
     errors.append("active Experiment 004 launch action is missing")
+if not (JAVA / "LearningExperiment005.kt").is_file():
+    errors.append("active LearningExperiment005.kt is missing")
+if "LEARNING EXPERIMENT 005 STARTEN" not in MAIN:
+    errors.append("active Experiment 005 launch action is missing")
+if "test_learning_experiment_005.py" not in WORKFLOW:
+    errors.append("workflow does not execute the Experiment 005 contract")
 
 report = {
     "component": "Zypher Build Guard",
