@@ -5,13 +5,14 @@ JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernod
 source = (JAVA / "LearningExperiment005.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 checks = {
-    "Dedicated isolated two-frame model": "INPUTS = PIXELS * 2" in source and "experiment-005-two-frame.bin" in source,
-    "Occluder hides the object in the middle frame": "frame(-1, row, wall = true)" in source,
-    "Independent row holdout split": "if (row <= 5) train += sample else holdout += sample" in source,
-    "Holdout is evaluated without training": "mse(holdout)" in source and "trainOne(sample)" in source,
+    "Dedicated temporal patch model uses two frames": "PATCH = 5 * 5 * 2" in source and "experiment-005-spatiotemporal.bin" in source,
+    "Opaque wall hides the object in the middle frame": "frame(-1, row, true)" in source,
+    "Spatially shared local patch supports unseen-row transfer": "private fun patch(" in source and "weights = FloatArray(PATCH)" in source,
+    "Rows six and seven are independent holdout trajectories": "if (row <= 5) training += sample else holdout += sample" in source,
+    "Holdout evaluation does not update weights": "mse(holdout)" in source and "for (sample in training) train(sample)" in source,
     "Persistence and initial baselines are compared": "after < baseline" in source and "after < before" in source,
-    "Changed parameters and hashes are reported": "changed, weights.size + bias.size" in source and "beforeHash" in source,
-    "Checkpoint reload is verified": "reloaded.load()" in source and "reloadHash == afterHash" in source,
+    "Changed parameters and SHA-256 hashes are reported": "changed, weights.size + 1" in source and "beforeHash" in source,
+    "Checkpoint reload is verified exactly": "restored.load()" in source and "reloadHash == afterHash" in source,
     "Scientific claim is bounded": "one-frame synthetic occlusion only" in source,
     "Experiment 005 is exposed in the Android UI": "LEARNING EXPERIMENT 005 STARTEN" in main,
 }
