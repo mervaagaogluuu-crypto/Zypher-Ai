@@ -679,29 +679,97 @@ class MainActivity : Activity() {
         val researchCard = card()
         researchCard.addView(text("ZYPHER RESEARCH ENGINE", 11f, 0xFF9BAAC0.toInt()))
         researchCard.addView(text("Öffentliche Video-KI-Forschung finden und technisch einordnen.", 17f, 0xFFF4F7FB.toInt()))
-        researchCard.addView(text("Phase 1 durchsucht GitHub und Hugging Face nach Video-Generierungsprojekten und Modellen. Es werden nur Metadaten erfasst. Keine fremden Gewichte, Archive oder Skripte werden heruntergeladen oder ausgeführt.", 12f))
-        val researchStatus = text("Noch kein Research-Scan gestartet.", 12f, 0xFF9BAAC0.toInt())
+        researchCard.addView(text("Zeitgesteuerte On-Device-Recherche von 5 Minuten bis 6 Stunden. Quellen, Lizenz-/Provenienzstatus, technische Metadaten-Signale, Fehler und Teilberichte werden lokal gespeichert. Keine fremden Gewichte oder Archive werden geladen und kein fremder Code wird ausgeführt.", 12f))
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        val researchStatus = text("Noch kein Research-Lauf gestartet.", 12f, 0xFF9BAAC0.toInt())
         lateinit var researchButton: Button
-        researchButton = action("RESEARCH-SCAN STARTEN") {
-            researchButton.isEnabled = false
-            researchStatus.text = "Suche läuft · GitHub und Hugging Face werden abgefragt …"
-            worker.execute {
-                val result = runCatching { ResearchEngine.discover(filesDir) }
-                mainHandler.post {
-                    researchButton.isEnabled = true
-                    result.onSuccess { report ->
-                        val approved = report.candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
-                        val review = report.candidates.size - approved
-                        researchStatus.text = "Scan abgeschlossen · ${report.candidates.size} Einträge · $approved mit erlaubter Lizenzkennung zur weiteren Prüfung · $review benötigen Lizenzprüfung.\nKatalog lokal gespeichert." +
-                            if (report.errors.isEmpty()) "" else "\nQuellenfehler: " + report.errors.joinToString(" · ").take(240)
-                        Toast.makeText(this, "Research-Scan abgeschlossen: ${report.candidates.size} Quellenkandidaten.", Toast.LENGTH_LONG).show()
-                    }.onFailure { error ->
-                        researchStatus.text = "Research-Scan fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+        lateinit var researchStopButton: Button
+        var researchStop = java.util.concurrent.atomic.AtomicBoolean(false)
+        var researchActive = false
+        researchButton = action("ÖFFENTLICHE KI-FORSCHUNG STARTEN") {
+            if (researchActive) return@action
+            var selectedMinutes = researchPrefs.getInt("duration_minutes", 60).coerceIn(5, 360)
+            val durationLabel = TextView(this).apply { textSize = 16f; setPadding(0, dp(12), 0, dp(4)) }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = selectedMinutes - 5
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Forschungszeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
                     }
-                }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
             }
+            durationLabel.text = "Forschungszeit: ${selectedMinutes / 60} Std. ${selectedMinutes % 60} Min."
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val padding = dp(24)
+                setPadding(padding, dp(8), padding, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Zypher sucht wiederholt nach neuen öffentlichen Video-KI-Projekten. Bekannte Quellen werden innerhalb des Laufs dedupliziert. Die Dauer wird separat vom Video-Training gespeichert."
+                    textSize = 15f
+                })
+                addView(durationLabel)
+                addView(durationSlider)
+                addView(TextView(this@MainActivity).apply { text = "5 Minuten                                      6 Stunden"; textSize = 12f })
+            }
+            AlertDialog.Builder(this).setTitle("Laufzeit der KI-Forschung")
+                .setView(content).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Forschung starten") { _, _ ->
+                    researchPrefs.edit().putInt("duration_minutes", selectedMinutes).apply()
+                    researchStop = java.util.concurrent.atomic.AtomicBoolean(false)
+                    researchActive = true
+                    researchButton.isEnabled = false
+                    researchStopButton.isEnabled = true
+                    researchStatus.text = "Forschung wird vorbereitet …"
+                    worker.execute {
+                        val result = runCatching {
+                            ResearchEngine.runTimed(filesDir, selectedMinutes.toLong() * 60_000L,
+                                { researchStop.get() }) { message, percent ->
+                                mainHandler.post { researchStatus.text = "$message · $percent %" }
+                            }
+                        }
+                        mainHandler.post {
+                            researchActive = false
+                            researchButton.isEnabled = true
+                            researchStopButton.isEnabled = false
+                            result.onSuccess { report ->
+                                val status = report.optString("status")
+                                researchStatus.text = "Forschung $status · ${report.optInt("sourcesFound")} Quellen gefunden · ${report.optInt("sourcesReviewed")} geprüft · ${report.optInt("sourcesSkippedOrRejected")} Lizenzprüfung erforderlich/übersprungen.\nAbschluss-/Teilbericht dauerhaft gespeichert."
+                                Toast.makeText(this, "Research-Bericht gespeichert: $status", Toast.LENGTH_LONG).show()
+                            }.onFailure { error ->
+                                researchStatus.text = "Forschung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+                            }
+                        }
+                    }
+                }.show()
         }
+        researchStopButton = action("FORSCHUNG STOPPEN · TEILBERICHT SPEICHERN") {
+            if (researchActive) {
+                researchStop.set(true)
+                researchStatus.text = "Abbruch angefordert · laufende Netzwerkantwort wird sicher beendet, danach wird der Teilbericht gespeichert …"
+                researchStopButton.isEnabled = false
+            }
+        }.apply { isEnabled = false }
         researchCard.addView(researchButton)
+        researchCard.addView(researchStopButton)
+        researchCard.addView(action("LETZTEN FORSCHUNGSBERICHT ANZEIGEN") {
+            val reports = File(filesDir, "zypher-research/reports").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.sortedByDescending { it.lastModified() }.orEmpty()
+            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Bericht konnte nicht gelesen werden: ${error.message}" } }
+                ?: "Noch kein Abschluss- oder Teilbericht vorhanden."
+            AlertDialog.Builder(this).setTitle("Letzter KI-Forschungsbericht").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher KI-Forschungsbericht", details))
+                }.show()
+        })
         researchCard.addView(researchStatus)
         studioContent.addView(researchCard)
         val studioPage = scrollPage(studioContent)
