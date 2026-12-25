@@ -23,6 +23,12 @@ assert 'val transitions = (learner.trainingSteps - stepsBefore)' in RUNNER
 assert 'if (sample != null) { transitions++' not in RUNNER
 assert 'framesPresented' in RUNNER
 assert 'transitionCountBasis' in RUNNER
+assert 'for (index in 0 until requestedTransitions)' in RUNNER
+assert '12000' not in RUNNER
+assert 'partialStopReason' in RUNNER
+assert 'NACHTLAUF AKTIVIEREN' in ACTIVITY
+assert 'Beide Aufgaben aktivieren' in ACTIVITY
+assert 'putBoolean("enabled", true)' in ACTIVITY
 # PARTIAL stages must not prevent diagnostics for later stages 107–115.
 assert 'if (status == "FAIL") break' in RUNNER
 assert 'if (status != "PASS") break' not in RUNNER
