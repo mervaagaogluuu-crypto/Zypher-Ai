@@ -17,10 +17,10 @@ def require(pattern, source, label):
         raise SystemExit(f"BUILD GUARD ERROR · cannot determine {label}")
     return match.group(1)
 
-version_code = require(r"versionCode\\s*=\\s*(\\d+)", GRADLE, "Gradle versionCode")
-version_name = require(r'versionName\\s*=\\s*"([^"]+)"', GRADLE, "Gradle versionName")
-core_version = require(r"CORE\\s+(0\\.\\d+)", MAIN, "visible Core version")
-branch = require(r"feat/[^\\s,\\]]*core-\\d+[^\\s,\\]]*", WORKFLOW, "current release branch")
+version_code = require(r"versionCode\s*=\s*(\d+)", GRADLE, "Gradle versionCode")
+version_name = require(r'versionName\s*=\s*"([^"]+)"', GRADLE, "Gradle versionName")
+core_version = require(r"CORE\s+(0\.\d+)", MAIN, "visible Core version")
+branch = require(r"feat/[^\s,\]]*core-\d+[^\s,\]]*", WORKFLOW, "current release branch")
 
 errors = []
 if f"versionCode='{version_code}' versionName='{version_name}'" not in WORKFLOW:
@@ -32,14 +32,14 @@ for test in sorted((ROOT / "tools").glob("test_*.py")):
     source = test.read_text(encoding="utf-8")
     for line_no, line in enumerate(source.splitlines(), 1):
         # Catch assertions that pin the UI to an obsolete Core label.
-        for value in re.findall(r'["\']CORE\\s+(0\\.\\d+)["\']', line):
+        for value in re.findall(r'["\']CORE\s+(0\.\d+)["\']', line):
             if value != core_version:
                 errors.append(f"{test.name}:{line_no}: stale UI Core assertion {value}; current is {core_version}")
         # Catch stale app release metadata copied into legacy contract tests.
-        for value in re.findall(r"versionCode\\s*=\\s*(\\d+)", line):
+        for value in re.findall(r"versionCode\s*=\s*(\d+)", line):
             if value != version_code:
                 errors.append(f"{test.name}:{line_no}: stale versionCode {value}; current is {version_code}")
-        for value in re.findall(r'versionName\\s*=\\s*["\']([^"\']+)["\']', line):
+        for value in re.findall(r'versionName\s*=\s*["\']([^"\']+)["\']', line):
             if value != version_name:
                 errors.append(f"{test.name}:{line_no}: stale versionName {value}; current is {version_name}")
 
