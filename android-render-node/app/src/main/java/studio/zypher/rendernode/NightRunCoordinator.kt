@@ -109,7 +109,8 @@ object NightRunCoordinator {
         val trainingHistory = runCatching {
             JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
         }.getOrElse { JSONArray() }
-        val latestVideo = trainingHistory.optJSONObject(trainingHistory.length() - 1) ?: JSONObject()
+        val latestVideo = (0 until trainingHistory.length()).mapNotNull { trainingHistory.optJSONObject(it) }
+            .lastOrNull { it.optString("run_id") == runId } ?: JSONObject().put("status", "missing")
         val researchFiles = File(context.filesDir, "zypher-research/reports").listFiles()
             ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
                 it.lastModified() >= prefs.getLong("started_at", 0L) }
@@ -121,9 +122,9 @@ object NightRunCoordinator {
         val scheduledEnd = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(started), zone)
             .toLocalDate().atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
         val end = minOf(System.currentTimeMillis(), scheduledEnd)
-        val videoState = trainingPrefs.getString("status", "unknown") ?: "unknown"
+        val videoState = latestVideo.optString("status", "missing")
         val researchState = latestResearch.optString("status", "unknown")
-        val complete = videoState == "completed" && researchState == "completed"
+        val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("reportType", "combined_autonomous_night_run")
