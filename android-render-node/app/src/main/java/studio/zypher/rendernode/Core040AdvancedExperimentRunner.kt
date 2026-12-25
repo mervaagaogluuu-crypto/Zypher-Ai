@@ -85,22 +85,25 @@ internal object Core040AdvancedExperimentRunner {
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             learner.beginClip()
-            var transitions = 0
-            var trained = 0
+            var framesPresented = 0
             // A bounded, deterministic workload scales with the declared multiplier.
+            // Keep the 12,000-pair per-stage safety cap explicit: capped stages remain PARTIAL.
             val requestedTransitions = (units * stage.multiplier).toInt().coerceAtLeast(1)
             val chunkLimit = min(requestedTransitions, 12000)
             for (index in 0..chunkLimit) {
                 if (cancelled.get()) break
                 drawSyntheticFrame(canvas, paint, trainRandom, stage, index, units)
-                val sample = learner.observeWithHoldout(bitmap, true)
-                if (sample != null) { transitions++; trained++ }
+                learner.observeWithHoldout(bitmap, true)
+                framesPresented++
                 if (index % 128 == 127) {
                     learner.save()
-                    progress("Experiment ${stage.id}: ${index + 1}/$requestedTransitions Übergänge")
+                    progress("Experiment ${stage.id}: ${(index + 1).coerceAtMost(chunkLimit)}/$requestedTransitions Übergänge angefordert")
                 }
             }
             learner.endClip()
+            // Training observations intentionally return null; the learner increments
+            // trainingSteps exactly once for each valid consecutive-frame pair.
+            val transitions = (learner.trainingSteps - stepsBefore).coerceAtLeast(0L).toInt()
             // Independent deterministic holdout sequence. It never updates weights.
             learner.beginClip()
             repeat(min(64, max(12, units / 2))) { index ->
@@ -126,6 +129,8 @@ internal object Core040AdvancedExperimentRunner {
                 .put("experiment", stage.id).put("challenge", stage.challenge)
                 .put("targetWorkloadMultiplierVs105", stage.multiplier)
                 .put("requestedTransitions", requestedTransitions).put("completedTransitions", transitions)
+                .put("framesPresented", framesPresented)
+                .put("transitionCountBasis", "trainingStepsDelta; observeWithHoldout returns null for successfully trained pairs")
                 .put("trainSeed", trainSeed).put("independentHoldoutSeed", holdoutSeed)
                 .put("holdoutPairs", holdout.size).put("preTrainingHoldoutMse", preLoss ?: JSONObject.NULL)
                 .put("postTrainingHoldoutMse", postLoss ?: JSONObject.NULL)
@@ -140,7 +145,9 @@ internal object Core040AdvancedExperimentRunner {
             if (status == "PASS") completed.put(stage.id)
             runner.writeText(JSONObject().put("completed", completed).put("lastExperiment", stage.id).toString())
             File(root, "experiment-${stage.id}.json").writeText(stageReport.toString(2))
-            if (status != "PASS") break
+            // PARTIAL is recorded but does not suppress later stage diagnostics.
+            // A hard FAIL still stops the dependent curriculum.
+            if (status == "FAIL") break
         }
         val finalSnapshot = learner.captureSnapshot()
         val suite = JSONObject()
