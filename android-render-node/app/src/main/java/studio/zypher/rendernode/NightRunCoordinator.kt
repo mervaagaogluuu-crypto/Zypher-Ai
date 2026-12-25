@@ -153,7 +153,8 @@ object NightRunCoordinator {
                 .put("runEndedAtEpochMs", end)
                 .put("partialReason", "Forschungsdienst war zum gemeinsamen Nachtfenster-Ende noch aktiv; letzter gespeicherter Stand wird als Teilbericht übernommen.")
         }
-        val runtimeVideoState = trainingPrefs.getString("status", "missing") ?: "missing"
+        val runtimeVideoRunId = trainingPrefs.getString("run_id", "") ?: ""
+        val runtimeVideoState = if (runtimeVideoRunId == runId) trainingPrefs.getString("status", "missing") ?: "missing" else "missing"
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
