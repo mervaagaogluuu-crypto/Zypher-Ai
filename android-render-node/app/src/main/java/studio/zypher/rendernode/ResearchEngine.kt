@@ -100,6 +100,124 @@ object ResearchEngine {
         return Report(unique, errors, destination)
     }
 
+
+    /**
+     * Runs bounded, resumable metadata research on-device. This deliberately does not
+     * download model weights, archives, or execute third-party code. Technical signals
+     * are extracted from public descriptions/model metadata and are labelled preliminary.
+     * A durable report is written after every discovery cycle and on interruption.
+     */
+    fun runTimed(
+        filesDir: File,
+        durationMs: Long,
+        shouldStop: () -> Boolean,
+        onProgress: (String, Int) -> Unit
+    ): JSONObject {
+        require(durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L) {
+            "Research-Laufzeit muss zwischen 5 Minuten und 6 Stunden liegen."
+        }
+        val startedWall = System.currentTimeMillis()
+        val startedElapsed = android.os.SystemClock.elapsedRealtime()
+        val deadline = startedElapsed + durationMs
+        val reviewed = linkedMapOf<String, Candidate>()
+        val errors = linkedSetOf<String>()
+        var cycles = 0
+        var interrupted = false
+        var status = "completed"
+        val reportDirectory = File(filesDir, "zypher-research/reports").apply { mkdirs() }
+        val reportFile = File(reportDirectory, "research-$startedWall.json")
+
+        fun persist(finalStatus: String) {
+            val candidates = reviewed.values.toList()
+            val technical = JSONArray().apply {
+                candidates.forEach { candidate ->
+                    val text = (candidate.title + " " + candidate.summary).lowercase(Locale.ROOT)
+                    val signals = listOf(
+                        "diffusion" to listOf("diffusion", "dit", "denoising"),
+                        "transformer" to listOf("transformer", "attention", "dit"),
+                        "autoregressive" to listOf("autoregressive", "next-token", "next frame"),
+                        "latent-space" to listOf("latent", "vae", "autoencoder"),
+                        "flow-matching" to listOf("flow matching", "rectified flow"),
+                        "temporal-modeling" to listOf("temporal", "motion", "video")
+                    ).filter { (_, terms) -> terms.any { text.contains(it) } }.map { it.first }
+                    put(JSONObject()
+                        .put("sourceId", candidate.id)
+                        .put("provider", candidate.provider)
+                        .put("technicalSignals", JSONArray(signals))
+                        .put("analysisLevel", "public_metadata_heuristic")
+                        .put("limitations", "No source-code execution, no weights download, no independent architecture verification."))
+                }
+            }
+            val report = JSONObject()
+                .put("schemaVersion", 2)
+                .put("engine", "Zypher Research Engine")
+                .put("runStartedAtEpochMs", startedWall)
+                .put("runEndedAtEpochMs", if (finalStatus == "running") JSONObject.NULL else System.currentTimeMillis())
+                .put("actualElapsedMs", android.os.SystemClock.elapsedRealtime() - startedElapsed)
+                .put("requestedDurationMs", durationMs)
+                .put("status", finalStatus)
+                .put("cyclesCompleted", cycles)
+                .put("sourcesFound", candidates.size)
+                .put("sourcesReviewed", candidates.size)
+                .put("sourcesSkippedOrRejected", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
+                .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
+                .put("technicalAnalysis", technical)
+                .put("errors", JSONArray(errors.toList()))
+                .put("persistence", JSONObject()
+                    .put("reportPath", reportFile.absolutePath)
+                    .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
+                    .put("reportSaved", true))
+                .put("scopeNote", "Metadata-first research only. Technical signals are heuristic, not verified architecture claims. Model weights and executable source code are never downloaded or run.")
+            val atomic = AtomicFile(reportFile)
+            var stream: java.io.FileOutputStream? = null
+            try {
+                stream = atomic.startWrite()
+                stream.write(report.toString(2).toByteArray(StandardCharsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (failure: Throwable) {
+                if (stream != null) atomic.failWrite(stream)
+                throw failure
+            }
+        }
+
+        try {
+            while (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                cycles++
+                val result = runCatching { discover(filesDir, 25) }
+                result.onSuccess { report ->
+                    report.candidates.forEach { candidate ->
+                        reviewed.putIfAbsent("${candidate.provider}:${candidate.id}", candidate)
+                    }
+                    errors.addAll(report.errors)
+                }.onFailure { errors += safeError(it) }
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+                val percent = (elapsed * 100L / durationMs).toInt().coerceIn(0, 99)
+                val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
+                onProgress("Forschungszyklus $cycles · ${reviewed.size} Quellen geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
+                persist("running")
+                if (elapsed < durationMs && !shouldStop()) {
+                    try {
+                        Thread.sleep(minOf(30_000L, durationMs - elapsed))
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                        status = "interrupted_partial"
+                        break
+                    }
+                }
+            }
+            if (shouldStop()) status = "stopped_partial"
+            else if (interrupted) status = "interrupted_partial"
+            else if (android.os.SystemClock.elapsedRealtime() >= deadline) status = "completed"
+        } catch (error: Throwable) {
+            status = "failed_partial"
+            errors += safeError(error)
+        } finally {
+            persist(status)
+            onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
+        }
+        return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
+    }
+
     private fun discoverGitHub(limit: Int): List<Candidate> {
         val query = URLEncoder.encode("video generation diffusion transformer", "UTF-8")
         val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit",
