@@ -2,13 +2,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-experiment = (JAVA / "LearningExperiment004.kt").read_text(encoding="utf-8")
+experiment = (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment004.kt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Experiment 004 has its own isolated checkpoint directory":
-        'zypher-training/experiments/learning-experiment-004' in main,
+    "Experiment 004 implementation is retained in the archive":
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment004.kt").is_file() and
+        not (JAVA / "LearningExperiment004.kt").exists(),
     "Three distinct rules are trained independently":
         'Rule(1, 0, Color.WHITE' in experiment and
         'Rule(0, 1, Color.rgb(192, 192, 192)' in experiment and
@@ -35,8 +36,8 @@ checks = {
     "Holdout samples are immutable copies and never train weights":
         'TemporalValidationSample(prior.clone(), current.clone())' in learner and
         'if (trainCurrentPair)' in learner,
-    "Only Experiment 004 remains in the active experiment UI":
-        'LEARNING EXPERIMENT 004 STARTEN' in main and
+    "Completed Experiment 004 is not exposed in the public Android UI":
+        'LEARNING EXPERIMENT 004 STARTEN' not in main and
         'LEARNING EXPERIMENT 001 STARTEN' not in main and
         'LEARNING EXPERIMENT 002 STARTEN' not in main and
         'LEARNING EXPERIMENT 003 STARTEN' not in main,
