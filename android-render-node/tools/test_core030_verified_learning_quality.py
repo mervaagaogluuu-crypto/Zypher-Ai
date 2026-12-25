@@ -41,10 +41,7 @@ checks = {
     "Import UI lets the user distinguish quality cohort from ordinary test material":
         "Qualitätsvergleich · wird trainiert" in main and
         "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
-    "Release metadata is Zypher AI 1.27.0 / versionCode 88":
-        bool(re.search(r"\bversionCode\s*=\s*88\b", gradle)) and
-        'versionName = "1.27.0"' in gradle and
-        "versionCode='88' versionName='1.27.0'" in workflow,
+    "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "Superseded frame-dump, old checkpoint, and unused decoder helpers are removed":
         not any(name in service for name in [
             "streamVideoUrl(", "checkStorage(", "extractFrames(", "loadCheckpoint(",
@@ -55,7 +52,7 @@ checks = {
         "import android.media.MediaCodec\n" not in service and "import android.media.Image\n" not in service,
     "Android CI executes the Core 0.30 verified-learning contract":
         "test_core030_verified_learning_quality.py" in workflow and
-        "feat/1.26.0-core-033-learning-experiment-003" in workflow,
+        "'feat/**'" in workflow,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
