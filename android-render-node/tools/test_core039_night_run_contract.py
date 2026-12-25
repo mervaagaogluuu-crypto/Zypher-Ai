@@ -19,6 +19,8 @@ checks = {
     "boot and app replacement restore the schedule": "BOOT_COMPLETED" in manifest and "MY_PACKAGE_REPLACED" in manifest and "NightRunBootReceiver" in manifest,
     "exact-alarm permission and exact scheduling are used when available": "SCHEDULE_EXACT_ALARM" in manifest and "setExactAndAllowWhileIdle" in coordinator and "canScheduleExactAlarms" in coordinator,
     "system permission prompt is not an app activation toggle": "ACTION_REQUEST_SCHEDULE_EXACT_ALARM" in main and "startIfInWindow = true" in main,
+    "boot recovery schedules a deferred start instead of launching a foreground service directly": "System.currentTimeMillis() + 60_000L" in coordinator and "if (startIfInWindow) start(context)" in coordinator,
+
 
     "manual and nightly report separation is documented": "Manual runs keep their own reports" in coordinator and "night-internal" in coordinator and "night-internal" in research_service,
 }
