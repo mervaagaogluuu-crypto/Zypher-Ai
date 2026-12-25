@@ -12,20 +12,20 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 
 checks = {
     "Current Core 0.31 version code and name match": "versionCode = 84" in gradle and 'versionName = "1.23.0"' in gradle,
-    "UI advertises Core 0.30": "CORE 0.30" in main,
+    "UI advertises Core 0.31": "CORE 0.31" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
     "service routes timed autonomous requests into catalog processing": "processAutonomousCatalog(allowMobileData, intentDurationMs)" in service and "EXTRA_RUN_DURATION_MS" in service,
-    "autonomous learning uses a duration deadline and no video-count cap": "while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline)" in service and "MAX_AUTONOMOUS_VIDEOS_PER_RUN = Int.MAX_VALUE" in service and "checkStreamingStorage(allowMobileData)" in service and "MAX_AUTONOMOUS_VIDEO_FILE_BYTES = 100L * 1024L * 1024L" in service,
+    "autonomous learning uses the configured elapsed-time deadline without a video-count cap": "while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)" in service and "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs" in service and "MAX_AUTONOMOUS_VIDEOS_PER_RUN" not in service and "checkStreamingStorage(allowMobileData)" in service,
     "500 frame observations per video are enabled": "FRAMES_PER_CLIP = 500" in service,
     "user can choose a continuous learning duration": "Gewünschte Lernzeit:" in main and "durationSlider" in main and "EXTRA_RUN_DURATION_MS" in main,
     "Internet Archive pagination advances beyond the first page": "&rows=$limit&page=$page&output=json" in catalog,
     "Internet Archive Advanced Search adapter exists": "archive.org/advancedsearch.php" in catalog and "archive.org/metadata/" in catalog,
     "Wikimedia Commons MediaWiki search adapter exists": "commons.wikimedia.org/w/api.php" in catalog and "generator=search" in catalog,
     "only explicitly supported permissive licenses are accepted": "creativecommons.org/licenses/by/4.0" in catalog and "creativecommons.org/licenses/by-sa/4.0" in catalog and "public domain" in catalog,
-    "video candidates require a direct video extension and bounded size": 'name.endsWith(".mp4")' in catalog and "100L * 1024L * 1024L" in catalog,
-    "Commons candidates require requested video MIME and size metadata": "iiprop=url%7Cmime%7Csize%7Cextmetadata" in catalog and 'mime.startsWith("video/")' in catalog and 'bytes !in 1_024L..(100L * 1024L * 1024L)' in catalog,
+    "video candidates require a direct video extension and the duration-derived size ceiling": 'name.endsWith(".mp4")' in catalog and "size in 1_024L..maxFileBytes" in catalog,
+    "Commons candidates require requested video MIME and size metadata within the duration-derived ceiling": "iiprop=url%7Cmime%7Csize%7Cextmetadata" in catalog and 'mime.startsWith("video/")' in catalog and "bytes !in 1_024L..maxFileBytes" in catalog,
     "completed and rejected source IDs are persisted to skip repeat work": "web_catalog_completed_ids" in service and "web_catalog_rejected_ids" in service and "writeCatalogSet(\"web_catalog_seen_media\"" in service and "web_catalog_page" in service and "gsroffset=" in catalog,
     "catalog provenance is retained without raw media": "web_catalog_records" in service and '"raw_video_saved", false' in service and '"frames_saved", false' in service and "catalogCandidate?.license" in service and "catalogCandidate?.sourcePage" in service,
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
@@ -38,4 +38,4 @@ for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
     raise SystemExit("Core 0.21 autonomous discovery contract failed: " + "; ".join(failed))
-print(f"Core 0.30 autonomous discovery contract PASS · {len(checks)} checks")
+print(f"Core 0.31 autonomous discovery contract PASS · {len(checks)} checks")
