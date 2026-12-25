@@ -119,7 +119,6 @@ object NightRunCoordinator {
                 .setAction(ResearchRunService.ACTION_STOP))
         }
 
-        val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val internalVideoReport = File(context.filesDir, "zypher-night-reports/internal/video-$runId.json")
         val latestVideo = if (internalVideoReport.isFile) {
             runCatching { JSONObject(internalVideoReport.readText()) }
