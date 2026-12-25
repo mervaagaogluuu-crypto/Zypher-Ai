@@ -137,6 +137,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_004.py
           python test_learning_experiment_004.py
+      - name: Validate Learning Experiment 005 occluded-motion generalization contract
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_learning_experiment_005.py
+          python test_learning_experiment_005.py
+
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
