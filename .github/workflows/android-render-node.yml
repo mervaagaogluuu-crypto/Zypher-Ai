@@ -379,6 +379,12 @@ jobs:
           grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
+      - name: Validate Core 0.37 independent learning validation
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_core037_independent_learning_validation.py
+          python test_core037_independent_learning_validation.py
       - name: Build debug APK
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
