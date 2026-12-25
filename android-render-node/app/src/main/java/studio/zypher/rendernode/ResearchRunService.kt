@@ -35,6 +35,10 @@ class ResearchRunService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopRequested.set(true)
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("status", "stopping")
+                .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
+                .apply()
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
             if (!running) stopSelf(startId)
             return START_NOT_STICKY
@@ -45,16 +49,31 @@ class ResearchRunService : Service() {
             val duration = intent?.getLongExtra(EXTRA_DURATION_MS, 5L * 60_000L)
                 ?: 5L * 60_000L
             val nightly = intent?.getBooleanExtra(EXTRA_NIGHT_RUN, false) ?: false
+            val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            runPrefs.edit().putString("status", "running").putInt("progress", 0)
+                .putString("message", "Öffentliche KI-Forschung gestartet.")
+                .putBoolean("nightly", nightly).apply()
             worker.execute {
-                runCatching {
+                val result = runCatching {
                     ResearchEngine.runTimed(
                         applicationContext, filesDir, duration, { stopRequested.get() },
                         if (nightly) "night-internal" else "reports"
                     ) { message, progress ->
+                        runPrefs.edit().putInt("progress", progress).putString("message", message).apply()
                         updateNotification("Öffentliche KI-Forschung", message, progress)
                     }
+                }
+                result.onSuccess { report ->
+                    runPrefs.edit().putString("status", report.optString("status"))
+                        .putInt("progress", 100)
+                        .putString("message", "Forschung ${report.optString("status")} · ${report.optInt("sourcesFound")} Quellen · Bericht gespeichert.")
+                        .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
+                        .putLong("finished_at", System.currentTimeMillis()).apply()
                 }.onFailure { error ->
                     persistFailure(error)
+                    runPrefs.edit().putString("status", "failed_partial")
+                        .putString("message", error.message ?: error.javaClass.simpleName)
+                        .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
                 running = false
                 stopSelf(startId)
@@ -123,6 +142,7 @@ class ResearchRunService : Service() {
         const val EXTRA_DURATION_MS = "research_duration_ms"
         const val EXTRA_NIGHT_RUN = "research_night_run"
         private const val CHANNEL_ID = "zypher_public_research"
+        private const val PREFS = "zypher_research_runs"
         private const val NOTIFICATION_ID = 49200
     }
 }
