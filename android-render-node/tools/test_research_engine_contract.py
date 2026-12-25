@@ -20,6 +20,8 @@ checks = {
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
     "timed research writes durable per-run reports": '"zypher-research/$reportSubdirectory"' in source and '"research-$startedWall.json"' in source,
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
+    "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
+
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
     "catalog preserves prior source records across scans": "mergedCatalog" in source and "mergedCatalog.values" in source and "research-catalog.json" in source,
