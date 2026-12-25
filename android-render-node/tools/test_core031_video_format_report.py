@@ -47,6 +47,8 @@ checks = {
         "Diffusions-" in service and "Prompt-Inferenz" in service and
         "Exportkette fehlt noch" in service and
         "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
+    "CPU wake lock covers the full six-hour autonomous training window with margin":
+        "acquire(7L * 60L * 60L * 1000L)" in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
