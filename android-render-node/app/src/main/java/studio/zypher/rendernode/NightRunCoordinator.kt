@@ -1,0 +1,169 @@
+package studio.zypher.rendernode
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Duration
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * Default-on daily shared window. Android idle/OEM policies can delay inexact alarms;
+ * every run records actual start/end and the 06:05 finalizer marks missing results partial.
+ */
+object NightRunCoordinator {
+    private const val PREFS = "zypher_night_run"
+    private const val ACTION_START = "studio.zypher.rendernode.action.NIGHT_START"
+    private const val ACTION_FINISH = "studio.zypher.rendernode.action.NIGHT_FINISH"
+    private const val START_REQUEST = 49210
+    private const val FINISH_REQUEST = 49211
+    private val zone: ZoneId = ZoneId.of("Europe/Berlin")
+
+    fun schedule(context: Context) {
+        val now = ZonedDateTime.now(zone)
+        val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+        val finish = if (now.hour < 6) now.toLocalDate().atTime(6, 5).atZone(zone)
+            else now.toLocalDate().plusDays(1).atTime(6, 5).atZone(zone)
+        scheduleAlarm(context, ACTION_START, nextMidnight.toInstant().toEpochMilli(), START_REQUEST)
+        scheduleAlarm(context, ACTION_FINISH, finish.toInstant().toEpochMilli(), FINISH_REQUEST)
+    }
+
+    private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
+        val pending = PendingIntent.getBroadcast(
+            context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+    }
+
+    fun start(context: Context) {
+        val now = ZonedDateTime.now(zone)
+        if (now.hour !in 0..5) {
+            schedule(context)
+            return
+        }
+        val finishAt = now.toLocalDate().atTime(6, 0).atZone(zone)
+        val duration = Duration.between(now, finishAt).toMillis().coerceAtLeast(60_000L)
+        val startedAt = System.currentTimeMillis()
+        val runId = "night-$startedAt"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("run_id", runId)
+            .putLong("started_at", startedAt)
+            .putString("status", "running")
+            .apply()
+
+        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
+            .setAction(OnDeviceVideoTrainingService.ACTION_START)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+        val researchIntent = Intent(context, ResearchRunService::class.java)
+            .setAction(ResearchRunService.ACTION_START)
+            .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
+        runCatching { context.startForegroundService(videoIntent) }
+            .onFailure { saveStartError(context, "video", it) }
+        runCatching { context.startForegroundService(researchIntent) }
+            .onFailure { saveStartError(context, "research", it) }
+
+        // Re-arm the 06:05 finalizer for the same local calendar day.
+        scheduleAlarm(context, ACTION_FINISH, now.toLocalDate().atTime(6, 5).atZone(zone).toInstant().toEpochMilli(), FINISH_REQUEST)
+    }
+
+    private fun saveStartError(context: Context, component: String, error: Throwable) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("start_error_$component", error.message ?: error.javaClass.simpleName)
+            .apply()
+    }
+
+    fun finish(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val runId = prefs.getString("run_id", null) ?: run {
+            schedule(context)
+            return
+        }
+        // Request clean stops. Services also have their own deadline at 06:00.
+        runCatching {
+            context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
+                .setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+        }
+        runCatching {
+            context.startService(Intent(context, ResearchRunService::class.java)
+                .setAction(ResearchRunService.ACTION_STOP))
+        }
+
+        val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val trainingHistory = runCatching {
+            JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
+        }.getOrElse { JSONArray() }
+        val latestVideo = trainingHistory.optJSONObject(trainingHistory.length() - 1) ?: JSONObject()
+        val researchFiles = File(context.filesDir, "zypher-research/reports").listFiles()
+            ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        val latestResearch = researchFiles.firstOrNull()?.let {
+            runCatching { JSONObject(it.readText()) }.getOrElse { JSONObject().put("status", "report_unreadable") }
+        } ?: JSONObject().put("status", "missing")
+        val end = System.currentTimeMillis()
+        val started = prefs.getLong("started_at", end)
+        val videoState = trainingPrefs.getString("status", "unknown") ?: "unknown"
+        val researchState = latestResearch.optString("status", "unknown")
+        val complete = videoState == "completed" && researchState == "completed"
+        val report = JSONObject()
+            .put("schemaVersion", 1)
+            .put("reportType", "combined_autonomous_night_run")
+            .put("runId", runId)
+            .put("timezone", "Europe/Berlin")
+            .put("scheduledWindow", "00:00-06:00")
+            .put("startedAtEpochMs", started)
+            .put("endedAtEpochMs", end)
+            .put("actualElapsedMs", end - started)
+            .put("status", if (complete) "completed" else "partial_or_interrupted")
+            .put("videoLearning", JSONObject()
+                .put("status", videoState)
+                .put("latestRun", latestVideo)
+                .put("checkpointPath", File(context.filesDir, "zypher-training/streaming-checkpoint.json").absolutePath))
+            .put("publicAiResearch", latestResearch)
+            .put("errors", JSONArray().apply {
+                listOf("video", "research").forEach { key ->
+                    prefs.getString("start_error_$key", null)?.let { put("$key start: $it") }
+                }
+                trainingPrefs.getString("last_error", null)?.let { put("video: $it") }
+                if (researchState != "completed") put("research final status: $researchState")
+            })
+            .put("device", JSONObject()
+                .put("availableStorageBytes", context.filesDir.usableSpace)
+                .put("totalStorageBytes", context.filesDir.totalSpace))
+            .put("reportRule", "Only the shared 00:00-06:00 autonomous run is represented by this combined report. Manual runs keep their own reports.")
+        val directory = File(context.filesDir, "zypher-night-reports").apply { mkdirs() }
+        val file = File(directory, "combined-$runId.json")
+        runCatching { file.writeText(report.toString(2)) }
+        prefs.edit().putString("status", report.optString("status"))
+            .putLong("ended_at", end).putString("combined_report_path", file.absolutePath).apply()
+        schedule(context)
+    }
+}
+
+class NightRunAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        when (intent?.action) {
+            "studio.zypher.rendernode.action.NIGHT_START" -> NightRunCoordinator.start(context)
+            "studio.zypher.rendernode.action.NIGHT_FINISH" -> NightRunCoordinator.finish(context)
+        }
+    }
+}
+
+class NightRunBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            NightRunCoordinator.schedule(context)
+        }
+    }
+}
