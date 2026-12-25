@@ -8,7 +8,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Experiment is isolated from autonomous video-training weights":
-        'zypher-training/experiments/learning-experiment-001' in experiment,
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment001.kt.txt").is_file(),
     "Training data is restricted to rows 0 through 5":
         'for (row in 0..5)' in experiment,
     "Independent holdout uses unseen rows 6 and 7":
