@@ -135,6 +135,11 @@ object NightRunCoordinator {
         val scheduledEnd = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(started), zone)
             .toLocalDate().atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
         val end = minOf(System.currentTimeMillis(), scheduledEnd)
+        if (latestResearch.optString("status") == "running") {
+            latestResearch.put("status", "interrupted_partial")
+                .put("runEndedAtEpochMs", end)
+                .put("partialReason", "Forschungsdienst war zum gemeinsamen Nachtfenster-Ende noch aktiv; letzter gespeicherter Stand wird als Teilbericht übernommen.")
+        }
         val videoState = latestVideo.optString("status", "missing")
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
