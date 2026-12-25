@@ -390,6 +390,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_core037_independent_learning_validation.py
           python test_core037_independent_learning_validation.py
+      - name: Validate Core 0.39 GPU delegate proof contract
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_core039_gpu_delegate_contract.py
+          python test_core039_gpu_delegate_contract.py
+
       - name: Build debug APK
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
