@@ -48,7 +48,7 @@ class ResearchRunService : Service() {
             worker.execute {
                 runCatching {
                     ResearchEngine.runTimed(
-                        filesDir, duration, { stopRequested.get() },
+                        applicationContext, filesDir, duration, { stopRequested.get() },
                         if (nightly) "night-internal" else "reports"
                     ) { message, progress ->
                         updateNotification("Öffentliche KI-Forschung", message, progress)
