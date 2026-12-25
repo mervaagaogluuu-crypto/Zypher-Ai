@@ -1024,7 +1024,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.30").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.31").setMessage(details)
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
