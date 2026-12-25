@@ -1118,6 +1118,29 @@ class MainActivity : Activity() {
                 }
             }, "zypher-continuous-learning-007-100").start()
         })
+        onDeviceCard.addView(action("UNABHÄNGIGE LERNVALIDIERUNG STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "Unabhängige Holdout-Prüfung läuft lokal und verändert das Modell nicht …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    IndependentLearningValidation(File(filesDir, "zypher-training")).run().asReport()
+                }.getOrElse { error ->
+                    "UNABHÄNGIGE LERNVALIDIERUNG · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Unabhängige Lernvalidierung").setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher unabhängige Lernvalidierung", report))
+                        }.show()
+                }
+            }, "zypher-independent-learning-validation").start()
+        })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
                 org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
