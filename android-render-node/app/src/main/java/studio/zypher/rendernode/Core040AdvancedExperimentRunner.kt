@@ -86,18 +86,18 @@ internal object Core040AdvancedExperimentRunner {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             learner.beginClip()
             var framesPresented = 0
-            // A bounded, deterministic workload scales with the declared multiplier.
-            // Keep the 12,000-pair per-stage safety cap explicit: capped stages remain PARTIAL.
+            // The requested curriculum workload is no longer truncated by an arbitrary
+            // per-stage transition cap. Work is checkpointed in small chunks and can be
+            // interrupted by cancellation or thermal protection.
             val requestedTransitions = (units * stage.multiplier).toInt().coerceAtLeast(1)
-            val chunkLimit = min(requestedTransitions, 12000)
-            for (index in 0..chunkLimit) {
+            for (index in 0 until requestedTransitions) {
                 if (cancelled.get()) break
                 drawSyntheticFrame(canvas, paint, trainRandom, stage, index, units)
                 learner.observeWithHoldout(bitmap, true)
                 framesPresented++
                 if (index % 128 == 127) {
                     learner.save()
-                    progress("Experiment ${stage.id}: ${(index + 1).coerceAtMost(chunkLimit)}/$requestedTransitions Übergänge angefordert")
+                    progress("Experiment ${stage.id}: ${index + 1}/$requestedTransitions Übergänge abgeschlossen")
                 }
             }
             learner.endClip()
