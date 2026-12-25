@@ -24,7 +24,7 @@ checks = {
     "model status displays size, steps, parameter changes, hashes and reload verification": all(token in main for token in ["Modellgröße:", "Trainingsschritte:", "Veränderte Parameter", "Gespeicherter Modellhash:", "Hash nach erneutem Laden:", "Wiederherstellung geprüft:"]),
     "launcher manifest points to adaptive icon resources": 'android:icon="@mipmap/ic_launcher"' in manifest and 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest,
     "adaptive launcher icon and violet Z foreground assets exist": icon.is_file() and icon_round.is_file() and foreground.is_file() and colors.is_file(),
-    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow and "feat/1.26.0-core-033-learning-experiment-003" in workflow,
+    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow and "feat/1.27.0-core-035-ingestion-reliability" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
