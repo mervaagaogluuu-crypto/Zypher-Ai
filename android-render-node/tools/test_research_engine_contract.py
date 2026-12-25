@@ -21,6 +21,9 @@ checks = {
     "timed research writes durable per-run reports": '"zypher-research/reports"' in source and '"research-$startedWall.json"' in source,
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
+    "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
+    "manual and nightly reports use separate durable destinations": '"reports", "night-internal"' in source and 'File(filesDir, "zypher-research/$reportSubdirectory")' in source,
+
     "research duration and stop control are exposed in the app": "FORSCHUNG STOPPEN" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and "duration_minutes" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
 
 }
