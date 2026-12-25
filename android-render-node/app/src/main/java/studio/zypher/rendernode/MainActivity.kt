@@ -873,8 +873,35 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
+        val nightRunPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        val nightRunEnabled = nightRunPrefs.getBoolean("enabled", false)
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · GEMEINSAME AKTIVIERUNG", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Ein Schalter aktiviert Videolernen und öffentliche KI-Forschung gemeinsam. Danach laufen beide Aufgaben täglich von 00:00 bis 06:00 Uhr (Europe/Berlin). WLAN wird standardmäßig verwendet; Android-Energiesparregeln können den Start verzögern.", 12f))
+        onDeviceCard.addView(action(if (nightRunEnabled) "NACHTLAUF AKTIV · DEAKTIVIEREN" else "NACHTLAUF AKTIVIEREN") {
+            val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+            val enabled = prefs.getBoolean("enabled", false)
+            if (!enabled) {
+                AlertDialog.Builder(this)
+                    .setTitle("Autonomen Nachtlauf aktivieren?")
+                    .setMessage("Ich bestätige, dass Zypher AI täglich von 00:00 bis 06:00 Uhr (Europe/Berlin) beide Aufgaben parallel ausführen darf:\n\n• Autonomes Videolernen auf diesem Gerät\n• Recherche öffentlich verfügbarer KI-Modelle und technischer Informationen\n\nDie Aktivierung bleibt über App-Neustarts und Updates gespeichert. Beide Ergebnisse werden morgens in einem gemeinsamen Abschlussbericht zusammengeführt. WLAN wird standardmäßig verwendet; mobile Daten werden nicht freigegeben.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Beide Aufgaben aktivieren") { _, _ ->
+                        prefs.edit().putBoolean("enabled", true).putLong("consent_at", System.currentTimeMillis()).apply()
+                        NightRunCoordinator.schedule(this, startIfInWindow = true)
+                        recreate()
+                    }.show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Nachtlauf deaktivieren?")
+                    .setMessage("Der tägliche gemeinsame Start wird deaktiviert. Bereits laufende Aufgaben werden nicht automatisch durch diese Einstellung beendet.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Deaktivieren") { _, _ ->
+                        prefs.edit().putBoolean("enabled", false).apply()
+                        NightRunCoordinator.schedule(this)
+                        recreate()
+                    }.show()
+            }
+        })
         onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
