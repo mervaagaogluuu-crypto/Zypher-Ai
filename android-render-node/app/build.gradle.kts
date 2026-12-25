@@ -1,10 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val zypherRelease = java.util.Properties().apply {
-    rootProject.file("release.properties").inputStream().use { load(it) }
+val zypherRelease = Properties().also { properties ->
+    rootProject.file("release.properties").inputStream().use { input -> properties.load(input) }
 }
 val zypherAppVersion = zypherRelease.getProperty("APP_VERSION")
 val zypherVersionCode = zypherRelease.getProperty("VERSION_CODE").toInt()
