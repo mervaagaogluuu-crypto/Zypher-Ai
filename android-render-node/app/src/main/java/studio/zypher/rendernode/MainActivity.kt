@@ -888,28 +888,13 @@ class MainActivity : Activity() {
             "Webimport: direkte öffentliche Video-Datei-URLs. Die Quelle wird temporär heruntergeladen, lokal dekodiert und danach gelöscht. Normale Webseiten-Links und Plattformseiten benötigen eigene, erlaubte Quelladapter.",
             12f, 0xFF9BAAC0.toInt()
         ))
-        advancedTrainingOptions.addView(action("STREAMING-LERNTEST STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            beginTrainingStatus("Streaming-Lernlauf wird gestartet", "Neuer Lauf angefordert. Warte auf den Android-Trainingsdienst …")
-            val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-                .setAction(OnDeviceVideoTrainingService.ACTION_START)
-                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
-            try {
-                startForegroundService(startIntent)
-            } catch (error: Exception) {
-                setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
-            }
-        })
+
         onDeviceCard.addView(action("WEITERE IMPORTOPTIONEN ANZEIGEN") {
             val show = advancedTrainingOptions.visibility != View.VISIBLE
             advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
         })
         onDeviceCard.addView(advancedTrainingOptions)
-        onDeviceCard.addView(action("STREAMING PAUSIEREN") {
+        onDeviceCard.addView(action("LERNLAUF PAUSIEREN") {
             val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
             try {
@@ -1087,59 +1072,36 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        onDeviceCard.addView(action("CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN") {
+        onDeviceCard.addView(action("EXPERIMENTE 101–105 STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
                 Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
                 return@action
             }
-            Toast.makeText(this, "94 aufeinanderfolgende Lernexperimente starten lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Experimente 101–105 starten lokal und bauen auf dem Checkpoint 007–100 auf …", Toast.LENGTH_LONG).show()
             Thread({
                 val report = runCatching {
-                    ContinuousLearningChallenge(
+                    LearningExperiments101To105(
                         File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
                     ) { completed, total, stage ->
                         runOnUiThread {
-                            setStatus("Continuous Learning · Experiment $stage · $completed/$total", completed * 100 / total)
+                            setStatus("Lernexperimente · $stage · $completed/$total", completed * 100 / total)
                         }
                     }.run().asReport()
                 }.getOrElse { error ->
-                    "CONTINUOUS LEARNING CHALLENGE · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                    "EXPERIMENTE 101–105 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
                 }
                 runOnUiThread {
                     AlertDialog.Builder(this)
-                        .setTitle("Continuous Learning · 007–100")
+                        .setTitle("Lernexperimente · 101–105")
                         .setMessage(report)
                         .setPositiveButton("Schließen", null)
                         .setNeutralButton("Bericht kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Continuous Learning Challenge", report))
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 101–105", report))
                         }.show()
                 }
-            }, "zypher-continuous-learning-007-100").start()
-        })
-        onDeviceCard.addView(action("UNABHÄNGIGE LERNVALIDIERUNG STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            Toast.makeText(this, "Unabhängige Holdout-Prüfung läuft lokal und verändert das Modell nicht …", Toast.LENGTH_LONG).show()
-            Thread({
-                val report = runCatching {
-                    IndependentLearningValidation(File(filesDir, "zypher-training")).run().asReport()
-                }.getOrElse { error ->
-                    "UNABHÄNGIGE LERNVALIDIERUNG · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
-                }
-                runOnUiThread {
-                    AlertDialog.Builder(this).setTitle("Unabhängige Lernvalidierung").setMessage(report)
-                        .setPositiveButton("Schließen", null)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher unabhängige Lernvalidierung", report))
-                        }.show()
-                }
-            }, "zypher-independent-learning-validation").start()
+            }, "zypher-learning-experiments-101-105").start()
         })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
