@@ -31,7 +31,7 @@ automatic_repairs = []
 
 # A stale branch reference inside a compatibility test is a narrowly safe
 # repair when it targets this exact app release and differs only in Core digits.
-branch_pattern = re.compile(r"feat/" + re.escape(version_name) + r"-core-\\d+")
+branch_pattern = re.compile(r"feat/" + re.escape(version_name) + r"-core-\d+")
 for test in sorted((ROOT / "tools").glob("test_*.py")):
     original = test.read_text(encoding="utf-8")
     repaired, count = branch_pattern.subn(branch, original)
