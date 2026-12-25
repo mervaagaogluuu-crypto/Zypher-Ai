@@ -124,6 +124,17 @@ object NightRunCoordinator {
             runCatching { JSONObject(internalVideoReport.readText()) }
                 .getOrElse { JSONObject().put("status", "report_unreadable").put("error", it.message ?: "Video report unreadable") }
         } else JSONObject().put("status", "missing")
+        val videoCheckpointFile = File(context.filesDir, "zypher-training/streaming-checkpoint.json")
+        val videoCheckpoint = runCatching {
+            if (videoCheckpointFile.isFile) JSONObject(videoCheckpointFile.readText()) else JSONObject()
+        }.getOrElse { JSONObject() }
+        val checkpointRecords = videoCheckpoint.optJSONArray("records") ?: JSONArray()
+        val runBeforeSteps = latestVideo.optLong("training_steps_before", 0L)
+        val runProvenanceRecords = JSONArray()
+        for (index in 0 until checkpointRecords.length()) {
+            val record = checkpointRecords.optJSONObject(index) ?: continue
+            if (record.optLong("training_steps_after_clip", 0L) > runBeforeSteps) runProvenanceRecords.put(record)
+        }
         val researchFiles = File(context.filesDir, "zypher-research/night-internal").listFiles()
             ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
                 it.lastModified() >= prefs.getLong("started_at", 0L) }
@@ -178,7 +189,8 @@ object NightRunCoordinator {
             .put("videoLearning", JSONObject()
                 .put("status", videoState)
                 .put("latestRun", latestVideo)
-                .put("checkpointPath", File(context.filesDir, "zypher-training/streaming-checkpoint.json").absolutePath))
+                .put("provenanceRecords", runProvenanceRecords)
+                .put("checkpointPath", videoCheckpointFile.absolutePath))
             .put("publicAiResearch", latestResearch)
             .put("researchTransfer", JSONObject()
                 .put("downloadedModelOrArchiveFiles", 0)
