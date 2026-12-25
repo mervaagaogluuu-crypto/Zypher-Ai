@@ -45,6 +45,14 @@ checks = {
         bool(re.search(r"\bversionCode\s*=\s*83\b", gradle)) and
         'versionName = "1.22.0"' in gradle and
         "versionCode='83' versionName='1.22.0'" in workflow,
+    "Superseded frame-dump, old checkpoint, and unused decoder helpers are removed":
+        not any(name in service for name in [
+            "streamVideoUrl(", "checkStorage(", "extractFrames(", "loadCheckpoint(",
+            "saveCheckpoint(", "extractFramesWithMediaCodec(", "decodeWithMediaCodec(",
+            "writeYuvImageFrame("
+        ]) and "fun observe(bitmap: Bitmap)" not in learner,
+    "Unused MediaCodec and Image imports are absent from the training service":
+        "import android.media.MediaCodec\n" not in service and "import android.media.Image\n" not in service,
     "Android CI executes the Core 0.30 verified-learning contract":
         "test_core030_verified_learning_quality.py" in workflow and
         "feat/1.22.0-core-030-verified-learning-quality-cohort" in workflow,
