@@ -791,6 +791,34 @@ class MainActivity : Activity() {
         val onDeviceCard = card()
         onDeviceCard.addView(text("ON-DEVICE · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Alles läuft lokal auf deinem Smartphone. Vor dem Start werden WLAN, Speicher und Akku geprüft.", 12f))
+        onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
+            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
+            val checkpoint = runCatching {
+                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
+            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+            val currentSnapshot = learner.captureSnapshot()
+            val savedHash = checkpoint.optString("model_sha256", "")
+            val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
+            val details = buildString {
+                append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
+                append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
+                append("Veränderte Parameter (letzter Clip): ")
+                    .append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("/")
+                    .append(checkpoint.optInt("model_parameter_count", 4160)).append("\n")
+                append("L2-Parameteränderung: ").append(checkpoint.optDouble("model_delta_l2_last_clip", 0.0)).append("\n")
+                append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
+                append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
+                append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
+                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
+            }
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Details kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
+                }.show()
+        })
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
         val trainingElapsed = text("Laufzeit: --:--:--", 14f, 0xFFE6EDF7.toInt())
@@ -1111,34 +1139,6 @@ class MainActivity : Activity() {
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
-                }.show()
-        })
-        onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
-            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
-            val checkpoint = runCatching {
-                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
-            }.getOrElse { JSONObject() }
-            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
-            val currentSnapshot = learner.captureSnapshot()
-            val savedHash = checkpoint.optString("model_sha256", "")
-            val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
-            val details = buildString {
-                append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
-                append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
-                append("Veränderte Parameter (letzter Clip): ")
-                    .append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("/")
-                    .append(checkpoint.optInt("model_parameter_count", 4160)).append("\n")
-                append("L2-Parameteränderung: ").append(checkpoint.optDouble("model_delta_l2_last_clip", 0.0)).append("\n")
-                append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
-                append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
-                append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
-                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
-            }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Details kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
         onDeviceCard.addView(action("EXPERIMENTE 101–105 STARTEN") {
