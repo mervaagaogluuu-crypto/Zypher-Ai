@@ -378,12 +378,7 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun streamVideoUrl(path: String): String {
-        val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-        return "https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded"
-    }
-
-    private fun checkStreamingStorage(allowMobileData: Boolean = false) {
+        private fun checkStreamingStorage(allowMobileData: Boolean = false) {
         val free = filesDir.usableSpace
         if (free < 64L * 1024L * 1024L) {
             throw IllegalStateException("Weniger als 64 MB freier Speicher. Streaming wird vorsorglich gestoppt.")
@@ -1412,28 +1407,7 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun checkStorage(requireWifi: Boolean) {
-        val free = filesDir.usableSpace
-        if (free < 750L * 1024L * 1024L) throw IllegalStateException("Zu wenig freier Speicher. Mindestens 750 MB werden für diesen Durchlauf benötigt.")
-        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        val network = connectivity.activeNetwork
-        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
-        if (requireWifi && (capabilities == null || !capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)))
-            throw IllegalStateException("Bitte mit einem WLAN verbinden. Der Video-Datensatz wird nicht über mobile Daten geladen.")
-        val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = battery?.getIntExtra("level", -1) ?: -1
-        val scale = battery?.getIntExtra("scale", 100) ?: 100
-        val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
-        val batteryStatus = battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
-        val power = getSystemService(POWER_SERVICE) as PowerManager
-        if (percent in 0..24 && !charging) throw IllegalStateException("Akku unter 25 %. Bitte laden und den Import erneut starten.")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
-            throw IllegalStateException("Smartphone ist zu heiß. Abkühlen lassen und später erneut starten.")
-    }
-
-    private fun listDatasetFiles(): List<String> {
+        private fun listDatasetFiles(): List<String> {
         val result = mutableListOf<String>()
         var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
         var pages = 0
@@ -1582,128 +1556,7 @@ class OnDeviceVideoTrainingService : Service() {
         return license
     }
 
-    private fun extractFrames(video: File, clipId: String): Int {
-        val root = File(filesDir, "zypher-training/frames")
-        root.mkdirs()
-        val destination = File(root, clipId)
-        val staging = File(root, ".$clipId.tmp")
-        staging.deleteRecursively()
-        if (!staging.mkdirs() && !staging.isDirectory)
-            throw IllegalStateException("Frame-Zielordner konnte nicht angelegt werden: $clipId")
-
-        val retriever = MediaMetadataRetriever()
-        var durationMs = 0L
-        var mime = "unbekannt"
-        var width = "?"
-        var height = "?"
-        var lastDecodeError: String? = null
-        try {
-            try {
-                retriever.setDataSource(video.absolutePath)
-            } catch (error: Exception) {
-                throw IllegalStateException(
-                    "Android kann den Videostream nicht öffnen: $clipId · ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
-                )
-            }
-            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "unbekannt"
-            width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
-            height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
-            if (durationMs < 250L) {
-                throw IllegalStateException("Clip ist zu kurz oder ohne lesbare Dauer: $clipId · Dauer=${durationMs}ms · MIME=$mime")
-            }
-
-            val count = minOf(FRAMES_PER_CLIP, (durationMs / 250L).toInt().coerceAtLeast(2))
-            val options = intArrayOf(
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                MediaMetadataRetriever.OPTION_CLOSEST,
-                MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
-                MediaMetadataRetriever.OPTION_NEXT_SYNC
-            )
-            for (i in 0 until count) {
-                if (cancelled.get()) throw InterruptedException("Import pausiert")
-                val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
-                var bitmap: Bitmap? = null
-                for (option in options) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        try {
-                            bitmap = retriever.getScaledFrameAtTime(timeUs, option, 384, 384)
-                        } catch (error: Exception) {
-                            lastDecodeError = "Scaled ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
-                        }
-                        // Some Android codec paths expose metadata but fail to return
-                        // scaled frames. Retry the same timestamp through the platform's
-                        // regular decoder before moving to another sync-frame option.
-                        if (bitmap == null) {
-                            try {
-                                bitmap = retriever.getFrameAtTime(timeUs, option)
-                            } catch (error: Exception) {
-                                lastDecodeError = "Unscaled ${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
-                            }
-                        }
-                    } else {
-                        try {
-                            bitmap = retriever.getFrameAtTime(timeUs, option)
-                        } catch (error: Exception) {
-                            lastDecodeError = "${error.javaClass.simpleName}: ${error.message ?: "ohne Detail"}"
-                        }
-                    }
-                    if (bitmap != null) break
-                }
-                if (bitmap == null) continue
-
-                val scaled = if (bitmap.width > 384 || bitmap.height > 384) {
-                    val ratio = minOf(384f / bitmap.width, 384f / bitmap.height)
-                    Bitmap.createScaledBitmap(
-                        bitmap,
-                        (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                        (bitmap.height * ratio).toInt().coerceAtLeast(1),
-                        true
-                    ).also { if (it !== bitmap) bitmap.recycle() }
-                } else bitmap
-                try {
-                    val target = File(staging, "frame_${i.toString().padStart(3, '0')}.jpg")
-                    FileOutputStream(target).use { output ->
-                        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 82, output))
-                            throw IllegalStateException("JPEG-Frame konnte nicht geschrieben werden: $clipId")
-                        output.fd.sync()
-                    }
-                } finally {
-                    scaled.recycle()
-                }
-            }
-
-            var extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
-            var codecDiagnostic = ""
-            if (extracted < 2) {
-                // MetadataRetriever can expose MP4 metadata while returning no frames.
-                val fallback = extractFramesWithMediaCodec(video, staging, count, durationMs, mime)
-                extracted = staging.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
-                codecDiagnostic = fallback.second
-            }
-            if (extracted < 2) {
-                throw IllegalStateException(
-                    "Zu wenige Frames aus $clipId extrahiert: $extracted/$count · Dauer=${durationMs}ms · " +
-                    "MIME=$mime · Auflösung=${width}x$height · Datei=${video.length()} Bytes" +
-                    (lastDecodeError?.let { " · Retriever=$it" } ?: "") +
-                    (codecDiagnostic.takeIf { it.isNotBlank() }?.let { " · MediaCodec=$it" } ?: "")
-                )
-            }
-
-            destination.deleteRecursively()
-            if (!staging.renameTo(destination))
-                throw IllegalStateException("Extrahierte Frames konnten nicht atomar übernommen werden: $clipId")
-            return extracted
-        } catch (error: Throwable) {
-            staging.deleteRecursively()
-            throw error
-        } finally {
-            retriever.release()
-        }
-    }
-
-
-    private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long, mime: String): Pair<Int, String> {
+        private fun extractFramesWithMediaCodec(video: File, staging: File, targetCount: Int, durationMs: Long, mime: String): Pair<Int, String> {
         // Some Android devices select a hardware AVC decoder that accepts the
         // track but cancels its pending output request for unusual/single-sample
         // MP4 files. Retry with Android's software AVC decoders when available.
@@ -1920,30 +1773,7 @@ class OnDeviceVideoTrainingService : Service() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun loadCheckpoint(): JSONObject {
-        val file = File(filesDir, "zypher-training/checkpoint.json")
-        return if (file.isFile) JSONObject(file.readText()) else JSONObject()
-    }
-
-    private fun saveCheckpoint(checkpoint: JSONObject) {
-        val file = File(filesDir, "zypher-training/checkpoint.json")
-        file.parentFile?.mkdirs()
-        val temp = File(file.absolutePath + ".tmp")
-        FileOutputStream(temp).use { out ->
-            out.write(checkpoint.toString().toByteArray(Charsets.UTF_8))
-            out.fd.sync()
-        }
-        try {
-            java.nio.file.Files.move(temp.toPath(), file.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        } catch (error: Exception) {
-            temp.delete()
-            throw IllegalStateException("Checkpoint konnte nicht atomar gespeichert werden.", error)
-        }
-    }
-
-    private fun update(title: String, message: String, progress: Int, status: String) {
+            private fun update(title: String, message: String, progress: Int, status: String) {
         val editor = prefs.edit().putString("title", title).putString("message", message)
             .putInt("progress", progress).putString("status", status)
             .putLong("updated_at", System.currentTimeMillis())
