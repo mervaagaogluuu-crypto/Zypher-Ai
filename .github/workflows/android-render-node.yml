@@ -4,6 +4,7 @@ name: Build Zypher AI 1.23.0 Core 0.31 Inventory-Backed Video Format Reports And
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
 # Core 0.31 release contract updated for versionCode 84 / versionName 1.23.0.
+# Re-run after synchronizing all legacy contract tests with the current release metadata.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
