@@ -62,6 +62,8 @@ internal class ContinuousLearningChallenge(
                 append("Experiment ").append(stage.optInt("experiment")).append(": ")
                     .append(stage.optString("status")).append(" · MSE ")
                     .append("%.6f".format(java.util.Locale.US, stage.optDouble("afterMse")))
+                    .append(" · kumulativ ")
+                    .append("%.6f".format(java.util.Locale.US, stage.optDouble("cumulativeHoldoutMse")))
                     .append(" · Hash ").append(stage.optString("modelHash").take(12)).append("…\n")
             }
         }
@@ -114,6 +116,8 @@ internal class ContinuousLearningChallenge(
                 gainCount++
             }
             allValidation.addAll(heldOut)
+            val cumulativeHoldoutMse = learner.evaluate(afterSnapshot, allValidation)
+                ?: error("Experiment $experiment: kumulativer Holdout nicht auswertbar.")
 
             learner.save()
             val stageDelta = learner.measureChange(stageBefore)
@@ -126,6 +130,7 @@ internal class ContinuousLearningChallenge(
                 .put("holdoutPairs", heldOut.size)
                 .put("beforeMse", beforeMse)
                 .put("afterMse", afterMse)
+                .put("cumulativeHoldoutMse", cumulativeHoldoutMse)
                 .put("gainPercent", gain)
                 .put("changedParameters", stageDelta.changedParameters)
                 .put("modelHash", afterSnapshot.sha256)
