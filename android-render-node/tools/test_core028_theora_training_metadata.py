@@ -43,7 +43,7 @@ checks = {
     "Ogg training uses decoded frame timestamps and actual native duration":
         "theoraFrames.getOrNull(i)?.timestampUs" in service and
         "durationMs = firstFrame.durationUs / 1000L" in service and
-        "activeLearner.observe(scaled)" in service,
+        "activeLearner.observeWithHoldout(scaled, trainPair)" in service,
     "Ogg technical inventory stores native dimensions, duration and frame rate":
         "nativeTheoraDurationUs" in service and "nativeTheoraFrameRateNumerator" in service and
         "nativeTheoraFrameRate" in service,
