@@ -379,6 +379,7 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
+        NightRunCoordinator.schedule(this)
         updateDeviceStatus()
         refreshOnDeviceStatus()
     }
