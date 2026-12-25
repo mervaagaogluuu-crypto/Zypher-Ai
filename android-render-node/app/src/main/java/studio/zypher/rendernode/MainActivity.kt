@@ -1137,6 +1137,37 @@ class MainActivity : Activity() {
                 }
             }, "zypher-learning-experiment-005").start()
         })
+        onDeviceCard.addView(action("CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "93 aufeinanderfolgende Lernexperimente starten lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    ContinuousLearningChallenge(
+                        File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
+                    ) { completed, total, stage ->
+                        runOnUiThread {
+                            setStatus("Continuous Learning · Experiment $stage · $completed/$total", completed * 100 / total)
+                        }
+                    }.run().asReport()
+                }.getOrElse { error ->
+                    "CONTINUOUS LEARNING CHALLENGE · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Continuous Learning · 007–100")
+                        .setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Continuous Learning Challenge", report))
+                        }.show()
+                }
+            }, "zypher-continuous-learning-007-100").start()
+        })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
                 org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
