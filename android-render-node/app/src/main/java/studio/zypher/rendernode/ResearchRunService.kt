@@ -36,6 +36,7 @@ class ResearchRunService : Service() {
         if (intent?.action == ACTION_STOP) {
             stopRequested.set(true)
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
+            if (!running) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!running) {
