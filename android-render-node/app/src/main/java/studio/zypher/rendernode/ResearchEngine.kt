@@ -84,13 +84,26 @@ object ResearchEngine {
             .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
         val directory = File(filesDir, "zypher-research").apply { mkdirs() }
         val destination = File(directory, "research-catalog.json")
+        val mergedCatalog = linkedMapOf<String, JSONObject>()
+        if (destination.isFile) runCatching {
+            val previous = JSONObject(destination.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (index in 0 until previous.length()) {
+                val item = previous.optJSONObject(index) ?: continue
+                val key = "${item.optString("provider")}:${item.optString("id")}"
+                if (key != ":") mergedCatalog[key] = item
+            }
+        }
+        unique.forEach { candidate ->
+            mergedCatalog["${candidate.provider}:${candidate.id}"] = candidate.toJson()
+        }
         val atomic = AtomicFile(destination)
         val bytes = JSONObject()
-            .put("schemaVersion", 1)
+            .put("schemaVersion", 2)
             .put("createdAtEpochMs", System.currentTimeMillis())
             .put("mode", "metadata_only")
-            .put("candidates", JSONArray().apply { unique.forEach { put(it.toJson()) } })
-            .put("errors", JSONArray(errors))
+            .put("candidateCount", mergedCatalog.size)
+            .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
+            .put("lastScanErrors", JSONArray(errors))
             .toString(2).toByteArray(StandardCharsets.UTF_8)
         var stream: java.io.FileOutputStream? = null
         try {
