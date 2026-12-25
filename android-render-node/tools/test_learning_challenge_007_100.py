@@ -31,6 +31,9 @@ checks = {
         '"beforeMse", beforeMse' in challenge and
         '"afterMse", afterMse' in challenge and
         '"modelHash", afterSnapshot.sha256' in challenge,
+    "Cumulative holdout is re-evaluated to expose forgetting":
+        "allValidation.addAll(heldOut)" in challenge and
+        '"cumulativeHoldoutMse", cumulativeHoldoutMse' in challenge,
     "Progress reports all completed stages":
         "onProgress(experiment - FIRST_EXPERIMENT + 1, TOTAL_EXPERIMENTS, experiment)" in challenge,
     "Checkpoint is reloaded and hash compared":
