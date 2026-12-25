@@ -683,6 +683,7 @@ class OnDeviceVideoTrainingService : Service() {
         autonomousMaxVideoBytes = maxVideoBytes
         autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
+        prefs.edit().putInt("autonomous_catalog_search_pages", 0).putInt("autonomous_catalog_candidates_found", 0).putInt("autonomous_download_attempts", 0).putLong("autonomous_partial_download_bytes", 0L).apply()
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
         // Core 0.26 permanently rejected Ogg files before the native Theora path was verified.
@@ -715,6 +716,8 @@ class OnDeviceVideoTrainingService : Service() {
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             checkStreamingStorage(allowMobileData)
             val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
+            prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + 1)
+                .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size).apply()
             if (candidates.isEmpty()) {
                 emptyPages++
                 page++
@@ -732,6 +735,7 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 try {
                     checkStreamingStorage(allowMobileData)
+                    prefs.edit().putInt("autonomous_download_attempts", prefs.getInt("autonomous_download_attempts", 0) + 1).apply()
                     val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate)
                     val seenHashes = readCatalogSet("web_catalog_seen_sha256")
                     seenHashes.add(contentSha256)
@@ -789,9 +793,11 @@ class OnDeviceVideoTrainingService : Service() {
         val afterTrainingSteps = afterLearner.trainingSteps
         val afterModelBytes = afterLearner.modelBytes()
         val afterModelHash = afterSnapshot.sha256
-        val parametersChangedLastClip = finalCheckpoint.optInt("model_changed_parameters_last_clip", 0)
-        val parameterCount = finalCheckpoint.optInt("model_parameter_count", 4160)
-        val parameterDeltaL2 = finalCheckpoint.optDouble("model_delta_l2_last_clip", 0.0)
+        val hasNewTrainingRecord = afterTrainingSteps > beforeTrainingSteps && trained > 0
+        // Prevent stale last-clip values from a previous run appearing as current learning.
+        val parametersChangedLastClip = if (hasNewTrainingRecord) finalCheckpoint.optInt("model_changed_parameters_last_clip", 0) else 0
+        val parameterCount = if (hasNewTrainingRecord) finalCheckpoint.optInt("model_parameter_count", 4160) else 0
+        val parameterDeltaL2 = if (hasNewTrainingRecord) finalCheckpoint.optDouble("model_delta_l2_last_clip", 0.0) else 0.0
         val records = finalCheckpoint.optJSONArray("records") ?: JSONArray()
         var validationSamples = 0
         var validationBeforeTotal = 0.0
@@ -818,7 +824,11 @@ class OnDeviceVideoTrainingService : Service() {
             .put("started_at", System.currentTimeMillis() - elapsedMs)
             .put("finished_at", System.currentTimeMillis())
             .put("duration_ms", elapsedMs)
-            .put("status", if (cancelled.get()) "paused" else "completed")
+            .put("status", when { cancelled.get() -> "paused"; trained > 0 && afterTrainingSteps > beforeTrainingSteps -> "completed"; else -> "completed_without_training" })
+            .put("catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0))
+            .put("catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0))
+            .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
+            .put("partial_download_bytes", prefs.getLong("autonomous_partial_download_bytes", 0L))
             .put("videos_trained", trained)
             .put("videos_skipped", skipped)
             .put("failures", failed)
@@ -867,11 +877,13 @@ class OnDeviceVideoTrainingService : Service() {
             tempReportFile.delete()
         }
         val summary = trained.toString() + " Videos gelernt · " + skipped + " bekannte Treffer übersprungen · " +
-            failed + " Fehler · Laufzeit " + elapsed + " Min. · +" + (afterTrainingSteps - beforeTrainingSteps).coerceAtLeast(0L) + " Lernschritte"
+            failed + " Fehler · " + prefs.getInt("autonomous_catalog_candidates_found", 0) + " Kandidaten gefunden · " +
+            prefs.getInt("autonomous_download_attempts", 0) + " Downloadversuche · Laufzeit " + elapsed + " Min. · +" +
+            (afterTrainingSteps - beforeTrainingSteps).coerceAtLeast(0L) + " Lernschritte"
         autonomousDeadlineElapsedRealtime = Long.MAX_VALUE
         update(if (cancelled.get()) "Autonomes Lernen pausiert" else "Autonomes Lernen beendet",
             summary + if (lastFailure.isBlank()) "" else " Letzter Fehler: " + lastFailure.take(180),
-            100, if (cancelled.get()) "paused" else "completed")
+            100, when { cancelled.get() -> "paused"; trained > 0 && afterTrainingSteps > beforeTrainingSteps -> "completed"; else -> "completed_without_training" })
     }
 
     private fun readCatalogSet(key: String): MutableSet<String> {
