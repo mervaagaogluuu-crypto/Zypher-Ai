@@ -55,7 +55,7 @@ checks = {
         "import android.media.MediaCodec\n" not in service and "import android.media.Image\n" not in service,
     "Android CI executes the Core 0.30 verified-learning contract":
         "test_core030_verified_learning_quality.py" in workflow and
-        "feat/1.25.0-core-032-learning-experiment-001" in workflow,
+        "feat/1.25.0-core-033-learning-experiment-003" in workflow,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
