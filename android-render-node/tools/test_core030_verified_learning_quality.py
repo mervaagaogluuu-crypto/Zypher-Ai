@@ -41,7 +41,7 @@ checks = {
     "Import UI lets the user distinguish quality cohort from ordinary test material":
         "Qualitätsvergleich · wird trainiert" in main and
         "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
-    "Release metadata is Zypher AI 1.22.0 / versionCode 83":
+    "Release metadata is Zypher AI 1.23.0 / versionCode 84":
         bool(re.search(r"\bversionCode\s*=\s*84\b", gradle)) and
         'versionName = "1.23.0"' in gradle and
         "versionCode='84' versionName='1.23.0'" in workflow,
