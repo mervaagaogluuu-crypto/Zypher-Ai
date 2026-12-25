@@ -22,6 +22,8 @@ checks = {
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
+    "catalog preserves prior source records across scans": "mergedCatalog" in source and "mergedCatalog.values" in source and "research-catalog.json" in source,
+
     "manual and nightly reports use separate durable destinations": '"reports", "night-internal"' in source and 'File(filesDir, "zypher-research/$reportSubdirectory")' in source,
     "research enforces storage, memory, thermal and battery safety": "filesDir.usableSpace" in source and "memory.availMem" in source and "THERMAL_STATUS_SEVERE" in source and "BATTERY_PROPERTY_CAPACITY" in source,
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
