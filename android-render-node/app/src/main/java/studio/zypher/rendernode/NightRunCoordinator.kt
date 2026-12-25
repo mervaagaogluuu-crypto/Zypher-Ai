@@ -109,6 +109,7 @@ object NightRunCoordinator {
             schedule(context)
             return
         }
+        val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         // Request clean stops. Services also have their own deadline at 06:00.
         runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
@@ -152,7 +153,8 @@ object NightRunCoordinator {
                 .put("runEndedAtEpochMs", end)
                 .put("partialReason", "Forschungsdienst war zum gemeinsamen Nachtfenster-Ende noch aktiv; letzter gespeicherter Stand wird als Teilbericht übernommen.")
         }
-        val videoState = latestVideo.optString("status", "missing")
+        val runtimeVideoState = trainingPrefs.getString("status", "missing") ?: "missing"
+        val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
         val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -190,6 +192,12 @@ object NightRunCoordinator {
             .put("videoLearning", JSONObject()
                 .put("status", videoState)
                 .put("latestRun", latestVideo)
+                .put("runtimeStatus", JSONObject()
+                    .put("status", runtimeVideoState)
+                    .put("progressPercent", trainingPrefs.getInt("progress", 0))
+                    .put("runId", trainingPrefs.getString("run_id", ""))
+                    .put("trainingSteps", videoCheckpoint.optLong("training_steps", 0L))
+                    .put("modelSha256", videoCheckpoint.optString("model_sha256", "")))
                 .put("provenanceRecords", runProvenanceRecords)
                 .put("checkpointPath", videoCheckpointFile.absolutePath))
             .put("publicAiResearch", latestResearch)
