@@ -23,6 +23,7 @@ internal class ContinuousLearningChallenge(
         const val LAST_EXPERIMENT = 100
         const val TOTAL_EXPERIMENTS = LAST_EXPERIMENT - FIRST_EXPERIMENT + 1
         private const val SIDE = 8
+        private const val MAX_CUMULATIVE_HOLDOUT = 384
     }
 
     private enum class Family {
@@ -141,6 +142,16 @@ internal class ContinuousLearningChallenge(
                 gainCount++
             }
             allValidation.addAll(heldOut)
+            // Bound cumulative evaluation cost on the phone while retaining samples
+            // spread across the entire history, rather than only the newest stages.
+            if (allValidation.size > MAX_CUMULATIVE_HOLDOUT) {
+                val stride = allValidation.size.toDouble() / MAX_CUMULATIVE_HOLDOUT
+                val representative = List(MAX_CUMULATIVE_HOLDOUT) { index ->
+                    allValidation[(index * stride).toInt().coerceAtMost(allValidation.lastIndex)]
+                }
+                allValidation.clear()
+                allValidation.addAll(representative)
+            }
             val cumulativeHoldoutMse = learner.evaluate(afterSnapshot, allValidation)
                 ?: error("Experiment $experiment: kumulativer Holdout nicht auswertbar.")
 
@@ -215,9 +226,6 @@ internal class ContinuousLearningChallenge(
             in 76..85 -> Profile(Family.MIXED_SCENES, 4, 3, 12, 5, true, true, true)
             in 86..95 -> Profile(Family.TRANSFER, 4, 3, 14, 5, true, true, true)
             else -> Profile(Family.FINAL, 4, 3, 16, 6, true, true, true)
-        }.let { profile ->
-            // Small deterministic variation prevents 94 repetitions of one fixed seed.
-            profile.copy(maxSpeed = minOf(3, profile.maxSpeed + if (ordinal % 4 == 3) 0 else 0))
         }
     }
 
