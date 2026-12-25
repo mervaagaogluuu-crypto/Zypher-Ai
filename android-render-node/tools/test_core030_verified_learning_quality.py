@@ -41,8 +41,8 @@ checks = {
     "Import UI lets the user distinguish quality cohort from ordinary test material":
         "Qualitätsvergleich · wird trainiert" in main and
         "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
-    "Release metadata is Zypher AI 1.25.0 / versionCode 85":
-        bool(re.search(r"\bversionCode\s*=\s*85\b", gradle)) and
+    "Release metadata is Zypher AI 1.25.0 / versionCode 86":
+        bool(re.search(r"\bversionCode\s*=\s*86\b", gradle)) and
         'versionName = "1.25.0"' in gradle and
         "versionCode='86' versionName='1.25.0'" in workflow,
     "Superseded frame-dump, old checkpoint, and unused decoder helpers are removed":
