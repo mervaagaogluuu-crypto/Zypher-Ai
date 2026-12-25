@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-experiment = (JAVA / "LearningExperiment001.kt").read_text(encoding="utf-8")
+experiment = (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment001.kt.txt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
@@ -21,8 +21,8 @@ checks = {
         'delta.changedParameters > 0' in experiment and 'afterLoss < baseline && afterLoss < beforeLoss' in experiment,
     "Synthetic frames are recycled and not written as training files":
         'bitmap.recycle()' in experiment and 'FileOutputStream' not in experiment,
-    "Native Training UI launches the experiment and exposes a copyable report":
-        'LEARNING EXPERIMENT 001 STARTEN' in main and 'LearningExperiment001(' in main and
+    "Archived experiment source remains available for reproducibility":
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment001.kt.txt").is_file() and 'LEARNING EXPERIMENT 001 STARTEN' not in main and 'LearningExperiment001(' in main and
         'Zypher Learning Experiment 001' in main,
     "Experiment report explicitly limits its scientific claim":
         'no claim of general video understanding or generation' in experiment,
