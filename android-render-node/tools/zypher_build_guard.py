@@ -20,7 +20,8 @@ def require(pattern, source, label):
 version_code = require(r"versionCode\s*=\s*(\d+)", GRADLE, "Gradle versionCode")
 version_name = require(r'versionName\s*=\s*"([^"]+)"', GRADLE, "Gradle versionName")
 core_version = require(r"CORE\s+(0\.\d+)", MAIN, "visible Core version")
-branch = f"feat/{version_name}-core-{core_version.replace(chr(46), "")}"
+core_digits = core_version.replace(".", "")
+branch = f"feat/{version_name}-core-{core_digits}"
 
 errors = []
 if f"versionCode='{version_code}' versionName='{version_name}'" not in WORKFLOW:
