@@ -121,35 +121,61 @@ internal object WebVideoCatalog {
         keys.firstNotNullOfOrNull { key -> json.optString(key).takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
 
     private fun getJson(rawUrl: String): JSONObject {
-        val connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 18_000
-            instanceFollowRedirects = false
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "ZypherAI/1.12.0 (public catalog discovery; Android on-device learner)")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Katalogantwort HTTP $code")
-            val bodyBytes = connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(16 * 1024)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > 2_000_000) throw IllegalStateException("Katalogantwort überschreitet das 2-MB-Limit.")
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
+        // Wikimedia and other public catalogs can temporarily rate-limit bursts.
+        // Retry only HTTP 429, honor Retry-After when valid, and keep the total
+        // wait bounded so discovery cannot monopolize the on-device worker.
+        var attempt = 0
+        while (true) {
+            val connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 18_000
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "ZypherAI/1.27.0 (public catalog discovery; Android on-device learner)")
+                setRequestProperty("Accept", "application/json")
             }
-            return JSONObject(bodyBytes.toString(Charsets.UTF_8))
-        } finally {
-            connection.disconnect()
+            try {
+                val code = connection.responseCode
+                if (code == 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+                    val retryAfterSeconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    val exponentialSeconds = 2L shl attempt
+                    val waitMs = ((retryAfterSeconds ?: exponentialSeconds).coerceIn(1L, MAX_RETRY_WAIT_SECONDS)) * 1_000L
+                    attempt += 1
+                    connection.disconnect()
+                    try {
+                        Thread.sleep(waitMs)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IllegalStateException("Katalogabfrage wegen pausiertem Lernlauf unterbrochen.", interrupted)
+                    }
+                    continue
+                }
+                if (code !in 200..299) {
+                    if (code == 429) throw IllegalStateException("Katalogantwort HTTP 429 · Rate-Limit nach $attempt Wiederholungen; Quelle wird für diesen Lauf übersprungen.")
+                    throw IllegalStateException("Katalogantwort HTTP $code")
+                }
+                val bodyBytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 2_000_000) throw IllegalStateException("Katalogantwort überschreitet das 2-MB-Limit.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                return JSONObject(bodyBytes.toString(Charsets.UTF_8))
+            } finally {
+                connection.disconnect()
+            }
         }
     }
+
+    private const val MAX_RATE_LIMIT_RETRIES = 3
+    private const val MAX_RETRY_WAIT_SECONDS = 20L
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
