@@ -1,3 +1,10 @@
+val zypherRelease = java.util.Properties().apply {
+    rootProject.file("release.properties").inputStream().use { load(it) }
+}
+val zypherAppVersion = zypherRelease.getProperty("APP_VERSION")
+val zypherVersionCode = zypherRelease.getProperty("VERSION_CODE").toInt()
+val zypherCoreVersion = zypherRelease.getProperty("CORE_VERSION")
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -30,8 +37,9 @@ android {
         applicationId = "studio.zypher.rendernode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 88
-        versionName = "1.27.0"
+        versionCode = zypherVersionCode
+        versionName = zypherAppVersion
+        buildConfigField("String", "CORE_VERSION", "\"$zypherCoreVersion\"")
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
