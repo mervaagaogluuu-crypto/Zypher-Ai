@@ -14,6 +14,8 @@ checks = {
     "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this)" in main and "NACHTLAUF" in main,
     "video learning and public research are launched in parallel": "startForegroundService(videoIntent)" in coordinator and "startForegroundService(researchIntent)" in coordinator,
     "video learning receives the shared remaining duration": "EXTRA_RUN_DURATION_MS, duration" in coordinator,
+    "nightly video report is stored internally and not appended to manual report history": "EXTRA_NIGHT_RUN, true" in coordinator and "if (currentNightRun)" in video_service and '"zypher-night-reports/internal"' in video_service and "autonomous_training_reports" in video_service,
+
     "research runs as a foreground service with stop control": "ResearchRunService" in manifest and "ACTION_STOP" in research_service and "startForeground" in research_service,
     "nightly output is one combined report": '"combined_autonomous_night_run"' in coordinator and '"videoLearning"' in coordinator and '"publicAiResearch"' in coordinator,
     "combined report includes actual processed frame counts": '"frames_processed"' in video_service and '"latestRun"' in coordinator,
