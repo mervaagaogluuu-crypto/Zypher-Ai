@@ -119,6 +119,43 @@ object ResearchEngine {
 
 
     /**
+     * Converts the last durable running snapshot into an explicit partial report after
+     * an app/process restart. This preserves the most recent cycle if Android killed a run.
+     */
+    fun recoverInterruptedReports(filesDir: File) {
+        val directories = listOf("reports", "night-internal")
+        directories.forEach { directoryName ->
+            val directory = File(filesDir, "zypher-research/$directoryName")
+            directory.listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.forEach { file ->
+                    runCatching {
+                        val report = JSONObject(file.readText(StandardCharsets.UTF_8))
+                        if (report.optString("status") == "running") {
+                            val now = System.currentTimeMillis()
+                            val started = report.optLong("runStartedAtEpochMs", now)
+                            report.put("status", "interrupted_partial")
+                                .put("runEndedAtEpochMs", now)
+                                .put("actualElapsedMs", (now - started).coerceAtLeast(0L))
+                            val errors = report.optJSONArray("errors") ?: JSONArray()
+                            errors.put("Android/Prozessunterbrechung erkannt; letzter dauerhaft gespeicherter Forschungsstand wurde als Teilbericht wiederhergestellt.")
+                            report.put("errors", errors)
+                            val atomic = AtomicFile(file)
+                            var stream: java.io.FileOutputStream? = null
+                            try {
+                                stream = atomic.startWrite()
+                                stream.write(report.toString(2).toByteArray(StandardCharsets.UTF_8))
+                                atomic.finishWrite(stream)
+                            } catch (failure: Throwable) {
+                                if (stream != null) atomic.failWrite(stream)
+                                throw failure
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
      * Runs bounded, resumable metadata research on-device. This deliberately does not
      * download model weights, archives, or execute third-party code. Technical signals
      * are extracted from public descriptions/model metadata and are labelled preliminary.
