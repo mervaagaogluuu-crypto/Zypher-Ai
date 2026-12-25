@@ -52,6 +52,19 @@ checks = {
         "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
     "CPU wake lock covers the full six-hour autonomous training window with margin":
         "acquire(7L * 60L * 60L * 1000L)" in service,
+    "Autonomous video size ceiling scales with selected run duration":
+        "private fun autonomousVideoMaxBytes(durationMs: Long)" in service and
+        "durationMs >= 6L * 60L * 60L * 1000L -> 2L * 1024L * 1024L * 1024L" in service and
+        "durationMs >= 3L * 60L * 60L * 1000L -> 1L * 1024L * 1024L * 1024L" in service and
+        "durationMs >= 60L * 60L * 1000L -> 500L * 1024L * 1024L" in service and
+        "durationMs >= 30L * 60L * 1000L -> 250L * 1024L * 1024L" in service,
+    "Autonomous catalog search admits candidates only up to the current run's ceiling":
+        "WebVideoCatalog.discover(10, page, maxVideoBytes)" in service and
+        "size in 1_024L..maxFileBytes" in (ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode" / "WebVideoCatalog.kt").read_text(encoding="utf-8"),
+    "Download enforces actual received bytes and protects free storage":
+        "total > maxDownloadBytes" in service and "declared + MIN_FREE_STORAGE_RESERVE_BYTES" in service,
+    "Autonomous candidate processing uses the duration-derived ceiling during download and import":
+        "autonomousMaxVideoBytes" in service and "val importLimit = if (catalogCandidate != null) autonomousMaxVideoBytes" in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
