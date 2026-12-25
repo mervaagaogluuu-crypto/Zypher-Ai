@@ -3,8 +3,8 @@
 This release archives completed one-off tooling without deleting its source or user data.
 
 ## Moved out of the public APK
-- Completed Experiments 007–100 launch UI and runner class.
-- Core 0.37 independent-validation launch UI and validator class.
+- Completed Experiments 007–100 launch UI and runner class, preserved verbatim as archived Kotlin text.
+- Core 0.37 independent-validation launch UI and validator class, preserved verbatim as archived Kotlin text.
 - One-off streaming-learning test UI action.
 
 The exact Kotlin source, documentation and UI snippet are retained under `docs/archive/experiments/`. Historical CI contracts continue to inspect the archived implementations.
