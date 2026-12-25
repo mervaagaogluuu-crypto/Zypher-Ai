@@ -19,7 +19,7 @@ checks = {
     "per-candidate failures are visible in the source detail dialog": 'putString("last_error", lastFailure)' in service,
     "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
     "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
-    "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("STREAMING PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
+    "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("LERNLAUF PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
     "training UI reads the integrated Core release dynamically": "BuildConfig.CORE_VERSION" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
