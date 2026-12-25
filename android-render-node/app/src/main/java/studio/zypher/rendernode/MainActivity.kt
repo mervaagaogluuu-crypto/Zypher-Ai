@@ -1058,6 +1058,52 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
+        onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
+            val history = runCatching {
+                org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
+            }.getOrElse { org.json.JSONArray() }
+            val details = buildString {
+                append("Fortschritt bis zur ersten eigenen Videogenerierung: 35 %\\n")
+                append("Messbasis: vorhandene Grundlagen sind Videoaufnahme, On-Device-Training, Holdout-Validierung, Checkpoint-Speicherung und autonome Quellensuche. Die trainierte Encoder/Decoder-, Diffusions-, Prompt-Inferenz- und Exportkette fehlt noch.\\n")
+                append("Gespeicherte autonome Lernläufe: ").append(history.length()).append("\\n")
+                append("Jeder Lauf vergleicht den Modellzustand vor und nach dem Training.\\n\\n")
+                if (history.length() == 0) {
+                    append("Noch kein autonomer Web-Lernlauf abgeschlossen. Der erste Bericht wird nach dem nächsten Lauf hier gespeichert.")
+                } else {
+                    for (index in history.length() - 1 downTo 0) {
+                        val report = history.optJSONObject(index) ?: continue
+                        val beforeLoss = if (report.isNull("validation_loss_before_avg")) "n. v." else "%.6f".format(java.util.Locale.US, report.optDouble("validation_loss_before_avg"))
+                        val afterLoss = if (report.isNull("validation_loss_after_avg")) "n. v." else "%.6f".format(java.util.Locale.US, report.optDouble("validation_loss_after_avg"))
+                        val improvement = if (report.isNull("validation_improvement_percent")) "n. v." else "%.2f %%".format(java.util.Locale.GERMANY, report.optDouble("validation_improvement_percent"))
+                        append("Lernlauf ").append(index + 1).append(" · ")
+                            .append(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.GERMANY).format(java.util.Date(report.optLong("finished_at")))).append("\\n")
+                        append("Status: ").append(report.optString("status")).append(" · Laufzeit: ")
+                            .append(report.optLong("duration_ms") / 60000L).append(" Min.\\n")
+                        append("Videos gelernt: ").append(report.optInt("videos_trained"))
+                            .append(" · übersprungen: ").append(report.optInt("videos_skipped"))
+                            .append(" · Fehler: ").append(report.optInt("failures")).append("\\n")
+                        append("Lernschritte vorher/nachher: ").append(report.optLong("training_steps_before"))
+                            .append(" → ").append(report.optLong("training_steps_after"))
+                            .append(" (+").append(report.optLong("training_steps_delta")).append(")\\n")
+                        append("Modellgröße vorher/nachher: ").append(report.optLong("model_bytes_before"))
+                            .append(" → ").append(report.optLong("model_bytes_after")).append(" Bytes\\n")
+                        append("Modellhash geändert: ").append(if (report.optBoolean("model_hash_changed")) "ja" else "nein / nicht nachweisbar").append("\\n")
+                        append("Validierung: ").append(report.optInt("validation_pairs")).append(" Paare · ")
+                            .append(beforeLoss).append(" → ").append(afterLoss)
+                            .append(" · Verbesserung: ").append(improvement).append("\\n")
+                        if (report.optString("last_failure").isNotBlank()) append("Letzter Fehler: ").append(report.optString("last_failure")).append("\\n")
+                        append("Erste Videogenerierung: ").append(report.optInt("generation_readiness_percent", 35)).append(" %\\n")
+                        append("────────────────────────\\n")
+                    }
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core 0.32").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI autonomes Lernprotokoll", details))
+                }.show()
+        })
         onDeviceCard.addView(trainingStorage)
 
         trainingContent.addView(onDeviceCard)
