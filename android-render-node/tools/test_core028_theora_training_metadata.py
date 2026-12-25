@@ -12,10 +12,10 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Android release metadata is Zypher AI 1.21.0 / versionCode 82":
-        bool(re.search(r"\bversionCode\s*=\s*82\b", gradle)) and
-        bool(re.search(r'versionName\s*=\s*"1\.21\.0"', gradle)) and
-        "versionCode='82' versionName='1.21.0'" in workflow,
+    "Android release metadata is Zypher AI 1.22.0 / versionCode 82":
+        bool(re.search(r"\bversionCode\s*=\s*83\b", gradle)) and
+        bool(re.search(r'versionName\s*=\s*"1\.22\.0"', gradle)) and
+        "versionCode='83' versionName='1.22.0'" in workflow,
     "Native Theora decoder requests granule positions and converts them to timestamps":
         "th_decode_packetin(stream->decoder, &packet, &granulePosition)" in native and
         "th_granule_time(stream->decoder, granulePosition)" in native,
@@ -52,14 +52,14 @@ checks = {
         '"mediaUrl", mediaUrl' in service and "legacySameSource" in service,
     "Inventory deduplicates legacy and current identities and remains bounded to 100":
         "seenInventoryKeys" in service and "if (!duplicate && seenInventoryKeys.add(oldIdentity)) next.put(old)" in service and "while (next.length() > 100) next.remove(0)" in service,
-    "Inventory UI labels native Theora timing metadata and Core 0.29":
-        "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core 0.29" in main,
-    "Core 0.29 contract is executed by Android CI":
+    "Inventory UI labels native Theora timing metadata and Core 0.30":
+        "Native Theora-Metadaten:" in main and "Videoformat-Inventar · Core 0.30" in main,
+    "Core 0.30 contract is executed by Android CI":
         "test_core028_theora_training_metadata.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.29 Theora sequence runtime contract failed: " + "; ".join(failed))
+    raise SystemExit("Core 0.30 Theora sequence runtime contract failed: " + "; ".join(failed))
 print(f"Core 0.28 Theora training metadata contract PASS · {len(checks)} checks")
