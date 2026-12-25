@@ -800,6 +800,12 @@ class MainActivity : Activity() {
             val currentSnapshot = learner.captureSnapshot()
             val savedHash = checkpoint.optString("model_sha256", "")
             val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
+            val experimentDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
+            val experimentCheckpoint = File(experimentDirectory, "streaming-temporal-model-v001.bin")
+            val experimentReportFile = File(experimentDirectory, "continuous-learning-101-105-report.json")
+            val experimentReport = runCatching {
+                if (experimentReportFile.isFile) JSONObject(experimentReportFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
             val details = buildString {
                 append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
                 append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
@@ -810,7 +816,16 @@ class MainActivity : Activity() {
                 append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
                 append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
-                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
+                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n\n")
+                append("SEPARATER EXPERIMENT-CHECKPOINT 007–105\n")
+                append("Checkpoint vorhanden: ").append(if (experimentCheckpoint.isFile && experimentCheckpoint.length() > 0L) "JA" else "NEIN").append("\n")
+                append("Checkpoint-Pfad: ").append(experimentCheckpoint.absolutePath).append("\n")
+                append("Checkpoint-Dateigröße: ").append(if (experimentCheckpoint.isFile) experimentCheckpoint.length() else 0L).append(" Bytes\n")
+                append("Experimente 101–105: ").append(if (experimentReport.optBoolean("passed", false)) "PASS" else if (experimentReport.length() > 0) "NICHT BESTANDEN" else "Noch kein Bericht").append("\n")
+                append("Trainingsschritte Experiment-Checkpoint: ").append(experimentReport.optLong("totalTrainingSteps", 0L)).append("\n")
+                append("Experiment-Modellhash: ").append(experimentReport.optString("finalHash", "nicht verfügbar")).append("\n")
+                append("Hash nach erneutem Laden: ").append(experimentReport.optString("reloadHash", "nicht verfügbar")).append("\n")
+                append("Experiment-Checkpoint wiederhergestellt: ").append(if (experimentReport.optString("finalHash").isNotBlank() && experimentReport.optString("finalHash") == experimentReport.optString("reloadHash")) "JA" else "nicht bestätigt")
             }
             AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
                 .setPositiveButton("Schließen", null)
