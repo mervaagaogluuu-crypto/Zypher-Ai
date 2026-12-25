@@ -15,7 +15,7 @@ foreground = APP / "res" / "drawable" / "zypher_icon_foreground.xml"
 colors = APP / "res" / "values" / "colors.xml"
 
 checks = {
-    "Current app version metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*87\b", gradle)) and 'versionName = "1.26.0"' in gradle and bool(re.search(r"""versionCode=['"]87['"]\s+versionName=['"]1.26.0['"]""", workflow)),
+    "Current app version metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*88\b", gradle)) and 'versionName = "1.27.0"' in gradle and bool(re.search(r"""versionCode=['"]88['"]\s+versionName=['"]1.27.0['"]""", workflow)),
     "mobile data consent is explicitly asked for each autonomous run": "Mobile Daten für diesen Lauf erlauben" in main and "android.widget.RadioGroup(this)" in main and "setView(networkDialogContent)" in main and "networkChoices.checkedRadioButtonId == mobileOption.id" in main and "setSingleChoiceItems(networkOptions" not in main,
     "mobile data and user-selected duration are passed to the foreground service": "EXTRA_ALLOW_MOBILE_DATA, allowMobileData" in main and "EXTRA_RUN_DURATION_MS, selectedMinutes.toLong() * 60_000L" in main and "EXTRA_ALLOW_MOBILE_DATA" in service,
     "cellular transport is rejected unless explicitly allowed": "TRANSPORT_CELLULAR" in service and "allowMobileData && onCellular" in service,
