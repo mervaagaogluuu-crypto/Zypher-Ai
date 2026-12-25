@@ -24,6 +24,28 @@ checks = {
         'append(" FPS")' in service,
     "Inventory-only Theora inspection does not falsely mark an unverified decoder":
         "if (hasTheora && verifyNativeTheora)" in service and "} else if (!hasTheora) {" in service,
+    "Autonomous runs capture before/after model steps, size and hashes":
+        "beforeTrainingSteps" in service and "afterTrainingSteps" in service and
+        '"training_steps_delta"' in service and '"model_bytes_before"' in service and
+        '"model_bytes_after"' in service and '"model_sha256_before"' in service and
+        '"model_sha256_after"' in service,
+    "Autonomous reports aggregate only validation records added during the current run":
+        "beforeRecordCount" in service and "for (index in beforeRecordCount until records.length())" in service and
+        '"validation_loss_before_avg"' in service and '"validation_loss_after_avg"' in service and
+        '"validation_improvement_percent"' in service,
+    "Autonomous report history is persisted locally and bounded":
+        '"autonomous_training_reports"' in service and
+        '"autonomous-training-reports.json"' in service and
+        "while (reportHistory.length() > 100) reportHistory.remove(0)" in service,
+    "Training UI exposes the persistent report history and copy action":
+        'action("AUTONOMES LERNPROTOKOLL ANZEIGEN")' in main and
+        '"autonomous_training_reports"' in main and
+        '"Bericht kopieren"' in main,
+    "Generation readiness percentage explicitly documents remaining unimplemented generation stages":
+        '"generation_readiness_percent", 35' in service and
+        "Diffusions-" in service and "Prompt-Inferenz" in service and
+        "Exportkette fehlt noch" in service and
+        "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
