@@ -63,7 +63,15 @@ checks = {
         "WebVideoCatalog.discover(10, page, maxVideoBytes)" in service and
         "size in 1_024L..maxFileBytes" in (ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode" / "WebVideoCatalog.kt").read_text(encoding="utf-8"),
     "Download enforces actual received bytes and protects free storage":
-        "total > maxDownloadBytes" in service and "declared + MIN_FREE_STORAGE_RESERVE_BYTES" in service,
+        "partial.length() + count > maxDownloadBytes" in service and "MIN_FREE_STORAGE_RESERVE_BYTES" in service,
+    "Autonomous web downloads resume from durable partial files":
+        'File(downloaded.absolutePath + ".part")' in service and
+        'setRequestProperty("Range", "bytes=$rangeStart-")' in service and
+        'FileOutputStream(partial, code == 206 && resumeOffset > 0L)' in service,
+    "Autonomous report distinguishes no-training runs and exposes search/download counts":
+        '"completed_without_training"' in service and
+        '"catalog_candidates_found"' in service and '"download_attempts"' in service and
+        "if (hasNewTrainingRecord)" in service,
     "Autonomous candidate processing uses the duration-derived ceiling during download and import":
         "autonomousMaxVideoBytes" in service and "val importLimit = if (catalogCandidate != null) autonomousMaxVideoBytes" in service,
 }
