@@ -16,6 +16,13 @@ checks = {
     "research metadata is persisted atomically on device": "AtomicFile(destination)" in source and '"research-catalog.json"' in source,
     "engine never downloads weights or executes candidate code": "metadata_only" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
     "provider results are deduplicated": "distinctBy" in source,
+
+    "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
+    "timed research writes durable per-run reports": '"zypher-research/reports"' in source and '"research-$startedWall.json"' in source,
+    "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
+    "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
+    "research duration and stop control are exposed in the app": "FORSCHUNG STOPPEN" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and "duration_minutes" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
+
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
