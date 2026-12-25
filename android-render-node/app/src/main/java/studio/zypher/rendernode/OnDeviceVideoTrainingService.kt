@@ -662,6 +662,11 @@ class OnDeviceVideoTrainingService : Service() {
      */
     private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
         val startedAt = SystemClock.elapsedRealtime()
+        val initialCheckpoint = loadStreamingCheckpoint()
+        val beforeTrainingSteps = initialCheckpoint.optLong("training_steps", 0L)
+        val beforeModelBytes = initialCheckpoint.optLong("model_bytes", 0L)
+        val beforeModelHash = initialCheckpoint.optString("model_sha256", "")
+        val beforeRecordCount = (initialCheckpoint.optJSONArray("records") ?: JSONArray()).length()
         val deadline = startedAt + durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
         autonomousDeadlineElapsedRealtime = deadline
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
@@ -763,9 +768,73 @@ class OnDeviceVideoTrainingService : Service() {
             page++
             prefs.edit().putInt("web_catalog_page", page).apply()
         }
-        val elapsed = (SystemClock.elapsedRealtime() - startedAt) / 60000L
+        val elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        val elapsed = elapsedMs / 60000L
+        val finalCheckpoint = loadStreamingCheckpoint()
+        val afterTrainingSteps = finalCheckpoint.optLong("training_steps", beforeTrainingSteps)
+        val afterModelBytes = finalCheckpoint.optLong("model_bytes", beforeModelBytes)
+        val afterModelHash = finalCheckpoint.optString("model_sha256", "")
+        val records = finalCheckpoint.optJSONArray("records") ?: JSONArray()
+        var validationSamples = 0
+        var validationBeforeTotal = 0.0
+        var validationAfterTotal = 0.0
+        var validationCount = 0
+        for (index in beforeRecordCount until records.length()) {
+            val record = records.optJSONObject(index) ?: continue
+            val before = record.optDouble("validation_loss_before", Double.NaN)
+            val after = record.optDouble("validation_loss_after", Double.NaN)
+            if (before.isFinite() && after.isFinite()) {
+                validationBeforeTotal += before
+                validationAfterTotal += after
+                validationSamples += record.optInt("validation_samples", 0)
+                validationCount++
+            }
+        }
+        val avgValidationBefore = if (validationCount > 0) validationBeforeTotal / validationCount else Double.NaN
+        val avgValidationAfter = if (validationCount > 0) validationAfterTotal / validationCount else Double.NaN
+        val validationImprovementPercent = if (avgValidationBefore.isFinite() && avgValidationBefore > 0.0 && avgValidationAfter.isFinite()) {
+            (avgValidationBefore - avgValidationAfter) / avgValidationBefore * 100.0
+        } else Double.NaN
+        val runReport = JSONObject()
+            .put("run_id", prefs.getString("run_id", "") ?: "")
+            .put("started_at", System.currentTimeMillis() - elapsedMs)
+            .put("finished_at", System.currentTimeMillis())
+            .put("duration_ms", elapsedMs)
+            .put("status", if (cancelled.get()) "paused" else "completed")
+            .put("videos_trained", trained)
+            .put("videos_skipped", skipped)
+            .put("failures", failed)
+            .put("last_failure", lastFailure)
+            .put("training_steps_before", beforeTrainingSteps)
+            .put("training_steps_after", afterTrainingSteps)
+            .put("training_steps_delta", (afterTrainingSteps - beforeTrainingSteps).coerceAtLeast(0L))
+            .put("model_bytes_before", beforeModelBytes)
+            .put("model_bytes_after", afterModelBytes)
+            .put("model_sha256_before", beforeModelHash)
+            .put("model_sha256_after", afterModelHash)
+            .put("model_hash_changed", beforeModelHash.isNotBlank() && afterModelHash.isNotBlank() && beforeModelHash != afterModelHash)
+            .put("validation_pairs", validationSamples)
+            .put("validation_clips", validationCount)
+            .put("validation_loss_before_avg", if (avgValidationBefore.isFinite()) avgValidationBefore else JSONObject.NULL)
+            .put("validation_loss_after_avg", if (avgValidationAfter.isFinite()) avgValidationAfter else JSONObject.NULL)
+            .put("validation_improvement_percent", if (validationImprovementPercent.isFinite()) validationImprovementPercent else JSONObject.NULL)
+            .put("generation_readiness_percent", 35)
+            .put("generation_readiness_basis", "35 % bilden vorhandene Grundlagen ab: lokale Videoaufnahme, On-Device-Training, Holdout-Validierung, Checkpoint-Speicherung und autonome Quellensuche. Die eigentliche trainierte Video-Encoder/Decoder-, Diffusions-, Prompt-Inferenz- und Exportkette fehlt noch.")
+        val reportHistory = runCatching { JSONArray(prefs.getString("autonomous_training_reports", "[]") ?: "[]") }.getOrElse { JSONArray() }
+        reportHistory.put(runReport)
+        while (reportHistory.length() > 100) reportHistory.remove(0)
+        prefs.edit().putString("autonomous_training_reports", reportHistory.toString())
+            .putString("autonomous_training_latest_report", runReport.toString()).apply()
+        val reportFile = File(filesDir, "zypher-training/autonomous-training-reports.json")
+        reportFile.parentFile?.mkdirs()
+        val tempReportFile = File(reportFile.parentFile, reportFile.name + ".tmp")
+        tempReportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
+        if (!tempReportFile.renameTo(reportFile)) {
+            reportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
+            tempReportFile.delete()
+        }
         val summary = trained.toString() + " Videos gelernt · " + skipped + " bekannte Treffer übersprungen · " +
-            failed + " Fehler · Laufzeit " + elapsed + " Min."
+            failed + " Fehler · Laufzeit " + elapsed + " Min. · +" + (afterTrainingSteps - beforeTrainingSteps).coerceAtLeast(0L) + " Lernschritte"
         autonomousDeadlineElapsedRealtime = Long.MAX_VALUE
         update(if (cancelled.get()) "Autonomes Lernen pausiert" else "Autonomes Lernen beendet",
             summary + if (lastFailure.isBlank()) "" else " Letzter Fehler: " + lastFailure.take(180),
