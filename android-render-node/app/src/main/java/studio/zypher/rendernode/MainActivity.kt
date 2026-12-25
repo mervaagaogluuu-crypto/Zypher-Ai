@@ -729,7 +729,7 @@ class MainActivity : Activity() {
                     researchStatus.text = "Forschung wird vorbereitet …"
                     worker.execute {
                         val result = runCatching {
-                            ResearchEngine.runTimed(filesDir, selectedMinutes.toLong() * 60_000L,
+                            ResearchEngine.runTimed(this, filesDir, selectedMinutes.toLong() * 60_000L,
                                 { researchStop.get() }) { message, percent ->
                                 mainHandler.post { researchStatus.text = "$message · $percent %" }
                             }
