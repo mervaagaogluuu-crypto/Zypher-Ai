@@ -10,7 +10,7 @@ import kotlin.math.max
  * The model sees right/down trajectories at speeds 1 and 2. Left/up trajectories
  * are generated only after training and are used exclusively for evaluation.
  */
-internal class LearningExperiment002(directory: File) {
+internal class LearningExperiment002(private val directory: File) {
     data class Result(
         val trainingSteps: Long,
         val changedParameters: Int,
