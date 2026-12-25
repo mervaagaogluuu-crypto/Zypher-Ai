@@ -1,7 +1,5 @@
 package studio.zypher.rendernode
 
-import android.graphics.Bitmap
-import android.graphics.Color
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -9,31 +7,31 @@ import java.security.MessageDigest
 import kotlin.math.tanh
 
 /**
- * Experiment 005: two-frame temporal input predicts an object's reappearance
- * after a one-frame opaque occlusion. This is a bounded synthetic capability
- * test, not evidence of general object permanence or real-world understanding.
+ * Experiment 005: a shared local spatiotemporal filter predicts reappearance
+ * after one opaque frame. Spatial weight sharing permits unseen-row holdout.
+ * This is a narrow synthetic test, not a general-purpose memory system.
  */
 internal class LearningExperiment005(private val directory: File) {
     private companion object {
-        const val PIXELS = 64
-        const val INPUTS = PIXELS * 2
-        const val RATE = 0.035f
+        const val SIDE = 8
+        const val PIXELS = SIDE * SIDE
+        const val RADIUS = 2
+        const val PATCH = 5 * 5 * 2
+        const val RATE = 0.025f
     }
-
-    private data class Sample(val input: FloatArray, val target: FloatArray)
+    private data class Sample(val previous: FloatArray, val hidden: FloatArray, val target: FloatArray)
     data class Result(
         val steps: Int, val changed: Int, val parameters: Int, val holdout: Int,
         val baseline: Double, val before: Double, val after: Double,
-        val beforeHash: String, val afterHash: String, val reloadHash: String,
-        val passed: Boolean
+        val beforeHash: String, val afterHash: String, val reloadHash: String, val passed: Boolean
     ) {
         fun asReport() = buildString {
             append("LEARNING EXPERIMENT 005 · OCCLUDED MOTION GENERALIZATION\n")
-            append("Task: 8×8 grid, two-frame input, predict reappearance after one opaque occlusion frame\n")
+            append("Task: 8×8 grid, two-frame temporal input, predict reappearance after one opaque occlusion frame\n")
             append("Training: horizontal motion in rows 0–5, both directions, one hidden frame\n")
             append("Holdout: independent trajectories in rows 6–7, never used for training\n")
             append("Training steps: $steps\nChanged parameters: $changed/$parameters\n")
-            append("Independent holdout pairs: $holdout\n")
+            append("Independent holdout trajectories: $holdout\n")
             append("Persistence baseline MSE: %.6f\n".format(java.util.Locale.US, baseline))
             append("Model before MSE: %.6f\n".format(java.util.Locale.US, before))
             append("Model after MSE: %.6f\n".format(java.util.Locale.US, after))
@@ -45,92 +43,106 @@ internal class LearningExperiment005(private val directory: File) {
         }
     }
 
-    private val weights = FloatArray(INPUTS * PIXELS)
-    private val bias = FloatArray(PIXELS)
+    private val weights = FloatArray(PATCH)
+    private var bias = 0f
     private var steps = 0
-    private val model = File(directory, "experiment-005-two-frame.bin")
+    private val model = File(directory, "experiment-005-spatiotemporal.bin")
 
     fun run(): Result {
         directory.mkdirs()
         load()
         val beforeWeights = weights.clone()
-        val beforeBias = bias.clone()
+        val beforeBias = bias
         val beforeHash = hash()
-        val train = mutableListOf<Sample>()
+        val training = mutableListOf<Sample>()
         val holdout = mutableListOf<Sample>()
-
-        // The wall occupies column 3. The object is visible immediately before
-        // the wall, hidden in the middle frame, and visible immediately after.
         for (row in 0..7) for (direction in listOf(1, -1)) {
             val priorX = if (direction == 1) 2 else 4
             val nextX = if (direction == 1) 4 else 2
-            val prior = frame(priorX, row, wall = false)
-            val hidden = frame(-1, row, wall = true)
-            val target = frame(nextX, row, wall = false)
-            val sample = Sample(prior + hidden, target)
-            if (row <= 5) train += sample else holdout += sample
+            val sample = Sample(
+                frame(priorX, row, false),
+                frame(-1, row, true),
+                frame(nextX, row, false)
+            )
+            if (row <= 5) training += sample else holdout += sample
         }
-        require(train.isNotEmpty() && holdout.isNotEmpty())
-        val baseline = mse(holdout) { it.input.copyOfRange(PIXELS, INPUTS) }
-        val before = mse(holdout) { predict(it.input, beforeWeights, beforeBias) }
-        repeat(1200) {
-            for (sample in train) trainOne(sample)
+        require(training.isNotEmpty() && holdout.isNotEmpty())
+        val baseline = mse(holdout) { _, hidden, _ -> hidden }
+        val before = mse(holdout) { previous, hidden, _ -> predict(previous, hidden, beforeWeights, beforeBias) }
+        repeat(1800) {
+            for (sample in training) train(sample)
         }
         val afterWeights = weights.clone()
-        val afterBias = bias.clone()
-        val after = mse(holdout) { predict(it.input, afterWeights, afterBias) }
-        var changed = 0
+        val afterBias = bias
+        val after = mse(holdout) { previous, hidden, _ -> predict(previous, hidden, afterWeights, afterBias) }
+        var changed = if (bias != beforeBias) 1 else 0
         for (i in weights.indices) if (weights[i] != beforeWeights[i]) changed++
-        for (i in bias.indices) if (bias[i] != beforeBias[i]) changed++
         save()
         val afterHash = hash()
-        val reloaded = LearningExperiment005(directory)
-        reloaded.load()
-        val reloadHash = reloaded.hash()
+        val restored = LearningExperiment005(directory)
+        restored.load()
+        val reloadHash = restored.hash()
         return Result(
-            steps, changed, weights.size + bias.size, holdout.size,
-            baseline, before, after, beforeHash, afterHash, reloadHash,
-            changed > 0 && beforeHash != afterHash && after < baseline &&
-                after < before && reloadHash == afterHash
+            steps, changed, weights.size + 1, holdout.size, baseline, before, after,
+            beforeHash, afterHash, reloadHash,
+            changed > 0 && beforeHash != afterHash && after < baseline && after < before && reloadHash == afterHash
         )
     }
 
     private fun frame(x: Int, row: Int, wall: Boolean): FloatArray {
         val out = FloatArray(PIXELS) { -1f }
-        if (wall) for (y in 0 until 8) out[y * 8 + 3] = 1f
-        if (x in 0..7) out[row * 8 + x] = 1f
+        if (wall) for (y in 0 until SIDE) out[y * SIDE + 3] = 1f
+        if (x in 0 until SIDE) out[row * SIDE + x] = 1f
         return out
     }
 
-    private fun predict(input: FloatArray, w: FloatArray, b: FloatArray): FloatArray =
-        FloatArray(PIXELS) { row ->
-            var sum = b[row]
-            val offset = row * INPUTS
-            for (i in 0 until INPUTS) sum += w[offset + i] * input[i]
+    private fun patch(previous: FloatArray, hidden: FloatArray, x: Int, y: Int): FloatArray {
+        val out = FloatArray(PATCH)
+        var index = 0
+        for (frame in listOf(previous, hidden)) {
+            for (dy in -RADIUS..RADIUS) for (dx in -RADIUS..RADIUS) {
+                val sx = (x + dx).coerceIn(0, SIDE - 1)
+                val sy = (y + dy).coerceIn(0, SIDE - 1)
+                out[index++] = frame[sy * SIDE + sx]
+            }
+        }
+        return out
+    }
+
+    private fun predict(previous: FloatArray, hidden: FloatArray, w: FloatArray, b: Float): FloatArray =
+        FloatArray(PIXELS) { pixel ->
+            val x = pixel % SIDE
+            val y = pixel / SIDE
+            val p = patch(previous, hidden, x, y)
+            var sum = b
+            for (i in w.indices) sum += w[i] * p[i]
             tanh(sum)
         }
 
-    private fun trainOne(sample: Sample) {
-        for (row in 0 until PIXELS) {
-            val offset = row * INPUTS
-            var sum = bias[row]
-            for (i in 0 until INPUTS) sum += weights[offset + i] * sample.input[i]
+    private fun train(sample: Sample) {
+        for (pixel in 0 until PIXELS) {
+            val p = patch(sample.previous, sample.hidden, pixel % SIDE, pixel / SIDE)
+            var sum = bias
+            for (i in weights.indices) sum += weights[i] * p[i]
             val prediction = tanh(sum)
-            val error = prediction - sample.target[row]
+            val error = prediction - sample.target[pixel]
             val gradient = (2f / PIXELS) * error * (1f - prediction * prediction)
-            for (i in 0 until INPUTS) weights[offset + i] -= RATE * gradient * sample.input[i]
-            bias[row] -= RATE * gradient
+            for (i in weights.indices) weights[i] -= RATE * gradient * p[i]
+            bias -= RATE * gradient
         }
         steps++
     }
 
-    private fun mse(samples: List<Sample>, predictor: (Sample) -> FloatArray): Double {
+    private fun mse(
+        samples: List<Sample>,
+        predictor: (FloatArray, FloatArray, FloatArray) -> FloatArray
+    ): Double {
         var total = 0.0
         for (sample in samples) {
-            val output = predictor(sample)
+            val output = predictor(sample.previous, sample.hidden, sample.target)
             for (i in 0 until PIXELS) {
-                val e = output[i] - sample.target[i]
-                total += e.toDouble() * e
+                val error = output[i] - sample.target[i]
+                total += error.toDouble() * error
             }
         }
         return total / (samples.size * PIXELS)
@@ -138,8 +150,8 @@ internal class LearningExperiment005(private val directory: File) {
 
     private fun hash(): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        for (v in weights + bias) {
-            val bits = java.lang.Float.floatToIntBits(v)
+        for (value in weights + bias) {
+            val bits = java.lang.Float.floatToIntBits(value)
             digest.update((bits ushr 24).toByte()); digest.update((bits ushr 16).toByte())
             digest.update((bits ushr 8).toByte()); digest.update(bits.toByte())
         }
@@ -150,7 +162,7 @@ internal class LearningExperiment005(private val directory: File) {
         val temp = File(model.absolutePath + ".tmp")
         DataOutputStream(temp.outputStream().buffered()).use { out ->
             out.writeInt(0x5A595035); out.writeInt(steps)
-            weights.forEach(out::writeFloat); bias.forEach(out::writeFloat)
+            weights.forEach(out::writeFloat); out.writeFloat(bias)
         }
         check(temp.renameTo(model)) { "Experiment 005 checkpoint could not be committed." }
     }
@@ -161,7 +173,7 @@ internal class LearningExperiment005(private val directory: File) {
             require(input.readInt() == 0x5A595035) { "Invalid Experiment 005 checkpoint." }
             steps = input.readInt()
             for (i in weights.indices) weights[i] = input.readFloat()
-            for (i in bias.indices) bias[i] = input.readFloat()
+            bias = input.readFloat()
         }
     }
 }
