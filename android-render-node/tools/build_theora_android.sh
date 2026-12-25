@@ -20,7 +20,7 @@ WORK="$RUNNER_TEMP/zypher-theora-src"
 mkdir -p "$WORK" "$THEORA_ANDROID_PREFIX"
 cd "$WORK"
 
-curl -fL --retry 3 -o libogg.tar.xz https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz
+curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 300 --output libogg.tar.xz https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz
 echo '5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061  libogg.tar.xz' | sha256sum -c -
 tar -xf libogg.tar.xz
 cd libogg-1.3.6
@@ -29,7 +29,7 @@ make -j2
 make install
 cd "$WORK"
 
-curl -fL --retry 3 -o libtheora.tar.gz https://downloads.xiph.org/releases/theora/libtheora-1.2.0.tar.gz
+curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 300 --output libtheora.tar.gz https://downloads.xiph.org/releases/theora/libtheora-1.2.0.tar.gz
 echo '279327339903b544c28a92aeada7d0dcfd0397b59c2f368cc698ac56f515906e  libtheora.tar.gz' | sha256sum -c -
 tar -xf libtheora.tar.gz
 cd libtheora-1.2.0
