@@ -333,6 +333,7 @@ class MainActivity : Activity() {
     }
     private val permissionCode = 47008
     private val trainingVideoRequestCode = 47009
+    private var pendingLocalDatasetRole = OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -504,6 +505,7 @@ class MainActivity : Activity() {
             .setAction(OnDeviceVideoTrainingService.ACTION_START)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_LOCAL_VIDEO_URI, uri.toString())
             .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_DATASET_ROLE, pendingLocalDatasetRole)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
         try {
             startForegroundService(startIntent)
@@ -531,7 +533,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.29"
+            text = "ON-DEVICE AI  ·  CORE 0.30"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -706,17 +708,35 @@ class MainActivity : Activity() {
         trainingStorageView = trainingStorage
 
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "video/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-            try {
-                startActivityForResult(picker, trainingVideoRequestCode)
-            } catch (error: Exception) {
-                trainingStatus.text = "Videoauswahl konnte nicht geöffnet werden: ${error.message}"
-            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Trainingsdatensatz kennzeichnen")
+                .setItems(arrayOf(
+                    "Qualitätsvergleich · wird trainiert",
+                    "Normales Testvideo · wird trainiert"
+                )) { _, selected ->
+                    pendingLocalDatasetRole = if (selected == 0) {
+                        OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
+                    } else {
+                        OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
+                    }
+                    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "video/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    try {
+                        startActivityForResult(picker, trainingVideoRequestCode)
+                    } catch (error: Exception) {
+                        trainingStatus.text = "Videoauswahl konnte nicht geöffnet werden: ${error.message}"
+                    }
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
         })
+        onDeviceCard.addView(text(
+            "Qualitätsvergleich speichert eine eigene Kohortenkennung. Die unabhängigen Frame-Paare werden separat zurückgehalten und vor/nach dem Training verglichen.",
+            11f, 0xFF9BAAC0.toInt()
+        ))
 
         onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
