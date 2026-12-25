@@ -12,10 +12,10 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Android release metadata is Zypher AI 1.23.0 / versionCode 84":
-        bool(re.search(r"\bversionCode\s*=\s*84\b", gradle)) and
-        bool(re.search(r'versionName\s*=\s*"1\.23\.0"', gradle)) and
-        "versionCode='84' versionName='1.23.0'" in workflow,
+    "Android release metadata is Zypher AI 1.24.0 / versionCode 85":
+        bool(re.search(r"\bversionCode\s*=\s*85\b", gradle)) and
+        bool(re.search(r'versionName\s*=\s*"1\.24\.0"', gradle)) and
+        "versionCode='85' versionName='1.24.0'" in workflow,
     "Native Theora decoder requests granule positions and converts them to timestamps":
         "th_decode_packetin(stream->decoder, &packet, &granulePosition)" in native and
         "th_granule_time(stream->decoder, granulePosition)" in native,
