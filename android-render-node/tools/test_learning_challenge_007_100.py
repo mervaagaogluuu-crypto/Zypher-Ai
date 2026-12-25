@@ -66,7 +66,8 @@ checks = {
         "continuous-learning-007-100-report.json" in challenge,
     "Progress reports completed stage count":
         "onProgress(experiment - FIRST_EXPERIMENT + 1, TOTAL_EXPERIMENTS, experiment)" in challenge,
-    "Completed challenge UI is archived and the next curriculum is exposed":
+    "Completed challenge UI source is archived and the next curriculum is exposed":
+        (ARCHIVE / "CompletedChallengeAndValidationUi.kt.txt").is_file() and
         "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in main and
         "EXPERIMENTE 101–105 STARTEN" in main,
     "Completed Experiments 004 and 005 are not exposed":
