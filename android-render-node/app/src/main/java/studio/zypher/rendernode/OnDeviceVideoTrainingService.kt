@@ -75,6 +75,7 @@ class OnDeviceVideoTrainingService : Service() {
             val allowMobileData = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
             val intentDurationMs = intent.getLongExtra(EXTRA_RUN_DURATION_MS, DEFAULT_AUTONOMOUS_DURATION_MS)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
+            val datasetRole = intent.getStringExtra(EXTRA_DATASET_ROLE)?.takeIf { it == DATASET_ROLE_QUALITY } ?: DATASET_ROLE_STANDARD
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
             prefs.edit()
@@ -87,7 +88,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .putLong("run_finished_elapsed_ms", 0L)
                 .putLong("updated_at", System.currentTimeMillis())
                 .apply()
-            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData, intentDurationMs) }, "ZypherOnDeviceData")
+            val thread = Thread({ runPipeline(startId, localVideoUri, testMode, webVideoUrl, autonomousCatalog, allowMobileData, intentDurationMs, datasetRole) }, "ZypherOnDeviceData")
             workerThread = thread
             thread.start()
         } else if (intent?.action == ACTION_START && workerActive) {
@@ -96,7 +97,7 @@ class OnDeviceVideoTrainingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false, allowMobileData: Boolean = false, intentDurationMs: Long = DEFAULT_AUTONOMOUS_DURATION_MS) {
+    private fun runPipeline(startId: Int, localVideoUri: String?, testMode: Boolean, webVideoUrl: String? = null, autonomousCatalog: Boolean = false, allowMobileData: Boolean = false, intentDurationMs: Long = DEFAULT_AUTONOMOUS_DURATION_MS, datasetRole: String = DATASET_ROLE_STANDARD) {
         try {
             // Recover temporary video files left behind by a force-stop or process crash.
             // Current-run files do not exist yet at this point.
@@ -110,7 +111,7 @@ class OnDeviceVideoTrainingService : Service() {
                 return
             }
             if (!localVideoUri.isNullOrBlank()) {
-                processUserSelectedVideo(localVideoUri, testMode)
+                processUserSelectedVideo(localVideoUri, testMode, datasetRole = datasetRole)
                 return
             }
             update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
@@ -187,6 +188,9 @@ class OnDeviceVideoTrainingService : Service() {
                         MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
                         MediaMetadataRetriever.OPTION_NEXT_SYNC
                     )
+                    val validationSamples = ArrayList<TemporalValidationSample>()
+                    var hasPreviousFrame = false
+                    var temporalPairIndex = 0
                     learner.beginClip()
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
@@ -209,7 +213,17 @@ class OnDeviceVideoTrainingService : Service() {
                                 (original.height * ratio).toInt().coerceAtLeast(1), true)
                                 .also { if (it !== original) original.recycle() }
                         } else original
-                        try { learner.observe(scaled); extracted++ } finally { scaled.recycle() }
+                        try {
+                            val trainPair = !hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0
+                            val holdout = learner.observeWithHoldout(scaled, trainPair)
+                            if (hasPreviousFrame) {
+                                if (holdout != null) validationSamples.add(holdout)
+                                temporalPairIndex++
+                            } else {
+                                hasPreviousFrame = true
+                            }
+                            extracted++
+                        } finally { scaled.recycle() }
                     }
                     learner.endClip()
                     if (extracted < 2) {
@@ -221,8 +235,10 @@ class OnDeviceVideoTrainingService : Service() {
                     File(cachedVideo.absolutePath + ".part").delete()
                 }
 
+                val validationBeforeLoss = learner.evaluate(beforeModel, validationSamples)
                 val modelDelta = learner.measureChange(beforeModel)
                 learner.save()
+                val validationAfterLoss = learner.evaluate(learner.captureSnapshot(), validationSamples)
                 val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
                 if (persistedHash != modelDelta.afterSha256) {
                     throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
@@ -240,6 +256,10 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("model_parameter_count", modelDelta.parameterCount)
                 checkpoint.put("model_delta_l2_last_clip", modelDelta.l2Delta)
                 checkpoint.put("model_persistence_verified", true)
+                checkpoint.put("validation_samples_last_clip", validationSamples.size)
+                checkpoint.put("validation_loss_before_last_clip", validationBeforeLoss ?: JSONObject.NULL)
+                checkpoint.put("validation_loss_after_last_clip", validationAfterLoss ?: JSONObject.NULL)
+                checkpoint.put("validation_improved_last_clip", validationBeforeLoss != null && validationAfterLoss != null && validationAfterLoss < validationBeforeLoss)
                 checkpoint.put("last_loss", learner.lastLoss.toDouble())
                 checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
                 checkpoint.put("model_bytes", learner.modelBytes())
@@ -267,6 +287,11 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("model_parameter_count", modelDelta.parameterCount)
                     .put("model_delta_l2", modelDelta.l2Delta)
                     .put("model_persistence_verified", true)
+                    .put("validation_samples", validationSamples.size)
+                    .put("validation_loss_before", validationBeforeLoss ?: JSONObject.NULL)
+                    .put("validation_loss_after", validationAfterLoss ?: JSONObject.NULL)
+                    .put("validation_loss_delta", if (validationBeforeLoss != null && validationAfterLoss != null) validationAfterLoss - validationBeforeLoss else JSONObject.NULL)
+                    .put("validation_improved", validationBeforeLoss != null && validationAfterLoss != null && validationAfterLoss < validationBeforeLoss)
                     .put("model_file", "streaming-temporal-model-v001.bin")
                     .put("raw_video_saved", false)
                     .put("frames_saved", false)
@@ -1136,7 +1161,7 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun processUserSelectedVideo(uriString: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null) {
+    private fun processUserSelectedVideo(uriString: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null, datasetRole: String = DATASET_ROLE_STANDARD) {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Eigene Videos dürfen nur im ausdrücklich markierten TESTMODUS verarbeitet werden.")
         update("Eigenes Testvideo wird vorbereitet", "Lokaler Import · Speicher, Akku und Videodatei werden geprüft.", 1, "running")
         checkLocalVideoStorage()
@@ -1218,6 +1243,9 @@ class OnDeviceVideoTrainingService : Service() {
                 val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
                 learner = activeLearner
                 val beforeModel = activeLearner.captureSnapshot()
+                val validationSamples = ArrayList<TemporalValidationSample>()
+                var hasPreviousFrame = false
+                var temporalPairIndex = 0
                 activeLearner.beginClip()
                 try {
                     for (i in 0 until count) {
@@ -1246,7 +1274,14 @@ class OnDeviceVideoTrainingService : Service() {
                             ).also { if (it !== original) original.recycle() }
                         } else original
                         try {
-                            activeLearner.observe(scaled)
+                            val trainPair = !hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0
+                            val holdout = activeLearner.observeWithHoldout(scaled, trainPair)
+                            if (hasPreviousFrame) {
+                                if (holdout != null) validationSamples.add(holdout)
+                                temporalPairIndex++
+                            } else {
+                                hasPreviousFrame = true
+                            }
                             extracted++
                         } finally {
                             scaled.recycle()
@@ -1260,8 +1295,10 @@ class OnDeviceVideoTrainingService : Service() {
                 if (extracted < 2) {
                     throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
+                val validationBeforeLoss = activeLearner.evaluate(beforeModel, validationSamples)
                 val delta = activeLearner.measureChange(beforeModel)
                 activeLearner.save()
+                val validationAfterLoss = activeLearner.evaluate(activeLearner.captureSnapshot(), validationSamples)
                 val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
                 if (persistedHash != delta.afterSha256) {
                     throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
@@ -1287,6 +1324,10 @@ class OnDeviceVideoTrainingService : Service() {
             checkpoint.put("model_parameter_count", delta.parameterCount)
             checkpoint.put("model_delta_l2_last_clip", delta.l2Delta)
             checkpoint.put("model_persistence_verified", true)
+            checkpoint.put("validation_samples_last_clip", validationSamples.size)
+            checkpoint.put("validation_loss_before_last_clip", validationBeforeLoss ?: JSONObject.NULL)
+            checkpoint.put("validation_loss_after_last_clip", validationAfterLoss ?: JSONObject.NULL)
+            checkpoint.put("validation_improved_last_clip", validationBeforeLoss != null && validationAfterLoss != null && validationAfterLoss < validationBeforeLoss)
             checkpoint.put("last_loss", activeLearner.lastLoss.toDouble())
             checkpoint.put("model_file", "streaming-temporal-model-v001.bin")
             checkpoint.put("model_bytes", activeLearner.modelBytes())
@@ -1303,6 +1344,10 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("license", catalogCandidate?.license ?: "USER_SUPPLIED_UNVERIFIED")
                 .put("license_source", catalogCandidate?.source ?: "user_selected_test_video")
                 .put("test_mode", testMode)
+                .put("dataset_role", datasetRole)
+                .put("quality_group", if (datasetRole == DATASET_ROLE_QUALITY) QUALITY_GROUP_ID else "")
+                .put("quality_cohort", datasetRole == DATASET_ROLE_QUALITY)
+                .put("experiment_id", if (datasetRole == DATASET_ROLE_QUALITY) "quality-cohort-2026-12" else "")
                 .put("video_sha256", digest)
                 .put("video_file_bytes", videoFile.length())
                 .put("video_duration_ms", durationMs)
@@ -1319,16 +1364,21 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("model_parameter_count", delta.parameterCount)
                 .put("model_delta_l2", delta.l2Delta)
                 .put("model_persistence_verified", true)
+                .put("validation_samples", validationSamples.size)
+                .put("validation_loss_before", validationBeforeLoss ?: JSONObject.NULL)
+                .put("validation_loss_after", validationAfterLoss ?: JSONObject.NULL)
+                .put("validation_loss_delta", if (validationBeforeLoss != null && validationAfterLoss != null) validationAfterLoss - validationBeforeLoss else JSONObject.NULL)
+                .put("validation_improved", validationBeforeLoss != null && validationAfterLoss != null && validationAfterLoss < validationBeforeLoss)
                 .put("model_file", "streaming-temporal-model-v001.bin")
                 .put("stream_mode", "verified_local_file")
                 .put("raw_video_saved", false)
                 .put("frames_saved", false)
-                .put("split", if (catalogCandidate != null) "train" else "test"))
+                .put("split", "train"))
             checkpoint.put("records", records)
             saveStreamingCheckpoint(checkpoint)
             update(
                 if (catalogCandidate != null) "Öffentliches Katalogvideo verarbeitet" else "Eigenes Testvideo verarbeitet",
-                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
+                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Validierung ${validationSamples.size} Paare: ${validationBeforeLoss ?: "n/a"} → ${validationAfterLoss ?: "n/a"} · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
                 100,
                 "completed"
             )
@@ -1954,6 +2004,10 @@ class OnDeviceVideoTrainingService : Service() {
         const val DEFAULT_AUTONOMOUS_DURATION_MS = 60L * 60L * 1000L
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
+        const val EXTRA_DATASET_ROLE = "studio.zypher.rendernode.extra.DATASET_ROLE"
+        const val DATASET_ROLE_STANDARD = "standard_test"
+        const val DATASET_ROLE_QUALITY = "quality_test"
+        private const val QUALITY_GROUP_ID = "high_quality_ai_01"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25
         private const val MAX_AUTONOMOUS_VIDEOS_PER_RUN = Int.MAX_VALUE
