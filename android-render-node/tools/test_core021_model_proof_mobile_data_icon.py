@@ -15,7 +15,7 @@ foreground = APP / "res" / "drawable" / "zypher_icon_foreground.xml"
 colors = APP / "res" / "values" / "colors.xml"
 
 checks = {
-    "Current app version metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*88\b", gradle)) and 'versionName = "1.27.0"' in gradle and bool(re.search(r"""versionCode=['"]88['"]\s+versionName=['"]1.27.0['"]""", workflow)),
+    "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "mobile data consent is explicitly asked for each autonomous run": "Mobile Daten für diesen Lauf erlauben" in main and "android.widget.RadioGroup(this)" in main and "setView(networkDialogContent)" in main and "networkChoices.checkedRadioButtonId == mobileOption.id" in main and "setSingleChoiceItems(networkOptions" not in main,
     "mobile data and user-selected duration are passed to the foreground service": "EXTRA_ALLOW_MOBILE_DATA, allowMobileData" in main and "EXTRA_RUN_DURATION_MS, selectedMinutes.toLong() * 60_000L" in main and "EXTRA_ALLOW_MOBILE_DATA" in service,
     "cellular transport is rejected unless explicitly allowed": "TRANSPORT_CELLULAR" in service and "allowMobileData && onCellular" in service,
@@ -24,7 +24,7 @@ checks = {
     "model status displays size, steps, parameter changes, hashes and reload verification": all(token in main for token in ["Modellgröße:", "Trainingsschritte:", "Veränderte Parameter", "Gespeicherter Modellhash:", "Hash nach erneutem Laden:", "Wiederherstellung geprüft:"]),
     "launcher manifest points to adaptive icon resources": 'android:icon="@mipmap/ic_launcher"' in manifest and 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest,
     "adaptive launcher icon and violet Z foreground assets exist": icon.is_file() and icon_round.is_file() and foreground.is_file() and colors.is_file(),
-    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow and "feat/1.27.0-core-035-ingestion-reliability" in workflow,
+    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
