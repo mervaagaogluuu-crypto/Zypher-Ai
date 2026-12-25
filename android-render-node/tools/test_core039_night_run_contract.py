@@ -11,7 +11,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 checks = {
     "night window uses Europe/Berlin": 'ZoneId.of("Europe/Berlin")' in coordinator,
     "daily schedule starts at local midnight and finalizes after 06:00": "atStartOfDay(zone)" in coordinator and "atTime(6, 5)" in coordinator,
-    "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this)" in main and "NACHTLAUF" in main,
+    "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this, startIfInWindow = true)" in main and "NACHTLAUF" in main,
     "video learning and public research are launched in parallel": "startForegroundService(videoIntent)" in coordinator and "startForegroundService(researchIntent)" in coordinator,
     "video learning receives the shared remaining duration": "EXTRA_RUN_DURATION_MS, duration" in coordinator,
     "nightly video report is stored internally and not appended to manual report history": "EXTRA_NIGHT_RUN, true" in coordinator and "if (currentNightRun)" in video_service and '"zypher-night-reports/internal"' in video_service and "autonomous_training_reports" in video_service,
