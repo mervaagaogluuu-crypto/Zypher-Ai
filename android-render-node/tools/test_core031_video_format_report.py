@@ -44,8 +44,11 @@ checks = {
         '"Bericht kopieren"' in main,
     "Generation readiness percentage explicitly documents remaining unimplemented generation stages":
         '"generation_readiness_percent", 35' in service and
+        '"generation_readiness_is_intelligence_score", false' in service and
+        '"generation_milestones"' in service and
         "Diffusions-" in service and "Prompt-Inferenz" in service and
         "Exportkette fehlt noch" in service and
+        "gewichteter Technik-Meilensteinstand" in main and
         "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
     "CPU wake lock covers the full six-hour autonomous training window with margin":
         "acquire(7L * 60L * 60L * 1000L)" in service,
