@@ -32,6 +32,12 @@ object NightRunCoordinator {
             else now.toLocalDate().plusDays(1).atTime(6, 5).atZone(zone)
         scheduleAlarm(context, ACTION_START, nextMidnight.toInstant().toEpochMilli(), START_REQUEST)
         scheduleAlarm(context, ACTION_FINISH, finish.toInstant().toEpochMilli(), FINISH_REQUEST)
+        if (now.hour in 0..5) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val previousStart = prefs.getLong("started_at", 0L)
+            val previousDate = if (previousStart > 0L) ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(previousStart), zone).toLocalDate() else null
+            if (previousDate != now.toLocalDate()) start(context)
+        }
     }
 
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
