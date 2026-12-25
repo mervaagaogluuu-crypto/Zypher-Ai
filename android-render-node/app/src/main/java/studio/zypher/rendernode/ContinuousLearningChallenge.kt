@@ -39,7 +39,7 @@ internal class ContinuousLearningChallenge(
     ) {
         fun asReport(): String = buildString {
             append("CONTINUOUS LEARNING CHALLENGE · EXPERIMENTS 007–100\n")
-            append("Sequenz: 93 Experimente nacheinander · ein gemeinsamer Modell-Checkpoint\n")
+            append("Sequenz: 94 Experimente nacheinander · ein gemeinsamer Modell-Checkpoint\n")
             append("Abgeschlossene Experimente: $completedExperiments/$TOTAL_EXPERIMENTS\n")
             append("Kumulierte Trainingsschritte: $totalTrainingSteps\n")
             append("Holdout-MSE vor der gesamten Serie: %.6f\n".format(java.util.Locale.US, initialMse))
