@@ -14,7 +14,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion, feat/1.12.0-core-019-autonomous-video-discovery, feat/1.13.0-core-020-source-diagnostics-clean-ui, feat/1.14.0-core-021-model-proof-mobile-data-icon, fix/1.14.1-core-021-mobile-consent-dialog, feat/1.16.0-core-023-autonomous-learning-control, feat/1.17.0-core-024-video-format-diagnostics, feat/1.18.0-core-025-ogg-codec-diagnostics, feat/1.19.0-core-026-ogg-full-inspection-theora, feat/1.19.1-core-027-native-theora-probe, fix/1.19.1-theora-native-diagnostics, feat/1.20.0-core-028-theora-training-metadata, feat/1.21.0-core-029-theora-sequence-runtime, feat/1.22.0-core-030-verified-learning-quality-cohort, feat/1.23.0-core-031-video-format-report-inventory]
+    branches: [main, feature/zypher-ai-core-0.07-unified, feature/zypher-core-006-vulkan-soak, feature/zypher-native-studio-shell, feature/zypher-studio-core-16-job-bridge, feature/zypher-studio-core-17-clean-main, feature/zypher-core-07-adaptive-runtime, feature/zypher-core-08-generator-package-foundation, feature/zypher-core-09-own-video-model, feature/zypher-core-10-video-data-pipeline, feature/zypher-core-11-video-encoders, feature/zypher-core-12-data-ingestion, feature/zypher-core-13-on-device, fix/core-013-dataset-path-discovery, fix/core-013-frame-extraction, fix/core-013-unscaled-frame-fallback, fix/core-013-mediacodec-frame-fallback, feature/1.9.8-video-import-testmode, feature/1.9.9-core-015-streaming-learning, fix/1.9.13-local-video-cache, feat/1.9.14-local-video-import, fix/1.9.15-live-training-status, feat/1.10.0-core-017-verifiable-learning, feat/1.11.0-core-018-web-video-ingestion, feat/1.12.0-core-019-autonomous-video-discovery, feat/1.13.0-core-020-source-diagnostics-clean-ui, feat/1.14.0-core-021-model-proof-mobile-data-icon, fix/1.14.1-core-021-mobile-consent-dialog, feat/1.16.0-core-023-autonomous-learning-control, feat/1.17.0-core-024-video-format-diagnostics, feat/1.18.0-core-025-ogg-codec-diagnostics, feat/1.19.0-core-026-ogg-full-inspection-theora, feat/1.19.1-core-027-native-theora-probe, fix/1.19.1-theora-native-diagnostics, feat/1.20.0-core-028-theora-training-metadata, feat/1.21.0-core-029-theora-sequence-runtime, feat/1.22.0-core-030-verified-learning-quality-cohort, feat/1.23.0-core-031-video-format-report-inventory, feat/1.24.0-core-032-learning-experiment-001]
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
@@ -94,6 +94,12 @@ jobs:
           python test_core027_native_theora_diagnostics.py
           python test_core030_verified_learning_quality.py
           python test_core031_video_format_report.py
+      - name: Validate Learning Experiment 001 holdout and UI contract
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_learning_experiment_001.py
+          python test_learning_experiment_001.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
