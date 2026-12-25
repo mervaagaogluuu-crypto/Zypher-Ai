@@ -10,7 +10,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -1556,54 +1555,7 @@ class OnDeviceVideoTrainingService : Service() {
         return license
     }
 
-                private fun writeYuvImageFrame(image: Image, target: File) {
-        require(image.format == android.graphics.ImageFormat.YUV_420_888) { "Unerwartetes Decoder-Bildformat: ${image.format}" }
-        val crop = image.cropRect
-        val width = crop.width()
-        val height = crop.height()
-        require(width > 0 && height > 0) { "Decoder-Bild besitzt eine leere Crop-Fläche." }
-        val planes = image.planes
-        require(planes.size >= 3) { "YUV-Decoder lieferte weniger als drei Ebenen" }
-        val yPlane = planes[0]
-        val uPlane = planes[1]
-        val vPlane = planes[2]
-        val yBuffer = yPlane.buffer
-        val uBuffer = uPlane.buffer
-        val vBuffer = vPlane.buffer
-        // Downsample while converting. Allocating a full-resolution ARGB array
-        // and bitmap for a 4K frame can exceed the app heap on a phone.
-        val ratio = minOf(1f, 384f / width, 384f / height)
-        val outputWidth = (width * ratio).toInt().coerceAtLeast(1)
-        val outputHeight = (height * ratio).toInt().coerceAtLeast(1)
-        val pixels = IntArray(outputWidth * outputHeight)
-        var out = 0
-        for (row in 0 until outputHeight) {
-            val sourceY = crop.top + (row * height / outputHeight)
-            val yRow = sourceY * yPlane.rowStride
-            val uvRow = (sourceY / 2) * uPlane.rowStride
-            val vRow = (sourceY / 2) * vPlane.rowStride
-            for (col in 0 until outputWidth) {
-                val x = crop.left + (col * width / outputWidth)
-                val yy = (yBuffer.get(yRow + x * yPlane.pixelStride).toInt() and 0xff) - 16
-                val u = (uBuffer.get(uvRow + (x / 2) * uPlane.pixelStride).toInt() and 0xff) - 128
-                val v = (vBuffer.get(vRow + (x / 2) * vPlane.pixelStride).toInt() and 0xff) - 128
-                val y = yy.coerceAtLeast(0) * 298
-                val r = ((y + 409 * v + 128) shr 8).coerceIn(0, 255)
-                val g = ((y - 100 * u - 208 * v + 128) shr 8).coerceIn(0, 255)
-                val b = ((y + 516 * u + 128) shr 8).coerceIn(0, 255)
-                pixels[out++] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
-            }
-        }
-        val bitmap = Bitmap.createBitmap(pixels, outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
-        try {
-            FileOutputStream(target).use { output ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) throw IllegalStateException("MediaCodec-JPEG konnte nicht geschrieben werden")
-                output.fd.sync()
-            }
-        } finally { bitmap.recycle() }
-    }
-
-    private fun sha256(file: File): String {
+                    private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
