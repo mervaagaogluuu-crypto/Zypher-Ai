@@ -29,6 +29,10 @@ assert 'partialStopReason' in RUNNER
 assert 'NACHTLAUF AKTIVIEREN' in ACTIVITY
 assert 'Beide Aufgaben aktivieren' in ACTIVITY
 assert 'putBoolean("enabled", true)' in ACTIVITY
+COORDINATOR = (APP / "NightRunCoordinator.kt").read_text(encoding="utf-8")
+assert 'resumeExisting = true' in COORDINATOR
+assert 'putLong("resume_attempt_at", nowMillis)' in COORDINATOR
+assert 'NightRunCoordinator.schedule(context, startIfInWindow = true)' in COORDINATOR
 # PARTIAL stages must not prevent diagnostics for later stages 107–115.
 assert 'if (status == "FAIL") break' in RUNNER
 assert 'if (status != "PASS") break' not in RUNNER
