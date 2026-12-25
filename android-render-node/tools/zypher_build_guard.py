@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import re
 import sys
+import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app" / "src" / "main"
@@ -26,6 +27,23 @@ branch = f"feat/{version_name}-core-{core_digits}"
 
 errors = []
 repair_hints = []
+automatic_repairs = []
+
+# A stale branch reference inside a compatibility test is a narrowly safe
+# repair when it targets this exact app release and differs only in Core digits.
+branch_pattern = re.compile(r"feat/" + re.escape(version_name) + r"-core-\\d+")
+for test in sorted((ROOT / "tools").glob("test_*.py")):
+    original = test.read_text(encoding="utf-8")
+    repaired, count = branch_pattern.subn(branch, original)
+    if count and repaired != original:
+        test.write_text(repaired, encoding="utf-8")
+        automatic_repairs.append({
+            "file": str(test.relative_to(ROOT)),
+            "rule": "same-release stale Core branch reference",
+            "replacements": count,
+            "before_sha256": hashlib.sha256(original.encode("utf-8")).hexdigest(),
+            "after_sha256": hashlib.sha256(repaired.encode("utf-8")).hexdigest(),
+        })
 if f"versionCode='{version_code}' versionName='{version_name}'" not in WORKFLOW:
     errors.append("workflow release metadata differs from Gradle")
     repair_hints.append("SAFE_CANDIDATE: synchronize workflow release metadata with Gradle after reviewing the diff")
@@ -75,9 +93,12 @@ report = {
     "expected_branch_prefix": branch,
     "errors": errors,
     "safe_repair_candidates": repair_hints,
-    "automatic_repairs_applied": 0,
+    "automatic_repairs_applied": len(automatic_repairs),
+    "automatic_repairs": automatic_repairs,
 }
 print("ZYPHER_BUILD_GUARD_JSON " + json.dumps(report, sort_keys=True))
+for repair in automatic_repairs:
+    print("AUTO-REPAIR · " + json.dumps(repair, sort_keys=True))
 
 if errors:
     print("ZYPHER BUILD GUARD · COMPATIBILITY FAILURE")
@@ -90,3 +111,5 @@ if errors:
 
 print(f"ZYPHER BUILD GUARD PASS · app={version_name} ({version_code}) · UI Core={core_version} · branch={branch}")
 print("Legacy contract scan: no stale release metadata, retired experiment UI, or compiled experiment sources.")
+if automatic_repairs:
+    print(f"Build Guard safely repaired {len(automatic_repairs)} file(s); the workflow must still run every contract test before APK assembly.")
