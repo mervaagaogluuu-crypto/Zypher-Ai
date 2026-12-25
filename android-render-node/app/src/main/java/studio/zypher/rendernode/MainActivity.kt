@@ -1038,7 +1038,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core 0.31").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
                 .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
@@ -1065,7 +1065,7 @@ class MainActivity : Activity() {
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
             }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core 0.28").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Details kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1159,7 +1159,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core 0.31").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
