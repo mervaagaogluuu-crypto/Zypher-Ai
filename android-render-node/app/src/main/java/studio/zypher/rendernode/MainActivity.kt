@@ -533,7 +533,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.30"
+            text = "ON-DEVICE AI  ·  CORE 0.31"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -1114,7 +1114,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core 0.32").setMessage(details)
+            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core 0.31").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
