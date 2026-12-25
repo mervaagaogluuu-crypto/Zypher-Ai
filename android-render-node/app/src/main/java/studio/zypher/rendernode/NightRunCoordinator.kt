@@ -36,7 +36,10 @@ object NightRunCoordinator {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val previousStart = prefs.getLong("started_at", 0L)
             val previousDate = if (previousStart > 0L) ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(previousStart), zone).toLocalDate() else null
-            if (previousDate != now.toLocalDate()) start(context)
+            if (previousDate != now.toLocalDate()) {
+                if (startIfInWindow) start(context)
+                else scheduleAlarm(context, ACTION_START, System.currentTimeMillis() + 60_000L, START_REQUEST)
+            }
         }
     }
 
@@ -87,7 +90,8 @@ object NightRunCoordinator {
         runCatching { context.startForegroundService(researchIntent) }
             .onFailure { saveStartError(context, "research", it) }
 
-        // Re-arm the 06:05 finalizer for the same local calendar day.
+        // Re-arm the next midnight start and today's 06:05 finalizer.
+        scheduleAlarm(context, ACTION_START, now.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), START_REQUEST)
         scheduleAlarm(context, ACTION_FINISH, now.toLocalDate().atTime(6, 5).atZone(zone).toInstant().toEpochMilli(), FINISH_REQUEST)
     }
 
