@@ -10,7 +10,7 @@ gradle = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "current release metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*86\b", gradle)) and 'versionName = "1.25.0"' in gradle and bool(re.search(r"""versionCode=['"]86['"]\s+versionName=['"]1.25.0['"]""", workflow)),
+    "current release metadata is consistent": bool(re.search(r"\bversionCode\s*=\s*87\b", gradle)) and 'versionName = "1.26.0"' in gradle and bool(re.search(r"""versionCode=['"]87['"]\s+versionName=['"]1.26.0['"]""", workflow)),
     "local downloaded video is inspected before decoder support decision": service.index("inspectVideoTechnicalMetadata(downloaded, contentType)") < service.index("if (!isSupportedAndroidVideoContainer(detectedContainer, formatProbe))"),
     "container, MIME, size and file extension are recorded": all(token in service for token in ['"container"', '"declaredMime"', '"fileBytes"', '"extension"']),
     "video and audio track MIME types are enumerated": '"kind"' in service and "MediaFormat.KEY_MIME" in service and "extractor.trackCount" in service,
