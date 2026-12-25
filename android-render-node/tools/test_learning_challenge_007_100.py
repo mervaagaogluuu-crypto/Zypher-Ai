@@ -43,7 +43,9 @@ checks = {
         "Family.INTERACTION, 4, 3, 12, 4, true, true" in challenge,
     "Independent stage holdouts are accumulated to monitor forgetting":
         "allValidation.addAll(heldOut)" in challenge and
-        '"cumulativeHoldoutMse", cumulativeHoldoutMse' in challenge,
+        '"cumulativeHoldoutMse", cumulativeHoldoutMse' in challenge and
+        "MAX_CUMULATIVE_HOLDOUT = 384" in challenge and
+        "representative = List(MAX_CUMULATIVE_HOLDOUT)" in challenge,
     "Persistence baseline is measured on the pooled holdout":
         "persistenceBaseline(allValidation)" in challenge and
         '"persistenceBaselineMse", persistenceMse' in challenge and
