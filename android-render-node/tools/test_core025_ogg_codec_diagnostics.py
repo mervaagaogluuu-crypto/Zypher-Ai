@@ -17,7 +17,7 @@ checks = {
     "Decoder availability is checked for identified logical stream MIME types": "decoderAvailable" in service and "MediaCodecList(MediaCodecList.ALL_CODECS)" in service,
     "Ogg analysis is attached to the existing technical probe": 'val oggAnalysis = inspectOggLogicalStreams(file)' in service and 'report.put("oggAnalysis", oggAnalysis)' in service,
     "Ogg is enabled only with the native Theora decoder path": 'container == "Ogg"' in service[service.index("private fun isSupportedAndroidVideoContainer"):service.index("private fun saveWebSourceContext")] and "TheoraDecoder.decodeFrames" in service,
-    "UI displays identified Ogg streams and decoder results": "Ogg-Analyse:" in main and "Ogg-Codec:" in main and "Videoformat-Inventar · Core 0.30" in main,
+    "UI displays identified Ogg streams and decoder results": "Ogg-Analyse:" in main and "Ogg-Codec:" in main and "Videoformat-Inventar · Core 0.31" in main,
     "CI executes the Core 0.25 Ogg diagnostic contract": "test_core025_ogg_codec_diagnostics.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
