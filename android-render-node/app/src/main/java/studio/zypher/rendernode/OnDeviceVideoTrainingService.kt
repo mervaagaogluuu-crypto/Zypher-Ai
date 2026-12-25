@@ -960,6 +960,25 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
+    private fun videoFormatCodecs(probe: JSONObject, kind: String): String {
+        val codecs = linkedSetOf<String>()
+        val tracks = probe.optJSONArray("tracks") ?: JSONArray()
+        for (index in 0 until tracks.length()) {
+            val track = tracks.optJSONObject(index) ?: continue
+            if (track.optString("kind") == kind) {
+                track.optString("mime").takeIf { it.isNotBlank() && it != "unbekannt" }?.let { codecs += it }
+            }
+        }
+        val streams = probe.optJSONObject("oggAnalysis")?.optJSONArray("streams") ?: JSONArray()
+        for (index in 0 until streams.length()) {
+            val stream = streams.optJSONObject(index) ?: continue
+            val codec = stream.optString("codec")
+            if (kind == "video" && codec.equals("Theora", true)) codecs += "Theora"
+            if (kind == "audio" && codec.equals("Vorbis", true)) codecs += "Vorbis"
+        }
+        return codecs.joinToString(", ")
+    }
+
     private fun persistVideoFormatProbe(
         probe: JSONObject,
         candidate: WebVideoCatalog.Candidate?,
@@ -1421,8 +1440,8 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("video_container", videoFormatProbe.optString("container", "unbekannt"))
                 .put("video_format_summary", videoFormatSummary)
                 .put("video_format_probe", videoFormatProbe)
-                .put("video_video_codec", runCatching { videoFormatProbe.optJSONArray("tracks")?.let { tracks -> (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.takeIf { track -> track.optString("kind") == "video" }?.optString("mime") }?.joinToString(", ") }.orEmpty() }.getOrDefault(""))
-                .put("video_audio_codec", runCatching { videoFormatProbe.optJSONArray("tracks")?.let { tracks -> (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.takeIf { track -> track.optString("kind") == "audio" }?.optString("mime") }?.joinToString(", ") }.orEmpty() }.getOrDefault(""))
+                .put("video_video_codec", videoFormatCodecs(videoFormatProbe, "video"))
+                .put("video_audio_codec", videoFormatCodecs(videoFormatProbe, "audio"))
                 .put("video_width", width)
                 .put("video_height", height)
                 .put("frame_count_processed", extracted)
