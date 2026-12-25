@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Static contract tests for the on-device Core 0.40 advanced experiment runner."""
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
+RUNNER = (APP / "Core040AdvancedExperimentRunner.kt").read_text(encoding="utf-8")
+ACTIVITY = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+SPEC = (ROOT / "docs/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
+META = (ROOT / "release.properties").read_text(encoding="utf-8")
+
+assert "APP_VERSION=1.33.0" in META
+assert "VERSION_CODE=92" in META
+assert "CORE_VERSION=0.40" in META
+assert 'continuous-learning-106-115' in RUNNER
+assert 'continuous-learning-007-100' in RUNNER
+assert 'independentHoldoutSeed' in RUNNER
+assert 'checkpointReloadVerified' in RUNNER
+assert 'Thermal' in RUNNER or 'THERMAL_STATUS_SEVERE' in RUNNER
+assert 'Battery unter 15 %' in RUNNER
+assert 'PARTIAL' in RUNNER and 'FAIL' in RUNNER and 'PASS' in RUNNER
+assert 'EXPERIMENTE 106–115 STARTEN' in ACTIVITY
+assert 'EXPERIMENT-LAUF ABBRECHEN' in ACTIVITY
+assert 'Core040AdvancedExperimentRunner.run' in ACTIVITY
+assert 'not video generation' in RUNNER
+assert 'not a generative video model' in SPEC
+
+multipliers = [float(x) for x in re.findall(r'Stage\(\d+,\s*([0-9.]+),', RUNNER)]
+assert len(multipliers) == 10, multipliers
+assert multipliers[0] == 10.0
+assert all(b > a for a, b in zip(multipliers, multipliers[1:])), multipliers
+assert abs(multipliers[-1] - 384.43) < 0.02, multipliers[-1]
+print("Core 0.40 Experiments 106–115 contract: PASS")
