@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-experiment = (JAVA / "LearningExperiment003.kt").read_text(encoding="utf-8")
+experiment = (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment003.kt.txt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
