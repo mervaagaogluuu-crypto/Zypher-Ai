@@ -24,7 +24,7 @@ assert 'EXPERIMENTE 106–115 STARTEN' in ACTIVITY
 assert 'EXPERIMENT-LAUF ABBRECHEN' in ACTIVITY
 assert 'Core040AdvancedExperimentRunner.run' in ACTIVITY
 assert 'not video generation' in RUNNER
-assert 'not a generative video model' in SPEC
+assert 'do not constitute a generative video model' in SPEC
 
 multipliers = [float(x) for x in re.findall(r'Stage\(\d+,\s*([0-9.]+),', RUNNER)]
 assert len(multipliers) == 10, multipliers
