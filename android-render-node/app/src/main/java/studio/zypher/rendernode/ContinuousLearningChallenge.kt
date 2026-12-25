@@ -77,8 +77,7 @@ internal class ContinuousLearningChallenge(
         var stepsAtStart = learner.trainingSteps
         var gainTotal = 0.0
         var gainCount = 0
-        var firstHoldoutMse: Double? = null
-        var lastHoldoutMse = Double.NaN
+        val allValidation = mutableListOf<TemporalValidationSample>()
 
         for (experiment in FIRST_EXPERIMENT..LAST_EXPERIMENT) {
             val task = taskFor(experiment)
@@ -93,8 +92,6 @@ internal class ContinuousLearningChallenge(
             check(heldOut.isNotEmpty()) { "Experiment $experiment: unabhängiger Holdout ist leer." }
             val beforeMse = learner.evaluate(stageBefore, heldOut)
                 ?: error("Experiment $experiment: Holdout vor Training nicht auswertbar.")
-            if (firstHoldoutMse == null) firstHoldoutMse = beforeMse
-
             trainingSamples.forEach { frames ->
                 learner.beginClip()
                 frames.forEach { bitmap ->
@@ -116,7 +113,7 @@ internal class ContinuousLearningChallenge(
                 gainTotal += gain
                 gainCount++
             }
-            lastHoldoutMse = afterMse
+            allValidation.addAll(heldOut)
 
             learner.save()
             val stageDelta = learner.measureChange(stageBefore)
@@ -139,8 +136,8 @@ internal class ContinuousLearningChallenge(
 
         val finalSnapshot = learner.captureSnapshot()
         val reloaded = StreamingTemporalLearner(directory).captureSnapshot()
-        val aggregateInitial = firstHoldoutMse ?: Double.NaN
-        val aggregateFinal = lastHoldoutMse
+        val aggregateInitial = learner.evaluate(initial, allValidation) ?: Double.NaN
+        val aggregateFinal = learner.evaluate(finalSnapshot, allValidation) ?: Double.NaN
         val allStagesChanged = (0 until stages.length()).all {
             stages.optJSONObject(it)?.optInt("changedParameters", 0)?.let { count -> count > 0 } == true
         }
