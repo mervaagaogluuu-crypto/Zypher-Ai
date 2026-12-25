@@ -11,8 +11,8 @@ manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Current Core 0.35 version code and name match": "versionCode = 88" in gradle and 'versionName = "1.27.0"' in gradle,
-    "UI advertises Core 0.34": "CORE 0.35" in main,
+    "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
+    "UI reads its Core version from generated release metadata": "BuildConfig.CORE_VERSION" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
     "service accepts autonomous catalog action": "EXTRA_AUTONOMOUS_CATALOG" in service and "autonomousCatalog" in service,
@@ -31,7 +31,7 @@ checks = {
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
-    "CI builds the Core 0.34 branch and checks matching package version": "feat/1.26.0-core-033-learning-experiment-003" in workflow and "versionCode='88' versionName='1.27.0'" in workflow,
+    "CI uses branch globs and the central release contract": "'feat/**'" in workflow and "test_release_metadata_contract.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
