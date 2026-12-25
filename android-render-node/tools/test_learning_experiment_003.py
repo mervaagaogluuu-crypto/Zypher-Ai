@@ -8,7 +8,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Experiment 003 uses an isolated checkpoint directory":
-        'zypher-training/experiments/learning-experiment-003' in main,
+        'zypher-training/experiments/learning-experiment-003' in experiment,
     "Training clips contain exactly one object at a time":
         "singleObjectFrame(" in experiment and "for (objectIndex in 0..1)" in experiment,
     "Bright object trains rightward and gray object trains downward":
@@ -32,9 +32,9 @@ checks = {
         "Synthetic holdout objects unexpectedly collided." in experiment,
     "Report limits the scientific claim":
         "no claim of general video understanding or generation" in experiment,
-    "Android UI starts Experiment 003 and offers a copyable report":
-        "LEARNING EXPERIMENT 003 STARTEN" in main and
-        "Zypher Learning Experiment 003" in main,
+    "Archived Experiment 003 source remains available while its UI is removed":
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment003.kt.txt").is_file() and
+        "LEARNING EXPERIMENT 003 STARTEN" not in main,
     "Holdout samples are immutable copies and never train weights":
         "TemporalValidationSample(prior.clone(), current.clone())" in learner and
         "if (trainCurrentPair)" in learner,
