@@ -111,6 +111,7 @@ object ResearchEngine {
         filesDir: File,
         durationMs: Long,
         shouldStop: () -> Boolean,
+        reportSubdirectory: String = "reports",
         onProgress: (String, Int) -> Unit
     ): JSONObject {
         require(durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L) {
@@ -136,7 +137,8 @@ object ResearchEngine {
         var cycles = 0
         var interrupted = false
         var status = "completed"
-        val reportDirectory = File(filesDir, "zypher-research/reports").apply { mkdirs() }
+        require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
+        val reportDirectory = File(filesDir, "zypher-research/$reportSubdirectory").apply { mkdirs() }
         val reportFile = File(reportDirectory, "research-$startedWall.json")
 
         fun persist(finalStatus: String) {
