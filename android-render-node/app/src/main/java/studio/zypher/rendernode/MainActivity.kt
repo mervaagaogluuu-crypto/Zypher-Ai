@@ -685,8 +685,8 @@ class MainActivity : Activity() {
         val researchStatus = text("Noch kein Research-Lauf gestartet.", 12f, 0xFF9BAAC0.toInt())
         lateinit var researchButton: Button
         lateinit var researchStopButton: Button
-        var researchStop = java.util.concurrent.atomic.AtomicBoolean(false)
-        var researchActive = false
+        var researchActive = researchPrefs.getString("status", "idle") in setOf("running", "stopping")
+        lateinit var researchPoll: Runnable
         researchButton = action("ÖFFENTLICHE KI-FORSCHUNG STARTEN") {
             if (researchActive) return@action
             var selectedMinutes = researchPrefs.getInt("duration_minutes", 60).coerceIn(5, 360)
@@ -722,40 +722,46 @@ class MainActivity : Activity() {
                 .setView(content).setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Forschung starten") { _, _ ->
                     researchPrefs.edit().putInt("duration_minutes", selectedMinutes).apply()
-                    researchStop = java.util.concurrent.atomic.AtomicBoolean(false)
                     researchActive = true
                     researchButton.isEnabled = false
                     researchStopButton.isEnabled = true
-                    researchStatus.text = "Forschung wird vorbereitet …"
-                    worker.execute {
-                        val result = runCatching {
-                            ResearchEngine.runTimed(this, filesDir, selectedMinutes.toLong() * 60_000L,
-                                { researchStop.get() }) { message, percent ->
-                                mainHandler.post { researchStatus.text = "$message · $percent %" }
-                            }
-                        }
-                        mainHandler.post {
-                            researchActive = false
-                            researchButton.isEnabled = true
-                            researchStopButton.isEnabled = false
-                            result.onSuccess { report ->
-                                val status = report.optString("status")
-                                researchStatus.text = "Forschung $status · ${report.optInt("sourcesFound")} neue Quellen gefunden · ${report.optInt("sourcesReviewed")} Metadatensätze geprüft · ${report.optInt("sourcesSkippedOrRejected")} bekannte Quellen übersprungen · ${report.optInt("sourcesRequiringLicenseReview")} mit offener Lizenzprüfung.\nAbschluss-/Teilbericht dauerhaft gespeichert."
-                                Toast.makeText(this, "Research-Bericht gespeichert: $status", Toast.LENGTH_LONG).show()
-                            }.onFailure { error ->
-                                researchStatus.text = "Forschung fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
-                            }
-                        }
+                    researchStatus.text = "Forschung wird im Vordergrunddienst gestartet …"
+                    val serviceIntent = Intent(this, ResearchRunService::class.java)
+                        .setAction(ResearchRunService.ACTION_START)
+                        .putExtra(ResearchRunService.EXTRA_DURATION_MS, selectedMinutes.toLong() * 60_000L)
+                    try {
+                        startForegroundService(serviceIntent)
+                        mainHandler.removeCallbacks(researchPoll)
+                        mainHandler.post(researchPoll)
+                    } catch (error: Exception) {
+                        researchActive = false
+                        researchButton.isEnabled = true
+                        researchStopButton.isEnabled = false
+                        researchStatus.text = "Forschungsdienst konnte nicht gestartet werden: ${error.message}"
                     }
                 }.show()
         }
         researchStopButton = action("FORSCHUNG STOPPEN · TEILBERICHT SPEICHERN") {
             if (researchActive) {
-                researchStop.set(true)
-                researchStatus.text = "Abbruch angefordert · laufende Netzwerkantwort wird sicher beendet, danach wird der Teilbericht gespeichert …"
+                runCatching {
+                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+                }.onFailure { researchStatus.text = "Abbruch konnte nicht angefordert werden: ${it.message}" }
+                researchStatus.text = "Abbruch angefordert · Teilbericht wird gespeichert …"
                 researchStopButton.isEnabled = false
             }
-        }.apply { isEnabled = false }
+        }.apply { isEnabled = researchActive }
+        researchPoll = object : Runnable {
+            override fun run() {
+                val state = researchPrefs.getString("status", "idle") ?: "idle"
+                val message = researchPrefs.getString("message", "") ?: ""
+                val progress = researchPrefs.getInt("progress", 0)
+                researchActive = state == "running" || state == "stopping"
+                researchStatus.text = if (message.isBlank()) "Forschung $state · $progress %" else "$message · $progress %"
+                researchButton.isEnabled = !researchActive
+                researchStopButton.isEnabled = researchActive && state == "running"
+                if (researchActive && !isFinishing && !isDestroyed) mainHandler.postDelayed(this, 1000L)
+            }
+        }
         researchCard.addView(researchButton)
         researchCard.addView(researchStopButton)
         researchCard.addView(action("LETZTEN FORSCHUNGSBERICHT ANZEIGEN") {
