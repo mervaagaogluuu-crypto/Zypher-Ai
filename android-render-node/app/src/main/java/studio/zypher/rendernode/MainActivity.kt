@@ -973,6 +973,28 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Sicherer Abbruch angefordert. Der aktuelle Checkpoint bleibt erhalten.", Toast.LENGTH_LONG).show()
         })
 
+        onDeviceCard.addView(action("LETZTEN EXPERIMENTBERICHT KOPIEREN") {
+            val reportDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-106-115")
+            val latestReport = File(reportDirectory, "suite-latest.json")
+            val reportText = runCatching {
+                if (latestReport.isFile && latestReport.length() > 0L) {
+                    JSONObject(latestReport.readText()).toString(2)
+                } else {
+                    val stageReport = reportDirectory.listFiles()
+                        ?.filter { it.isFile && it.name.matches(Regex("experiment-\\d+\\.json")) }
+                        ?.maxByOrNull { it.lastModified() }
+                    stageReport?.let { JSONObject(it.readText()).toString(2) }
+                }
+            }.getOrNull()
+            if (reportText.isNullOrBlank()) {
+                Toast.makeText(this, "Noch kein Experimentbericht vorhanden.", Toast.LENGTH_LONG).show()
+            } else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", reportText))
+                Toast.makeText(this, "Experimentbericht kopiert", Toast.LENGTH_SHORT).show()
+            }
+        })
+
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Trainingsdatensatz kennzeichnen")
