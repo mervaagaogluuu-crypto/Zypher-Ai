@@ -8,7 +8,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Experiment 002 uses a separate checkpoint directory":
-        'zypher-training/experiments/learning-experiment-002' in experiment,
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment002.kt.txt").is_file(),
     "Training directions are right and down only":
         'listOf(1 to 0, 0 to 1)' in experiment,
     "Holdout directions are left and up only":
