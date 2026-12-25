@@ -81,6 +81,7 @@ object NightRunCoordinator {
             .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_NIGHT_RUN, true)
         val researchIntent = Intent(context, ResearchRunService::class.java)
             .setAction(ResearchRunService.ACTION_START)
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
@@ -119,11 +120,11 @@ object NightRunCoordinator {
         }
 
         val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
-        val trainingHistory = runCatching {
-            JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
-        }.getOrElse { JSONArray() }
-        val latestVideo = (0 until trainingHistory.length()).mapNotNull { trainingHistory.optJSONObject(it) }
-            .lastOrNull { it.optString("run_id") == runId } ?: JSONObject().put("status", "missing")
+        val internalVideoReport = File(context.filesDir, "zypher-night-reports/internal/video-$runId.json")
+        val latestVideo = if (internalVideoReport.isFile) {
+            runCatching { JSONObject(internalVideoReport.readText()) }
+                .getOrElse { JSONObject().put("status", "report_unreadable").put("error", it.message ?: "Video report unreadable") }
+        } else JSONObject().put("status", "missing")
         val researchFiles = File(context.filesDir, "zypher-research/night-internal").listFiles()
             ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
                 it.lastModified() >= prefs.getLong("started_at", 0L) }
