@@ -762,6 +762,8 @@ class MainActivity : Activity() {
                         mainHandler.removeCallbacks(researchPoll)
                         mainHandler.post(researchPoll)
                     } catch (error: Exception) {
+                        researchPrefs.edit().putString("status", "failed_partial")
+                            .putString("message", error.message ?: "Forschungsdienst konnte nicht gestartet werden.").apply()
                         researchActive = false
                         researchButton.isEnabled = true
                         researchStopButton.isEnabled = false
