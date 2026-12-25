@@ -1,0 +1,44 @@
+{
+  "evidenceId": "zypher-core-006-device-vulkan-2026-12-25",
+  "source": "User-provided on-device diagnostic report from Zypher AI 1.32.0 on Samsung Galaxy S26 Ultra",
+  "appVersion": "1.32.0",
+  "coreVersion": "0.06",
+  "test": "zypher-core-006-cpu-vulkan-model-inference",
+  "device": "Samsung Galaxy S26 Ultra",
+  "architecture": "Linear(8,1024)->ReLU->Linear(1024,960)->ReLU->Linear(960,16)",
+  "parameterCount": 1008592,
+  "trained": false,
+  "gpuDelegateExecutionConfirmed": true,
+  "confirmation": "confirmed_by_etdump_vulkan_execution_events",
+  "backend": "ExecuTorch VulkanPartitioner / VulkanBackend",
+  "etdump": {
+    "fileBytes": 456144,
+    "expectedDelegateInvocations": 115,
+    "delegateCallEvents": 115,
+    "vulkanComputeGraphExecuteEvents": 115,
+    "vulkanExecuteEvents": 115,
+    "vulkanCopyInputEvents": 115,
+    "vulkanCopyOutputEvents": 115,
+    "kernelDispatchRecords": 805,
+    "kernelNameRecords": 805,
+    "dispatchIdRecords": 805,
+    "eventCountsMatchExpectedInvocations": true
+  },
+  "validation": {
+    "testVectorsPassed": 5,
+    "testVectorsTotal": 5,
+    "warmupRunsPerVector": 3,
+    "measuredRunsPerVectorPerBackend": 20,
+    "maxVulkanAbsoluteError": 3.026798367500305e-9,
+    "maxCpuVulkanDifference": 1.862645149230957e-9
+  },
+  "performance": {
+    "cpuMedianMs": 5.4092445,
+    "vulkanMedianMs": 0.8173435,
+    "cpuAverageMs": 5.545280740000002,
+    "vulkanAverageMs": 0.8496327799999998,
+    "vulkanSpeedup": 6.618079791421843
+  },
+  "status": "completed_numerically_valid_gpu_confirmed",
+  "scopeLimit": "This is proof for the separate untrained Core 0.06 diagnostic model only. It is not proof that the trained primary checkpoint or a video-generation model runs on Vulkan."
+}

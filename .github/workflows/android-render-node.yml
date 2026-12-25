@@ -153,6 +153,12 @@ jobs:
           python -m py_compile test_learning_experiments_101_105.py
           python test_learning_experiments_101_105.py
 
+      - name: Validate Core 0.40 on-device advanced Experiments 106–115
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_core040_experiments_106_115.py
+          python test_core040_experiments_106_115.py
+
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
