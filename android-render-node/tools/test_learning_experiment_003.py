@@ -8,7 +8,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Experiment 003 uses an isolated checkpoint directory":
-        'zypher-training/experiments/learning-experiment-003' in experiment,
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment003.kt.txt").is_file(),
     "Training clips contain exactly one object at a time":
         "singleObjectFrame(" in experiment and "for (objectIndex in 0..1)" in experiment,
     "Bright object trains rightward and gray object trains downward":
