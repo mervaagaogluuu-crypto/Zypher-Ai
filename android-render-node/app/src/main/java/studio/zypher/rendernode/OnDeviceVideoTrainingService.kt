@@ -1248,7 +1248,7 @@ class OnDeviceVideoTrainingService : Service() {
                     .putString("last_download_mime", responseMime.ifBlank { "unbekannt" })
                     .putString("last_download_final_url", responseUrl)
                     .putLong("last_download_declared_bytes", responseLength)
-                    .putLong("last_download_bytes", 0L)
+                    .putLong("last_download_bytes", resumeOffset)
                     .putString("last_download_error", "")
                     .putString("last_download_exception", "")
                     .apply()
@@ -1279,7 +1279,7 @@ class OnDeviceVideoTrainingService : Service() {
                     throw IllegalStateException("Die URL liefert keine erkennbare Videodatei (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · URL: ${safeDisplayUrl(connection.url.toString())}).")
                 }
                 if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
-                if (declared > 0L && filesDir.usableSpace < declared + MIN_FREE_STORAGE_RESERVE_BYTES) throw IllegalStateException("Nicht genügend freier Gerätespeicher für ${declared / (1024L * 1024L)} MB Download plus 64-MB-Reserve.")
+                if (declared > 0L && filesDir.usableSpace < (declared - resumeOffset).coerceAtLeast(0L) + MIN_FREE_STORAGE_RESERVE_BYTES) throw IllegalStateException("Nicht genügend freier Gerätespeicher für ${declared / (1024L * 1024L)} MB Download plus 64-MB-Reserve.")
                 connection.inputStream.use { input ->
                     FileOutputStream(partial, code == 206 && resumeOffset > 0L).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -1335,7 +1335,13 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("last_download_error", error.message ?: error.javaClass.simpleName)
                 .putString("last_download_exception", error.javaClass.name)
                 .apply()
-            if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) throw error
+            if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) {
+                val savedBytes = if (partial.isFile) partial.length() else 0L
+                prefs.edit().putLong("autonomous_partial_download_bytes", savedBytes).putLong("last_download_bytes", savedBytes)
+                    .putString("last_download_error", "Download für nächsten Lauf zwischengespeichert").apply()
+                update("Download wird fortgesetzt", "${savedBytes / (1024L * 1024L)} MB bleiben lokal erhalten; der nächste Lauf setzt fort.", prefs.getInt("progress", 5), "running")
+                throw error
+            }
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
             val detail = "Quelle: $sourceName · Titel: ${catalogCandidate?.title ?: "Direkter Videoimport"} · Fundseite: ${safeDisplayUrl(catalogCandidate?.sourcePage ?: rawUrl)} · Medienadresse: ${safeDisplayUrl(catalogCandidate?.mediaUrl ?: rawUrl)} · HTTP: ${prefs.getString("last_download_http", "unbekannt")} · Antwort-MIME: ${prefs.getString("last_download_mime", "unbekannt")} · finale URL: ${prefs.getString("last_download_final_url", safeDisplayUrl(rawUrl))} · deklariert: ${prefs.getLong("last_download_declared_bytes", -1L)} Bytes · empfangen: ${prefs.getLong("last_download_bytes", 0L)} Bytes · Ausnahme: ${error.javaClass.name} · Format: ${prefs.getString("last_container", "Noch nicht erkannt")} · Fehler: ${error.message ?: error.javaClass.simpleName}"
             saveWebSourceContext(catalogCandidate, rawUrl,
