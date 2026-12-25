@@ -61,7 +61,7 @@ checks.update({
     "service routes web URLs into the local training pipeline": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)" in service,
     "web downloader accepts only HTTP and HTTPS URLs without embedded credentials": 'scheme !in setOf("https", "http")' in service and "parsed.userInfo != null" in service,
     "web downloader rejects non-video page content types": 'contentType.startsWith("video/")' in service and "Content-Type:" in service,
-    "web downloader enforces the selected per-source size cap and disk reserve": "total > maxDownloadBytes" in service and "declared > maxDownloadBytes" in service and "64L * 1024L * 1024L" in service,
+    "web downloader enforces the selected per-source size cap and disk reserve": "partial.length() + count > maxDownloadBytes" in service and "declared > maxDownloadBytes" in service and "64L * 1024L * 1024L" in service,
     "web source is deleted after local processing": "downloaded.delete()" in service and "finally" in service,
     "web import does not claim support for login or DRM protected platform streams": "bypass logins, DRM" in service and "plattformstreams" in main.lower() and "drm" in main.lower(),
     "local import deletes its temporary MP4": "videoFile.delete()" in local_import,
