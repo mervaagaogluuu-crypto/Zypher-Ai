@@ -72,24 +72,23 @@ for test in sorted(TOOLS.glob("test_*.py")):
             if value != release["CORE_VERSION"]:
                 errors.append(f"{test.name}:{line_no}: stale UI Core assertion {value}; use BuildConfig.CORE_VERSION")
 
-# Completed experiments 001–003 remain archived and excluded from the APK.
-for retired in ("001", "002", "003"):
+# Completed experiments 001–005 remain archived and excluded from the public APK.
+for retired in ("001", "002", "003", "004", "005"):
     if (JAVA / f"LearningExperiment{retired}.kt").exists():
         errors.append(f"completed Experiment {retired} is still compiled from Android source")
-    if not (ROOT / "docs" / "archive" / "experiments" / f"LearningExperiment{retired}.kt.txt").is_file():
+    archive_suffix = ".kt.txt" if retired in ("001", "002", "003") else ".kt"
+    if not (ROOT / "docs" / "archive" / "experiments" / f"LearningExperiment{retired}{archive_suffix}").is_file():
         errors.append(f"completed Experiment {retired} source is missing from the archive")
     if f"LEARNING EXPERIMENT {retired} STARTEN" in MAIN:
         errors.append(f"completed Experiment {retired} is still exposed in the APK UI")
-if not (JAVA / "LearningExperiment004.kt").is_file():
-    errors.append("active LearningExperiment004.kt is missing")
-if "LEARNING EXPERIMENT 004 STARTEN" not in MAIN:
-    errors.append("active Experiment 004 launch action is missing")
-if not (JAVA / "LearningExperiment005.kt").is_file():
-    errors.append("active LearningExperiment005.kt is missing")
-if "LEARNING EXPERIMENT 005 STARTEN" not in MAIN:
-    errors.append("active Experiment 005 launch action is missing")
-if "test_learning_experiment_005.py" not in WORKFLOW:
-    errors.append("workflow does not execute the Experiment 005 contract")
+for contract in ("test_learning_experiment_004.py", "test_learning_experiment_005.py", "test_learning_challenge_007_100.py"):
+    if contract not in WORKFLOW:
+        errors.append(f"workflow does not execute {contract}")
+challenge_source = JAVA / "ContinuousLearningChallenge.kt"
+if not challenge_source.is_file():
+    errors.append("ContinuousLearningChallenge.kt is missing")
+if "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in MAIN:
+    errors.append("combined Continuous Learning Challenge 007–100 launch action is missing")
 
 report = {
     "component": "Zypher Build Guard",
