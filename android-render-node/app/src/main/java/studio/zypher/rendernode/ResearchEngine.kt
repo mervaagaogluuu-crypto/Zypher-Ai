@@ -122,7 +122,12 @@ object ResearchEngine {
      * Converts the last durable running snapshot into an explicit partial report after
      * an app/process restart. This preserves the most recent cycle if Android killed a run.
      */
-    fun recoverInterruptedReports(filesDir: File) {
+    fun recoverInterruptedReports(context: Context, filesDir: File) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val serviceActive = manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == ResearchRunService::class.java.name
+        }
+        if (serviceActive) return
         val directories = listOf("reports", "night-internal")
         directories.forEach { directoryName ->
             val directory = File(filesDir, "zypher-research/$directoryName")
