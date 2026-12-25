@@ -1223,6 +1223,14 @@ class OnDeviceVideoTrainingService : Service() {
                 val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
                 val responseUrl = safeDisplayUrl(connection.url.toString())
                 val responseLength = connection.contentLengthLong
+                if (resumeOffset > 0L && code == 200) partial.delete()
+                else if (resumeOffset > 0L && code != 206) throw IllegalStateException("Fortsetzungsdownload erwartet HTTP 206, erhalten HTTP $code.")
+                val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+                if (code == 206) {
+                    val rangeStart = Regex("^bytes\\s+(\\d+)-").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    if (rangeStart != resumeOffset) throw IllegalStateException("Ungültiger Content-Range beim Fortsetzen: $contentRange")
+                }
+                val totalDeclared = if (code == 206) Regex("^bytes\\s+\\d+-\\d+/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L else responseLength
                 prefs.edit()
                     .putString("last_download_http", code.toString())
                     .putString("last_download_mime", responseMime.ifBlank { "unbekannt" })
@@ -1249,7 +1257,7 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
                 val mediaPath = finalUrl.path?.lowercase().orEmpty()
-                val declared = connection.contentLengthLong
+                val declared = totalDeclared
                 val acceptedVideoMime = contentType.startsWith("video/") ||
                     contentType in setOf("application/ogg", "application/x-ogg", "audio/ogg",
                         "application/octet-stream", "binary/octet-stream")
@@ -1261,7 +1269,7 @@ class OnDeviceVideoTrainingService : Service() {
                 if (declared > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit (HTTP $code · $declared Bytes · Limit $maxDownloadBytes).")
                 if (declared > 0L && filesDir.usableSpace < declared + MIN_FREE_STORAGE_RESERVE_BYTES) throw IllegalStateException("Nicht genügend freier Gerätespeicher für ${declared / (1024L * 1024L)} MB Download plus 64-MB-Reserve.")
                 connection.inputStream.use { input ->
-                    FileOutputStream(downloaded).use { output ->
+                    FileOutputStream(partial, code == 206 && resumeOffset > 0L).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var total = 0L
                         while (true) {
@@ -1270,13 +1278,13 @@ class OnDeviceVideoTrainingService : Service() {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            if (total > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit von ${maxDownloadBytes / (1024L * 1024L)} MB.")
+                            if (partial.length() + count > maxDownloadBytes) throw IllegalStateException("Webvideo überschreitet das laufzeitabhängige Downloadlimit von ${maxDownloadBytes / (1024L * 1024L)} MB.")
                             if (filesDir.usableSpace < count.toLong() + MIN_FREE_STORAGE_RESERVE_BYTES) {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
                             output.write(buffer, 0, count)
-                            prefs.edit().putLong("last_download_bytes", total).apply()
-                            val progress = if (declared > 0L) (5 + (total * 65L / declared).toInt()).coerceIn(5, 70) else 5
+                            prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
+                            val progress = if (declared > 0L) (5 + ((resumeOffset + total) * 65L / declared).toInt()).coerceIn(5, 70) else 5
                             if (total == count.toLong() || total % (4L * 1024L * 1024L) < count) {
                                 update("Webvideo wird heruntergeladen", "${total / (1024 * 1024)} MB empfangen · $host", progress, "running")
                             }
@@ -1284,7 +1292,9 @@ class OnDeviceVideoTrainingService : Service() {
                         output.fd.sync()
                     }
                 }
-                if (downloaded.length() < 1024L) throw IllegalStateException("Download lieferte zu wenige Daten (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · deklariert: $declared Bytes · empfangen: ${downloaded.length()} Bytes · URL: ${safeDisplayUrl(connection.url.toString())}).")
+                if (partial.length() < 1024L) throw IllegalStateException("Download lieferte zu wenige Daten (HTTP $code · MIME: ${contentType.ifBlank { "unbekannt" }} · deklariert: $declared Bytes · empfangen: ${partial.length()} Bytes · URL: ${safeDisplayUrl(connection.url.toString())}).")
+                if (declared > 0L && partial.length() != declared) throw IllegalStateException("Download unvollständig: erwartet $declared Bytes, lokal ${partial.length()} Bytes.")
+                if (!partial.renameTo(downloaded)) throw IllegalStateException("Abgeschlossener Download konnte nicht übernommen werden.")
                 prefs.edit().putString("last_download_error", "").putString("last_download_exception", "").apply()
                 val contentSha256 = sha256(downloaded)
                 if (catalogCandidate != null && contentSha256 in readCatalogSet("web_catalog_seen_sha256")) {
