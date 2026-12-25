@@ -663,9 +663,11 @@ class OnDeviceVideoTrainingService : Service() {
     private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         val initialCheckpoint = loadStreamingCheckpoint()
-        val beforeTrainingSteps = initialCheckpoint.optLong("training_steps", 0L)
-        val beforeModelBytes = initialCheckpoint.optLong("model_bytes", 0L)
-        val beforeModelHash = initialCheckpoint.optString("model_sha256", "")
+        val beforeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+        val beforeSnapshot = beforeLearner.captureSnapshot()
+        val beforeTrainingSteps = beforeLearner.trainingSteps
+        val beforeModelBytes = beforeLearner.modelBytes()
+        val beforeModelHash = beforeSnapshot.sha256
         val beforeRecordCount = (initialCheckpoint.optJSONArray("records") ?: JSONArray()).length()
         val deadline = startedAt + durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
         autonomousDeadlineElapsedRealtime = deadline
@@ -771,9 +773,14 @@ class OnDeviceVideoTrainingService : Service() {
         val elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         val elapsed = elapsedMs / 60000L
         val finalCheckpoint = loadStreamingCheckpoint()
-        val afterTrainingSteps = finalCheckpoint.optLong("training_steps", beforeTrainingSteps)
-        val afterModelBytes = finalCheckpoint.optLong("model_bytes", beforeModelBytes)
-        val afterModelHash = finalCheckpoint.optString("model_sha256", "")
+        val afterLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+        val afterSnapshot = afterLearner.captureSnapshot()
+        val afterTrainingSteps = afterLearner.trainingSteps
+        val afterModelBytes = afterLearner.modelBytes()
+        val afterModelHash = afterSnapshot.sha256
+        val parametersChangedLastClip = finalCheckpoint.optInt("model_changed_parameters_last_clip", 0)
+        val parameterCount = finalCheckpoint.optInt("model_parameter_count", 4160)
+        val parameterDeltaL2 = finalCheckpoint.optDouble("model_delta_l2_last_clip", 0.0)
         val records = finalCheckpoint.optJSONArray("records") ?: JSONArray()
         var validationSamples = 0
         var validationBeforeTotal = 0.0
@@ -812,7 +819,10 @@ class OnDeviceVideoTrainingService : Service() {
             .put("model_bytes_after", afterModelBytes)
             .put("model_sha256_before", beforeModelHash)
             .put("model_sha256_after", afterModelHash)
-            .put("model_hash_changed", beforeModelHash.isNotBlank() && afterModelHash.isNotBlank() && beforeModelHash != afterModelHash)
+            .put("model_hash_changed", beforeModelHash != afterModelHash)
+            .put("parameters_changed_last_clip", parametersChangedLastClip)
+            .put("parameter_count", parameterCount)
+            .put("parameter_delta_l2_last_clip", parameterDeltaL2)
             .put("validation_pairs", validationSamples)
             .put("validation_clips", validationCount)
             .put("validation_loss_before_avg", if (avgValidationBefore.isFinite()) avgValidationBefore else JSONObject.NULL)
