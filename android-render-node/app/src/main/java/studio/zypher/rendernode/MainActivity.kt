@@ -1356,9 +1356,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun formatDuration(seconds: Long): String =
-        if (seconds >= 60) "${seconds / 60} Min. ${seconds % 60} Sek." else "${seconds} Sek."
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == permissionCode && permissionRequestPending) {
