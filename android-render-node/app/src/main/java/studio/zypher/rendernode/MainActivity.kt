@@ -533,7 +533,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
-            text = "ON-DEVICE AI  ·  CORE 0.33"
+            text = "ON-DEVICE AI  ·  CORE 0.34"
             textSize = 10f
             setTextColor(0xFF9BAAC0.toInt())
             setPadding(0, 3, 0, 0)
@@ -1058,80 +1058,30 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        onDeviceCard.addView(action("LEARNING EXPERIMENT 001 STARTEN") {
+        onDeviceCard.addView(action("LEARNING EXPERIMENT 004 STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
                 Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
                 return@action
             }
-            Toast.makeText(this, "Learning Experiment 001 läuft lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Learning Experiment 004 läuft lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
             Thread({
                 val report = runCatching {
-                    LearningExperiment001(File(filesDir, "zypher-training/experiments/learning-experiment-001")).run().asReport()
+                    LearningExperiment004(File(filesDir, "zypher-training/experiments/learning-experiment-004")).run().asReport()
                 }.getOrElse { error ->
-                    "LEARNING EXPERIMENT 001 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                    "LEARNING EXPERIMENT 004 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
                 }
                 runOnUiThread {
                     AlertDialog.Builder(this)
-                        .setTitle("Learning Experiment 001")
+                        .setTitle("Learning Experiment 004")
                         .setMessage(report)
                         .setPositiveButton("Schließen", null)
                         .setNeutralButton("Bericht kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Learning Experiment 001", report))
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Learning Experiment 004", report))
                         }.show()
                 }
-            }, "zypher-learning-experiment-001").start()
-        })
-        onDeviceCard.addView(action("LEARNING EXPERIMENT 002 STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            Toast.makeText(this, "Learning Experiment 002 läuft lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
-            Thread({
-                val report = runCatching {
-                    LearningExperiment002(File(filesDir, "zypher-training/experiments/learning-experiment-002")).run().asReport()
-                }.getOrElse { error ->
-                    "LEARNING EXPERIMENT 002 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
-                }
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Learning Experiment 002")
-                        .setMessage(report)
-                        .setPositiveButton("Schließen", null)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Learning Experiment 002", report))
-                        }.show()
-                }
-            }, "zypher-learning-experiment-002").start()
-        })
-        onDeviceCard.addView(action("LEARNING EXPERIMENT 003 STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            Toast.makeText(this, "Learning Experiment 003 läuft lokal auf diesem Smartphone …", Toast.LENGTH_LONG).show()
-            Thread({
-                val report = runCatching {
-                    LearningExperiment003(File(filesDir, "zypher-training/experiments/learning-experiment-003")).run().asReport()
-                }.getOrElse { error ->
-                    "LEARNING EXPERIMENT 003 · FEHLGESCHLAGEN\\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
-                }
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Learning Experiment 003")
-                        .setMessage(report)
-                        .setPositiveButton("Schließen", null)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Learning Experiment 003", report))
-                        }.show()
-                }
-            }, "zypher-learning-experiment-003").start()
+            }, "zypher-learning-experiment-004").start()
         })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
