@@ -47,7 +47,7 @@ class OnDeviceVideoTrainingService : Service() {
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
-            acquire(4L * 60L * 60L * 1000L)
+            acquire(7L * 60L * 60L * 1000L)
         }
     }
 
