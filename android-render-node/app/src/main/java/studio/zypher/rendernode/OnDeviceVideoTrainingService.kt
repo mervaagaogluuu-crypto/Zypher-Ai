@@ -798,7 +798,7 @@ class OnDeviceVideoTrainingService : Service() {
      * Read technical video metadata from the downloaded local file before any decoder path is chosen.
      * This is diagnostic only: it never changes the training/decoder selection.
      */
-    private fun inspectVideoTechnicalMetadata(file: File, declaredMime: String): JSONObject {
+    private fun inspectVideoTechnicalMetadata(file: File, declaredMime: String, verifyNativeTheora: Boolean = true): JSONObject {
         val report = JSONObject()
             .put("fileName", file.name)
             .put("fileBytes", file.length())
@@ -854,7 +854,7 @@ class OnDeviceVideoTrainingService : Service() {
             val oggAnalysis = inspectOggLogicalStreams(file)
             val streams = oggAnalysis.optJSONArray("streams") ?: JSONArray()
             val hasTheora = (0 until streams.length()).any { streams.optJSONObject(it)?.optString("codec") == "Theora" }
-            if (hasTheora) {
+            if (hasTheora && verifyNativeTheora) {
                 var decodedFrames = emptyList<TheoraDecoder.DecodedFrame>()
                 try {
                     decodedFrames = TheoraDecoder.decodeFrames(file, 24, 96)
@@ -881,7 +881,7 @@ class OnDeviceVideoTrainingService : Service() {
                 } finally {
                     decodedFrames.forEach { runCatching { it.bitmap.recycle() } }
                 }
-            } else {
+            } else if (!hasTheora) {
                 oggAnalysis.put("nativeTheoraDecodeVerified", false)
                     .put("nativeTheoraFramesDecoded", 0)
                     .put("nativeTheoraDecodeError", "Kein Theora-Videostream im Ogg-Container erkannt.")
@@ -912,6 +912,52 @@ class OnDeviceVideoTrainingService : Service() {
             runCatching { retriever.release() }
         }
         return report
+    }
+
+    private fun summarizeVideoFormatProbe(probe: JSONObject): String {
+        val container = probe.optString("container", "unbekannt")
+        val mime = probe.optString("detectedMime").ifBlank { probe.optString("declaredMime", "unbekannt") }
+        val tracks = probe.optJSONArray("tracks") ?: JSONArray()
+        val videoCodecs = mutableListOf<String>()
+        val audioCodecs = mutableListOf<String>()
+        var width = probe.optInt("width", 0)
+        var height = probe.optInt("height", 0)
+        var frameRate = probe.optString("nativeTheoraFrameRate")
+        for (index in 0 until tracks.length()) {
+            val track = tracks.optJSONObject(index) ?: continue
+            val codec = track.optString("mime").takeIf { it.isNotBlank() && it != "unbekannt" } ?: continue
+            when (track.optString("kind")) {
+                "video" -> {
+                    videoCodecs += codec
+                    if (width <= 0) width = track.optInt("width", 0)
+                    if (height <= 0) height = track.optInt("height", 0)
+                    if (frameRate.isBlank() && track.has("frameRate")) frameRate = track.optInt("frameRate").toString()
+                }
+                "audio" -> audioCodecs += codec
+            }
+        }
+        val ogg = probe.optJSONObject("oggAnalysis")
+        val streams = ogg?.optJSONArray("streams") ?: JSONArray()
+        for (index in 0 until streams.length()) {
+            val stream = streams.optJSONObject(index) ?: continue
+            val codec = stream.optString("codec").ifBlank { stream.optString("mime") }
+            when (codec.lowercase()) {
+                "theora", "video/theora" -> if ("Theora" !in videoCodecs) videoCodecs += "Theora"
+                "vorbis", "audio/vorbis" -> if ("Vorbis" !in audioCodecs) audioCodecs += "Vorbis"
+            }
+        }
+        if (width <= 0) width = ogg?.optInt("nativeTheoraWidth", 0) ?: 0
+        if (height <= 0) height = ogg?.optInt("nativeTheoraHeight", 0) ?: 0
+        if (frameRate.isBlank() && ogg != null && ogg.optInt("nativeTheoraFrameRateNumerator") > 0) {
+            frameRate = "${ogg.optInt("nativeTheoraFrameRateNumerator")}/${ogg.optInt("nativeTheoraFrameRateDenominator", 1)}"
+        }
+        return buildString {
+            append(container).append(" · MIME ").append(mime)
+            append(" · Video ").append(videoCodecs.distinct().joinToString(", ").ifBlank { "nicht erkannt" })
+            append(" · Audio ").append(audioCodecs.distinct().joinToString(", ").ifBlank { "keine/ nicht erkannt" })
+            if (width > 0 && height > 0) append(" · ").append(width).append("×").append(height)
+            if (frameRate.isNotBlank()) append(" · ").append(frameRate).append(" FPS")
+        }
     }
 
     private fun persistVideoFormatProbe(
@@ -1172,6 +1218,8 @@ class OnDeviceVideoTrainingService : Service() {
         var validationSamples = ArrayList<TemporalValidationSample>()
         var validationBeforeLoss: Double? = null
         var validationAfterLoss: Double? = null
+        var videoFormatProbe = JSONObject()
+        var videoFormatSummary = "Videoformat: noch nicht ermittelt"
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Android konnte das ausgewählte Video nicht öffnen.")
@@ -1204,6 +1252,27 @@ class OnDeviceVideoTrainingService : Service() {
                 update("Ogg/Theora wird dekodiert", "Xiph-Softwaredecoder · ARM64 · zeitgestempelte Frame-Aufbereitung.", 14, "running")
                 TheoraDecoder.decodeFrames(videoFile, FRAMES_PER_CLIP, 128)
             } else emptyList()
+            videoFormatProbe = inspectVideoTechnicalMetadata(videoFile, mime, verifyNativeTheora = false)
+            videoFormatProbe.put("fileName", catalogCandidate?.title ?: (uri.lastPathSegment ?: "Lokale Videodatei"))
+            if (isOgg && theoraFrames.isNotEmpty()) {
+                val first = theoraFrames.first()
+                val ogg = videoFormatProbe.optJSONObject("oggAnalysis") ?: JSONObject()
+                ogg.put("nativeTheoraDecodeVerified", theoraFrames.size >= 2)
+                    .put("nativeTheoraFramesDecoded", theoraFrames.size)
+                    .put("nativeTheoraDurationUs", first.durationUs)
+                    .put("nativeTheoraWidth", first.sourceWidth)
+                    .put("nativeTheoraHeight", first.sourceHeight)
+                    .put("nativeTheoraFrameRateNumerator", first.frameRateNumerator)
+                    .put("nativeTheoraFrameRateDenominator", first.frameRateDenominator)
+                    .put("nativeTheoraDecodeError", if (theoraFrames.size >= 2) "" else "Weniger als zwei Frames dekodiert.")
+                videoFormatProbe.put("oggAnalysis", ogg)
+                    .put("width", first.sourceWidth)
+                    .put("height", first.sourceHeight)
+                    .put("durationMs", first.durationUs / 1000L)
+                    .put("nativeTheoraFrameRate", first.frameRateNumerator.toString() + "/" + first.frameRateDenominator)
+            }
+            persistVideoFormatProbe(videoFormatProbe, catalogCandidate, "inspected", digest)
+            videoFormatSummary = summarizeVideoFormatProbe(videoFormatProbe)
             val retriever = if (isOgg) null else MediaMetadataRetriever()
             try {
                 if (isOgg) {
@@ -1349,6 +1418,11 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("video_frame_rate", if (isOgg) theoraFrames.first().frameRateNumerator.toString() + "/" + theoraFrames.first().frameRateDenominator else "")
                 .put("video_frame_timestamps_us", if (isOgg) JSONArray(theoraFrames.map { it.timestampUs }) else JSONArray())
                 .put("video_mime", mime)
+                .put("video_container", videoFormatProbe.optString("container", "unbekannt"))
+                .put("video_format_summary", videoFormatSummary)
+                .put("video_format_probe", videoFormatProbe)
+                .put("video_video_codec", runCatching { videoFormatProbe.optJSONArray("tracks")?.let { tracks -> (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.takeIf { track -> track.optString("kind") == "video" }?.optString("mime") }?.joinToString(", ") }.orEmpty() }.getOrDefault(""))
+                .put("video_audio_codec", runCatching { videoFormatProbe.optJSONArray("tracks")?.let { tracks -> (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.takeIf { track -> track.optString("kind") == "audio" }?.optString("mime") }?.joinToString(", ") }.orEmpty() }.getOrDefault(""))
                 .put("video_width", width)
                 .put("video_height", height)
                 .put("frame_count_processed", extracted)
@@ -1373,7 +1447,7 @@ class OnDeviceVideoTrainingService : Service() {
             saveStreamingCheckpoint(checkpoint)
             update(
                 if (catalogCandidate != null) "Öffentliches Katalogvideo verarbeitet" else "Eigenes Testvideo verarbeitet",
-                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Validierung ${validationSamples.size} Paare: ${validationBeforeLoss ?: "n/a"} → ${validationAfterLoss ?: "n/a"} · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
+                "$extracted Frames · ${activeLearner.trainingSteps} Lernschritte insgesamt · ${delta.changedParameters}/${delta.parameterCount} Modellparameter verändert · Validierung ${validationSamples.size} Paare: ${validationBeforeLoss ?: "n/a"} → ${validationAfterLoss ?: "n/a"} · $videoFormatSummary · Modellhash und Speicherung geprüft · Modell ${activeLearner.modelBytes()} Bytes · Video und Frames nicht dauerhaft gespeichert.",
                 100,
                 "completed"
             )
