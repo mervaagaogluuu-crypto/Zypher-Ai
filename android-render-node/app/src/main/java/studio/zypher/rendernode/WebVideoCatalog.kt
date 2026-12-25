@@ -21,18 +21,19 @@ internal object WebVideoCatalog {
         val sourcePage: String,
         val creator: String,
         val license: String,
-        val source: String
+        val source: String,
+        val sizeBytes: Long
     )
 
-    fun discover(maxPerSource: Int = 8, page: Int = 1): List<Candidate> {
+    fun discover(maxPerSource: Int = 8, page: Int = 1, maxFileBytes: Long = 100L * 1024L * 1024L): List<Candidate> {
         val safeLimit = maxPerSource.coerceIn(1, 12)
         val results = LinkedHashMap<String, Candidate>()
-        runCatching { discoverInternetArchive(safeLimit, page.coerceAtLeast(1)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
-        runCatching { discoverWikimedia(safeLimit, page.coerceIn(1, 50)) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
+        runCatching { discoverInternetArchive(safeLimit, page.coerceAtLeast(1), maxFileBytes) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
+        runCatching { discoverWikimedia(safeLimit, page.coerceIn(1, 50), maxFileBytes) }.getOrDefault(emptyList()).forEach { results.putIfAbsent(it.mediaUrl, it) }
         return results.values.take(safeLimit * 2)
     }
 
-    private fun discoverInternetArchive(limit: Int, page: Int): List<Candidate> {
+    private fun discoverInternetArchive(limit: Int, page: Int, maxFileBytes: Long): List<Candidate> {
         val query = "(mediatype:movies) AND (subject:animation OR subject:cartoon OR title:animation)"
         val searchUrl = "https://archive.org/advancedsearch.php?q=" +
             enc(query) + "&fl[]=identifier,title,creator,year&sort[]=downloads+desc&rows=$limit&page=$page&output=json"
@@ -55,7 +56,7 @@ internal object WebVideoCatalog {
                     val size = file.optString("size").toLongOrNull() ?: 0L
                     (name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".ogv")) &&
                         (format.contains("mpeg4") || format.contains("webm") || format.contains("ogg") || name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".ogv")) &&
-                        size in 1_024L..(100L * 1024L * 1024L)
+                        size in 1_024L..maxFileBytes
                 } ?: continue
             val name = media.optString("name")
             val title = doc.optString("title").ifBlank { identifier }
@@ -66,13 +67,14 @@ internal object WebVideoCatalog {
                 sourcePage = "https://archive.org/details/$identifier",
                 creator = doc.optString("creator").ifBlank { meta.optString("creator") },
                 license = license,
-                source = "Internet Archive"
+                source = "Internet Archive",
+                sizeBytes = media.optString("size").toLongOrNull() ?: 0L
             )
         }
         return candidates
     }
 
-    private fun discoverWikimedia(limit: Int, page: Int): List<Candidate> {
+    private fun discoverWikimedia(limit: Int, page: Int, maxFileBytes: Long): List<Candidate> {
         val query = "filetype:video animation"
         val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
             enc(query) + "&gsrnamespace=6&gsrlimit=$limit&gsroffset=${(page - 1) * limit}&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&format=json"
@@ -90,7 +92,7 @@ internal object WebVideoCatalog {
             if (!isAllowedLicense(license)) continue
             val mime = image.optString("mime")
             val bytes = image.optLong("size", 0L)
-            if (!mime.startsWith("video/") || bytes !in 1_024L..(100L * 1024L * 1024L)) continue
+            if (!mime.startsWith("video/") || bytes !in 1_024L..maxFileBytes) continue
             candidates += Candidate(
                 id = "commons:" + page.optString("pageid"),
                 title = page.optString("title").removePrefix("File:"),
@@ -98,7 +100,8 @@ internal object WebVideoCatalog {
                 sourcePage = image.optString("descriptionurl"),
                 creator = htmlText(ext.optJSONObject("Artist")?.optString("value").orEmpty()),
                 license = license,
-                source = "Wikimedia Commons"
+                source = "Wikimedia Commons",
+                sizeBytes = bytes
             )
         }
         return candidates
