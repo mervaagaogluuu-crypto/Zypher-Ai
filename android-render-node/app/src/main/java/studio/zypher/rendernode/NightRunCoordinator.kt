@@ -133,7 +133,8 @@ object NightRunCoordinator {
         val runProvenanceRecords = JSONArray()
         for (index in 0 until checkpointRecords.length()) {
             val record = checkpointRecords.optJSONObject(index) ?: continue
-            if (record.optLong("training_steps_after_clip", 0L) > runBeforeSteps) runProvenanceRecords.put(record)
+            if (latestVideo.optString("run_id") == runId &&
+                record.optLong("training_steps_after_clip", 0L) > runBeforeSteps) runProvenanceRecords.put(record)
         }
         val researchFiles = File(context.filesDir, "zypher-research/night-internal").listFiles()
             ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
