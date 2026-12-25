@@ -22,6 +22,8 @@ checks = {
     "combined report includes per-video license and file provenance records": '"provenanceRecords"' in coordinator and '"video_file_bytes"' in video_service and '"license"' in video_service and '"video_sha256"' in video_service,
 
     "combined report records device, storage and checkpoint persistence": '"availableStorageBytes"' in coordinator and '"videoModelWeightsSha256"' in coordinator and '"thermalStatus"' in coordinator,
+    "partial combined report preserves live video progress and checkpoint state": '"runtimeStatus"' in coordinator and '"progressPercent"' in coordinator and '"trainingSteps"' in coordinator,
+
 
     "partial/interrupted nightly work is labelled": '"partial_or_interrupted"' in coordinator,
     "boot and app replacement restore the schedule": "BOOT_COMPLETED" in manifest and "MY_PACKAGE_REPLACED" in manifest and "NightRunBootReceiver" in manifest,
