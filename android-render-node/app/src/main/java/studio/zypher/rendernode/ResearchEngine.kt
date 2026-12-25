@@ -1,6 +1,10 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
+import android.content.Context
+import android.app.ActivityManager
+import android.os.BatteryManager
+import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -108,6 +112,7 @@ object ResearchEngine {
      * A durable report is written after every discovery cycle and on interruption.
      */
     fun runTimed(
+        context: Context,
         filesDir: File,
         durationMs: Long,
         shouldStop: () -> Boolean,
@@ -195,8 +200,33 @@ object ResearchEngine {
             }
         }
 
+        fun safetyStopReason(): String? {
+            if (filesDir.usableSpace < 128L * 1024L * 1024L) return "Weniger als 128 MiB freier Speicher; Forschung zum Schutz der Nutzerdaten gestoppt."
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+            if (memory.lowMemory || memory.availMem < 192L * 1024L * 1024L) return "Kritischer Arbeitsspeicher; Forschung zum Geräteschutz gestoppt."
+            val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+                return "Thermalstatus SEVERE oder höher; Forschung zum Geräteschutz gestoppt."
+            }
+            val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val state = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = state == BatteryManager.BATTERY_STATUS_CHARGING || state == BatteryManager.BATTERY_STATUS_FULL
+            if (level in 0..9 && !charging) return "Akkustand unter 10 %; Forschung zum Geräteschutz gestoppt."
+            return null
+        }
+
         try {
             while (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                val safetyReason = safetyStopReason()
+                if (safetyReason != null) {
+                    status = "stopped_by_safety_guard"
+                    errors += safetyReason
+                    break
+                }
                 cycles++
                 val result = runCatching { discover(filesDir, 25) }
                 result.onSuccess { report ->
