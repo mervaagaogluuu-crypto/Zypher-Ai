@@ -11,7 +11,7 @@ manifest = (APP / "AndroidManifest.xml").read_text(encoding="utf-8")
 workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 checks = {
-    "Core 0.30 version code and name match": "versionCode = 83" in gradle and 'versionName = "1.22.0"' in gradle,
+    "Current Core 0.31 version code and name match": "versionCode = 84" in gradle and 'versionName = "1.23.0"' in gradle,
     "UI advertises Core 0.30": "CORE 0.30" in main,
     "one-button autonomous web training is exposed": 'action("AUTONOMES WEB-TRAINING STARTEN")' in main,
     "UI starts the autonomous catalog service action": "EXTRA_AUTONOMOUS_CATALOG, true" in main,
@@ -31,7 +31,7 @@ checks = {
     "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
-    "CI builds the Core 0.30 branch and checks matching package version": "feat/1.22.0-core-030-verified-learning-quality-cohort" in workflow and "versionCode='83' versionName='1.22.0'" in workflow,
+    "CI builds the Core 0.31 branch and checks matching package version": "feat/1.23.0-core-031-video-format-report-inventory" in workflow and "versionCode='84' versionName='1.23.0'" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
