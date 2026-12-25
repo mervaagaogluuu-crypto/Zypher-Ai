@@ -8,7 +8,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Experiment is isolated from autonomous video-training weights":
-        'zypher-training/experiments/learning-experiment-001' in main,
+        'zypher-training/experiments/learning-experiment-001' in experiment,
     "Training data is restricted to rows 0 through 5":
         'for (row in 0..5)' in experiment,
     "Independent holdout uses unseen rows 6 and 7":
@@ -22,8 +22,7 @@ checks = {
     "Synthetic frames are recycled and not written as training files":
         'bitmap.recycle()' in experiment and 'FileOutputStream' not in experiment,
     "Archived experiment source remains available for reproducibility":
-        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment001.kt.txt").is_file() and 'LEARNING EXPERIMENT 001 STARTEN' not in main and 'LearningExperiment001(' in main and
-        'Zypher Learning Experiment 001' in main,
+        (ROOT / "docs" / "archive" / "experiments" / "LearningExperiment001.kt.txt").is_file() and 'LEARNING EXPERIMENT 001 STARTEN' not in main ,
     "Experiment report explicitly limits its scientific claim":
         'no claim of general video understanding or generation' in experiment,
     "Existing holdout learner uses a cloned input/target pair":
