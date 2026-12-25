@@ -100,6 +100,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_001.py
           python test_learning_experiment_001.py
+      - name: Validate Learning Experiment 002 directional generalization contract
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_learning_experiment_002.py
+          python test_learning_experiment_002.py
       - name: Export only Core 0.06 CPU and Vulkan models
         run: |
           mkdir -p android-render-node/app/src/main/assets
@@ -342,7 +348,7 @@ jobs:
           glslc --version
           gradle -p android-render-node assembleDebug
           APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='84' versionName='1.23.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='85' versionName='1.24.0'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
           grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
