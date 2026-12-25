@@ -42,9 +42,9 @@ checks = {
         "Qualitätsvergleich · wird trainiert" in main and
         "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
     "Release metadata is Zypher AI 1.22.0 / versionCode 83":
-        bool(re.search(r"\bversionCode\s*=\s*83\b", gradle)) and
-        'versionName = "1.22.0"' in gradle and
-        "versionCode='83' versionName='1.22.0'" in workflow,
+        bool(re.search(r"\bversionCode\s*=\s*84\b", gradle)) and
+        'versionName = "1.23.0"' in gradle and
+        "versionCode='84' versionName='1.23.0'" in workflow,
     "Superseded frame-dump, old checkpoint, and unused decoder helpers are removed":
         not any(name in service for name in [
             "streamVideoUrl(", "checkStorage(", "extractFrames(", "loadCheckpoint(",
