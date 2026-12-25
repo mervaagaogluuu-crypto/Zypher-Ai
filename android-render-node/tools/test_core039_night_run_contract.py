@@ -19,6 +19,8 @@ checks = {
     "research runs as a foreground service with stop control": "ResearchRunService" in manifest and "ACTION_STOP" in research_service and "startForeground" in research_service,
     "nightly output is one combined report": '"combined_autonomous_night_run"' in coordinator and '"videoLearning"' in coordinator and '"publicAiResearch"' in coordinator,
     "combined report includes actual processed frame counts": '"frames_processed"' in video_service and '"latestRun"' in coordinator,
+    "combined report includes per-video license and file provenance records": '"provenanceRecords"' in coordinator and '"video_file_bytes"' in video_service and '"license"' in video_service and '"video_sha256"' in video_service,
+
     "combined report records device, storage and checkpoint persistence": '"availableStorageBytes"' in coordinator and '"videoModelWeightsSha256"' in coordinator and '"thermalStatus"' in coordinator,
 
     "partial/interrupted nightly work is labelled": '"partial_or_interrupted"' in coordinator,
