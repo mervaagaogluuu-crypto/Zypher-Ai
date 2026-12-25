@@ -1,0 +1,72 @@
+# Zypher AI 1.33.0 · Next-update implementation scope
+
+## Delivery rule
+
+This is the single bundled scope for the next update, stacked on PR #29 through PR #30. It is not a declaration that implementation, CI, device validation, or APK delivery is already complete. Every workstream below needs code, automated contracts, and explicit evidence. Do not mark a workstream complete from documentation alone.
+
+All compute, training, inference, video processing, and checkpoint handling must remain on the Samsung Android device. GitHub Actions may compile and test the APK, but must not become a remote training/inference service. No PC, Python runtime, or external GPU service may be required by the installed app.
+
+## Workstream 1 — Preserve the verified GPU milestone
+
+- Archive the user's actual Zypher AI 1.32.0 Core 0.06 CPU/Vulkan report as an immutable evidence fixture and human-readable report.
+- Preserve the exact model metadata, device/build identity, ETDump event counts, kernel-dispatch counts, numerical error, CPU/Vulkan latency, and measured speedup.
+- Include the report hash and provenance in the app's diagnostic/evidence catalog.
+- Keep the scope explicit: this proves Vulkan delegate execution for the separate, untrained Core 0.06 diagnostic model only. It does not prove GPU execution for the trained primary checkpoint or a video generator.
+- Add a regression contract that prevents the archived evidence from being overwritten or relabelled as evidence for another model.
+
+## Workstream 2 — Export and assess the actual trained primary checkpoint
+
+- Identify the actual primary checkpoint and its architecture from the app's current persisted model state; do not substitute the Core 0.06 diagnostic model or the separate 007–105 experiment checkpoint.
+- Preserve the source checkpoint and SHA-256 before any conversion.
+- Implement a deterministic export path to the supported ExecuTorch format only if the architecture/operators are genuinely supported.
+- Record unsupported operators, dynamic-shape constraints, quantization requirements, tensor layouts, memory estimates, and export failures in a structured diagnostic.
+- Keep export and conversion on-device where feasible; build-time tooling may generate runtime assets only when they are reproducible and do not require user data or remote training.
+- If the current learner cannot be exported faithfully, report the exact blocker and design a compatible model/runtime migration without overwriting the original checkpoint.
+
+## Workstream 3 — Prove or disprove Vulkan execution for the trained model
+
+- Load the exported representation on CPU and Vulkan on the actual device.
+- Run identical deterministic inputs and compare outputs with predeclared absolute/relative tolerances.
+- Collect ETDump evidence for delegate calls, Vulkan graph execution, backend execute events, and kernel dispatches; require counts to match the expected invocation sequence.
+- Report load time, warm-up, median/mean latency, peak memory, numerical error, thermal state, and backend per operation.
+- Report GPU confirmation only when runtime traces independently prove execution. A Vulkan partition in metadata alone is insufficient.
+- If full or partial delegation occurs, identify exactly which operations ran on GPU versus CPU fallback. Never label partial delegation as full-model GPU execution.
+- Preserve CPU fallback and checkpoint rollback if Vulkan is unsupported or numerically invalid.
+
+## Workstream 4 — Fix compatibility and stability blockers
+
+- Fix all discovered export, delegate, runtime, serialization, checkpoint restore, and numerical parity defects before producing the release APK.
+- Add focused regression tests for each fixed defect and retain existing CI coverage; do not rerun already-passing long soak tests without a code or environment reason.
+- Verify atomic save/reload, identical source hash, no checkpoint corruption, and safe fallback after failed export or Vulkan initialization.
+- Add thermal, battery, memory-pressure, cancellation, and process-death safeguards appropriate to the phone.
+- Do not silently downgrade requested backends or model capabilities; expose CPU fallback and partial results honestly.
+- Preserve all historical experiment reports and checkpoints 001–105.
+
+## Workstream 5 — Build the foundation for original video generation
+
+- Design and implement a separately versioned temporal video-model path rather than presenting the existing 64→64 next-frame learner as a generator.
+- Define explicit stages for frame/image encoder, temporal representation, motion/conditioning inputs, decoder/render path, and Android export/inference.
+- Prioritize temporal consistency, stable original character identity, motion continuity, camera controls, scene composition, and bounded memory/thermal use.
+- Create a technical prototype that can be validated independently; do not promise a finished 45-second 720p generator in this update.
+- Use the user's selected 45.333-second 1280×720/24-fps action clip only as a high-level reference for visual energy, action rhythm, camera movement, and effects. Generate original characters, choreography, staging, and shot design; do not reproduce protected characters or exact frames.
+- The first milestone should be a short original proof clip with measurable frame-to-frame consistency and an on-device execution profile. Scale duration and resolution only after that milestone passes.
+
+## Experiments 106–115 integration
+
+- Implement the on-device runner described in CORE_040_EXPERIMENTS_106_115.md; the specification alone is not sufficient.
+- Keep the 10× initial workload target and 1.5× stage-to-stage progression. Experiment 115 is 384.43× Experiment 105's reference workload, not 38.44×.
+- Keep experiments isolated from the primary production checkpoint and from the 007–105 checkpoint. Use independent train/holdout seeds, atomic per-stage checkpoints, SHA-256 reload checks, per-factor metrics, and PASS/FAIL/PARTIAL results.
+- Add explicit user start/stop, progress, resume, thermal/battery/memory safeguards. Do not include these experiments in the default nightly 00:00–06:00 run.
+- Before a stage uses capabilities absent from the current learner, implement and validate the needed architecture first. Unsupported stages must be marked BLOCKED/PARTIAL, never simulated as successful.
+- Archive completed runner code from the public APK only after reports and regression evidence are safely retained; never delete existing 001–105 data.
+
+## Release acceptance
+
+The next update is not ready for APK release until:
+1. All five workstreams have an implementation status and linked evidence.
+2. Experiments 106–115 runner and CI contracts are implemented; no unsupported PASS claims.
+3. Existing app compatibility and checkpoint integrity tests pass.
+4. Android APK build, package identity, signing, and artifact integrity are verified.
+5. The final APK is installed and exercised on the Samsung Galaxy S26 Ultra for the applicable CPU/Vulkan and on-device workflow checks.
+
+The PR may remain draft while implementation or device evidence is pending. No APK link, build number, or GPU claim may be published without verifying the exact artifact/report.
