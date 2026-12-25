@@ -749,8 +749,10 @@ class MainActivity : Activity() {
                 .setPositiveButton("Forschung starten") { _, _ ->
                     researchPrefs.edit().putInt("duration_minutes", selectedMinutes).apply()
                     researchActive = true
+                    researchPrefs.edit().putString("status", "starting").putInt("progress", 0)
+                        .putString("message", "Forschungsdienst wird gestartet …").apply()
                     researchButton.isEnabled = false
-                    researchStopButton.isEnabled = true
+                    researchStopButton.isEnabled = false
                     researchStatus.text = "Forschung wird im Vordergrunddienst gestartet …"
                     val serviceIntent = Intent(this, ResearchRunService::class.java)
                         .setAction(ResearchRunService.ACTION_START)
@@ -781,7 +783,7 @@ class MainActivity : Activity() {
                 val state = researchPrefs.getString("status", "idle") ?: "idle"
                 val message = researchPrefs.getString("message", "") ?: ""
                 val progress = researchPrefs.getInt("progress", 0)
-                researchActive = state == "running" || state == "stopping"
+                researchActive = state == "starting" || state == "running" || state == "stopping"
                 researchStatus.text = if (message.isBlank()) "Forschung $state · $progress %" else "$message · $progress %"
                 researchButton.isEnabled = !researchActive
                 researchStopButton.isEnabled = researchActive && state == "running"
