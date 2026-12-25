@@ -1305,8 +1305,8 @@ class MainActivity : Activity() {
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
         diagnosticsContent.addView(title("GPU-/Vulkan-Validierung"))
-        diagnosticsContent.addView(text("Vergleicht die fünf Testvektoren auf CPU und Vulkan und prüft die tatsächliche Delegate-Ausführung anhand des ETDump."))
-        diagnosticsContent.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
+        diagnosticsContent.addView(text("Führt ein ExecuTorch-Modell aus, prüft Backend-Metadaten und ETDump-Delegate-/Vulkan-Dispatch-Ereignisse. Nur vollständige Laufzeitereignisse plus korrekte numerische Ergebnisse bestätigen den Delegate. Der Nachweis bezieht sich auf das separate Core-0.06-Diagnosemodell, nicht auf den trainierten Video-Checkpoint."))
+        diagnosticsContent.addView(action("GPU-DELEGATE-NACHWEIS STARTEN") { requestNotificationPermissionThenRun() })
         diagnosticsContent.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
