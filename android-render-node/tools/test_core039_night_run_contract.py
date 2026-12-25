@@ -17,7 +17,7 @@ checks = {
     "nightly output is one combined report": '"combined_autonomous_night_run"' in coordinator and '"videoLearning"' in coordinator and '"publicAiResearch"' in coordinator,
     "partial/interrupted nightly work is labelled": '"partial_or_interrupted"' in coordinator,
     "boot and app replacement restore the schedule": "BOOT_COMPLETED" in manifest and "MY_PACKAGE_REPLACED" in manifest and "NightRunBootReceiver" in manifest,
-    "manual and nightly report separation is documented": "Manual runs keep their own reports" in coordinator,
+    "manual and nightly report separation is documented": "Manual runs keep their own reports" in coordinator and "night-internal" in coordinator and "night-internal" in research_service,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
