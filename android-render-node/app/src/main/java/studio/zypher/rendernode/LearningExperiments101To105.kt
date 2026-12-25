@@ -98,6 +98,10 @@ internal class LearningExperiments101To105(
     }
 
     fun run(): Result {
+        val existingCheckpoint = File(directory, "streaming-temporal-model-v001.bin")
+        check(existingCheckpoint.isFile && existingCheckpoint.length() > 0L) {
+            "Der gespeicherte Checkpoint aus Experiment 007–100 fehlt. Es wird nicht mit einem neuen Modell begonnen."
+        }
         directory.mkdirs()
         val learner = StreamingTemporalLearner(directory)
         val initial = learner.captureSnapshot()
