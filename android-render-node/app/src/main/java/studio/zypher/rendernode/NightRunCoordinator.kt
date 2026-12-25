@@ -105,13 +105,16 @@ object NightRunCoordinator {
         }.getOrElse { JSONArray() }
         val latestVideo = trainingHistory.optJSONObject(trainingHistory.length() - 1) ?: JSONObject()
         val researchFiles = File(context.filesDir, "zypher-research/reports").listFiles()
-            ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+            ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
+                it.lastModified() >= prefs.getLong("started_at", 0L) }
             ?.sortedByDescending { it.lastModified() }.orEmpty()
         val latestResearch = researchFiles.firstOrNull()?.let {
             runCatching { JSONObject(it.readText()) }.getOrElse { JSONObject().put("status", "report_unreadable") }
         } ?: JSONObject().put("status", "missing")
-        val end = System.currentTimeMillis()
-        val started = prefs.getLong("started_at", end)
+        val started = prefs.getLong("started_at", System.currentTimeMillis())
+        val scheduledEnd = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(started), zone)
+            .toLocalDate().atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
+        val end = minOf(System.currentTimeMillis(), scheduledEnd)
         val videoState = trainingPrefs.getString("status", "unknown") ?: "unknown"
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState == "completed" && researchState == "completed"
