@@ -1066,7 +1066,20 @@ class MainActivity : Activity() {
                 append("Fortschritt bis zur ersten eigenen Videogenerierung: 35 %\n")
                 append("Messbasis: vorhandene Grundlagen sind Videoaufnahme, On-Device-Training, Holdout-Validierung, Checkpoint-Speicherung und autonome Quellensuche. Die trainierte Encoder/Decoder-, Diffusions-, Prompt-Inferenz- und Exportkette fehlt noch.\n")
                 append("Gespeicherte autonome Lernläufe: ").append(history.length()).append("\n")
-                append("Jeder Lauf vergleicht den Modellzustand vor und nach dem Training.\n\n")
+                append("Jeder Lauf vergleicht den Modellzustand vor und nach dem Training.\n")
+                append("Die Prozentzahl ist ein gewichteter Technik-Meilensteinstand, kein Intelligenz- oder Trainingsgrad.\n")
+                if (history.length() > 0) {
+                    val latest = history.optJSONObject(history.length() - 1) ?: org.json.JSONObject()
+                    val milestones = latest.optJSONArray("generation_milestones") ?: org.json.JSONArray()
+                    append("Meilensteine der ersten Generierung:\n")
+                    for (milestoneIndex in 0 until milestones.length()) {
+                        val milestone = milestones.optJSONObject(milestoneIndex) ?: continue
+                        append(if (milestone.optBoolean("complete")) "✓ " else "○ ")
+                            .append(milestone.optString("name")).append(" · ")
+                            .append(milestone.optInt("weight_percent")).append(" %\n")
+                    }
+                }
+                append("\n")
                 if (history.length() == 0) {
                     append("Noch kein autonomer Web-Lernlauf abgeschlossen. Der erste Bericht wird nach dem nächsten Lauf hier gespeichert.")
                 } else {
