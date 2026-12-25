@@ -36,6 +36,7 @@ class OnDeviceVideoTrainingService : Service() {
     @Volatile private var autonomousDeadlineElapsedRealtime: Long = Long.MAX_VALUE
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
+    @Volatile private var currentNightRun = false
     @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var autonomousMaxVideoBytes: Long = 100L * 1024L * 1024L
@@ -70,6 +71,7 @@ class OnDeviceVideoTrainingService : Service() {
             val localVideoUri = intent.getStringExtra(EXTRA_LOCAL_VIDEO_URI)
             val webVideoUrl = intent.getStringExtra(EXTRA_WEB_VIDEO_URL)
             val autonomousCatalog = intent.getBooleanExtra(EXTRA_AUTONOMOUS_CATALOG, false)
+            currentNightRun = intent.getBooleanExtra(EXTRA_NIGHT_RUN, false)
             val allowMobileData = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
             val intentDurationMs = intent.getLongExtra(EXTRA_RUN_DURATION_MS, DEFAULT_AUTONOMOUS_DURATION_MS)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
@@ -799,12 +801,14 @@ class OnDeviceVideoTrainingService : Service() {
         val parameterCount = if (hasNewTrainingRecord) finalCheckpoint.optInt("model_parameter_count", 4160) else 0
         val parameterDeltaL2 = if (hasNewTrainingRecord) finalCheckpoint.optDouble("model_delta_l2_last_clip", 0.0) else 0.0
         val records = finalCheckpoint.optJSONArray("records") ?: JSONArray()
+        var framesProcessed = 0
         var validationSamples = 0
         var validationBeforeTotal = 0.0
         var validationAfterTotal = 0.0
         var validationCount = 0
         for (index in beforeRecordCount until records.length()) {
             val record = records.optJSONObject(index) ?: continue
+            framesProcessed += record.optInt("frame_count_processed", 0)
             val before = record.optDouble("validation_loss_before", Double.NaN)
             val after = record.optDouble("validation_loss_after", Double.NaN)
             if (before.isFinite() && after.isFinite()) {
@@ -830,6 +834,7 @@ class OnDeviceVideoTrainingService : Service() {
             .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
             .put("partial_download_bytes", prefs.getLong("autonomous_partial_download_bytes", 0L))
             .put("videos_trained", trained)
+            .put("frames_processed", framesProcessed)
             .put("videos_skipped", skipped)
             .put("failures", failed)
             .put("last_failure", lastFailure)
@@ -863,18 +868,29 @@ class OnDeviceVideoTrainingService : Service() {
                 .put(JSONObject().put("name", "On-Device-Generierung ausgeführt").put("weight_percent", 15).put("complete", false))
                 .put(JSONObject().put("name", "Videodatei exportiert und geprüft").put("weight_percent", 10).put("complete", false)))
             .put("generation_readiness_basis", "Technischer Meilensteinfortschritt mit festen Gewichten. Kein Intelligenz- oder Trainingsgrad. 35 % sind vorhandene Grundlagen; die trainierte Encoder/Decoder-, Diffusions-, Prompt-Inferenz- und Exportkette fehlt noch.")
-        val reportHistory = runCatching { JSONArray(prefs.getString("autonomous_training_reports", "[]") ?: "[]") }.getOrElse { JSONArray() }
-        reportHistory.put(runReport)
-        while (reportHistory.length() > 100) reportHistory.remove(0)
-        prefs.edit().putString("autonomous_training_reports", reportHistory.toString())
-            .putString("autonomous_training_latest_report", runReport.toString()).apply()
-        val reportFile = File(filesDir, "zypher-training/autonomous-training-reports.json")
-        reportFile.parentFile?.mkdirs()
-        val tempReportFile = File(reportFile.parentFile, reportFile.name + ".tmp")
-        tempReportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
-        if (!tempReportFile.renameTo(reportFile)) {
-            reportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
-            tempReportFile.delete()
+        if (currentNightRun) {
+            val internalDirectory = File(filesDir, "zypher-night-reports/internal").apply { mkdirs() }
+            val internalReport = File(internalDirectory, "video-${runReport.optString("run_id")}.json")
+            val temporary = File(internalDirectory, internalReport.name + ".tmp")
+            temporary.writeText(runReport.toString(2), Charsets.UTF_8)
+            if (!temporary.renameTo(internalReport)) {
+                temporary.delete()
+                throw IllegalStateException("Interner Video-Teilbericht des Nachtlaufs konnte nicht atomar gespeichert werden.")
+            }
+        } else {
+            val reportHistory = runCatching { JSONArray(prefs.getString("autonomous_training_reports", "[]") ?: "[]") }.getOrElse { JSONArray() }
+            reportHistory.put(runReport)
+            while (reportHistory.length() > 100) reportHistory.remove(0)
+            prefs.edit().putString("autonomous_training_reports", reportHistory.toString())
+                .putString("autonomous_training_latest_report", runReport.toString()).apply()
+            val reportFile = File(filesDir, "zypher-training/autonomous-training-reports.json")
+            reportFile.parentFile?.mkdirs()
+            val tempReportFile = File(reportFile.parentFile, reportFile.name + ".tmp")
+            tempReportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
+            if (!tempReportFile.renameTo(reportFile)) {
+                reportFile.writeText(reportHistory.toString(2), Charsets.UTF_8)
+                tempReportFile.delete()
+            }
         }
         val summary = trained.toString() + " Videos gelernt · " + skipped + " bekannte Treffer übersprungen · " +
             failed + " Fehler · " + prefs.getInt("autonomous_catalog_candidates_found", 0) + " Kandidaten gefunden · " +
@@ -1857,6 +1873,7 @@ class OnDeviceVideoTrainingService : Service() {
         const val DEFAULT_AUTONOMOUS_DURATION_MS = 60L * 60L * 1000L
         const val EXTRA_TEST_MODE = "studio.zypher.rendernode.extra.TEST_MODE"
         const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.RUN_ID"
+        const val EXTRA_NIGHT_RUN = "studio.zypher.rendernode.extra.NIGHT_RUN"
         const val EXTRA_DATASET_ROLE = "studio.zypher.rendernode.extra.DATASET_ROLE"
         const val DATASET_ROLE_STANDARD = "standard_test"
         const val DATASET_ROLE_QUALITY = "quality_test"

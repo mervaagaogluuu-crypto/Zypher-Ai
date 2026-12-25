@@ -1,0 +1,31 @@
+        onDeviceCard.addView(action("EXPERIMENTE 101–105 STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
+                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            Toast.makeText(this, "Experimente 101–105 starten lokal und bauen auf dem Checkpoint 007–100 auf …", Toast.LENGTH_LONG).show()
+            Thread({
+                val report = runCatching {
+                    LearningExperiments101To105(
+                        File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
+                    ) { completed, total, stage ->
+                        runOnUiThread {
+                            setStatus("Lernexperimente · $stage · $completed/$total", completed * 100 / total)
+                        }
+                    }.run().asReport()
+                }.getOrElse { error ->
+                    "EXPERIMENTE 101–105 · FEHLGESCHLAGEN\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Lernexperimente · 101–105")
+                        .setMessage(report)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 101–105", report))
+                        }.show()
+                }
+            }, "zypher-learning-experiments-101-105").start()
+        })

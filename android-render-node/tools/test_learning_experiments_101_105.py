@@ -2,7 +2,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
-SOURCE = (JAVA / "LearningExperiments101To105.kt").read_text(encoding="utf-8")
+ARCHIVE = ROOT / "docs" / "archive" / "experiments"
+SOURCE = (ARCHIVE / "LearningExperiments101To105.kt.txt").read_text(encoding="utf-8")
+ARCHIVED_UI = (ARCHIVE / "LearningExperiments101To105Ui.kt.txt").read_text(encoding="utf-8")
 MAIN = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 LEARNER = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
 
@@ -21,7 +23,7 @@ checks = {
         "existingCheckpoint.isFile" in SOURCE and
         "Es wird nicht mit einem neuen Modell begonnen." in SOURCE,
     "Experiment 101 starts from the final 007-100 checkpoint directory":
-        'File(filesDir, "zypher-training/experiments/continuous-learning-007-100")' in MAIN,
+        'File(filesDir, "zypher-training/experiments/continuous-learning-007-100")' in ARCHIVED_UI,
     "Holdout samples are generated without training":
         "collectHoldout(learner, validationSamples)" in SOURCE and
         "observeWithHoldout(bitmap, false)" in SOURCE,
@@ -49,10 +51,15 @@ checks = {
         "finalSnapshot.sha256 == reloaded.sha256" in SOURCE,
     "A full local report is persisted":
         "continuous-learning-101-105-report.json" in SOURCE,
-    "Public UI exposes only the new 101-105 runner":
-        "EXPERIMENTE 101–105 STARTEN" in MAIN and
+    "Completed 101-105 runner and UI are preserved in the archive":
+        (ARCHIVE / "LearningExperiments101To105.kt.txt").is_file() and
+        (ARCHIVE / "LearningExperiments101To105Ui.kt.txt").is_file(),
+    "Completed 101-105 runner is excluded from the public APK":
+        not (JAVA / "LearningExperiments101To105.kt").exists() and
+        "EXPERIMENTE 101–105 STARTEN" not in MAIN and
         "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in MAIN and
-        "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" not in MAIN,
+        "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" not in MAIN and
+        "continuous-learning-101-105-report.json" in MAIN,
     "One-off streaming test UI is removed while the service remains":
         "STREAMING-LERNTEST STARTEN" not in MAIN and
         "OnDeviceVideoTrainingService.ACTION_START" in MAIN,

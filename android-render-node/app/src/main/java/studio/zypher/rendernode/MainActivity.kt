@@ -379,12 +379,16 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
+        ResearchEngine.recoverInterruptedReports(this, filesDir)
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
+        mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
         refreshOnDeviceStatus()
     }
 
     override fun onResume() {
         super.onResume()
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         if (state == "starting" || state == "running" || state == "cancelling") {
@@ -395,6 +399,30 @@ class MainActivity : Activity() {
     override fun onPause() {
         mainHandler.removeCallbacks(trainingStatusPoll)
         super.onPause()
+    }
+
+    private fun requestNightAlarmPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val alarms = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        if (alarms.canScheduleExactAlarms()) return
+        val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        if (prefs.getBoolean("exact_alarm_prompted", false)) return
+        prefs.edit().putBoolean("exact_alarm_prompted", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Autonomer Nachtlauf pünktlich starten")
+            .setMessage("Android benötigt eine Systemberechtigung für möglichst genaue tägliche Alarme um 00:00 und 06:00 Uhr. Ohne diese Berechtigung bleibt der Nachtlauf aktiv geplant, kann durch Energiesparregeln aber verspätet starten.")
+            .setPositiveButton("Systemberechtigung öffnen") { _, _ ->
+                runCatching {
+                    startActivity(Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:$packageName")
+                    ))
+                }.onFailure {
+                    Toast.makeText(this, "Android-Einstellung konnte nicht geöffnet werden: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Später", null)
+            .show()
     }
 
     private fun startTrainingStatusPolling() {
@@ -679,30 +707,109 @@ class MainActivity : Activity() {
         val researchCard = card()
         researchCard.addView(text("ZYPHER RESEARCH ENGINE", 11f, 0xFF9BAAC0.toInt()))
         researchCard.addView(text("Öffentliche Video-KI-Forschung finden und technisch einordnen.", 17f, 0xFFF4F7FB.toInt()))
-        researchCard.addView(text("Phase 1 durchsucht GitHub und Hugging Face nach Video-Generierungsprojekten und Modellen. Es werden nur Metadaten erfasst. Keine fremden Gewichte, Archive oder Skripte werden heruntergeladen oder ausgeführt.", 12f))
-        val researchStatus = text("Noch kein Research-Scan gestartet.", 12f, 0xFF9BAAC0.toInt())
+        researchCard.addView(text("Zeitgesteuerte On-Device-Recherche von 5 Minuten bis 6 Stunden. Quellen, Lizenz-/Provenienzstatus, technische Metadaten-Signale, Fehler und Teilberichte werden lokal gespeichert. Keine fremden Gewichte oder Archive werden geladen und kein fremder Code wird ausgeführt.", 12f))
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        val researchStatus = text("Noch kein Research-Lauf gestartet.", 12f, 0xFF9BAAC0.toInt())
         lateinit var researchButton: Button
-        researchButton = action("RESEARCH-SCAN STARTEN") {
-            researchButton.isEnabled = false
-            researchStatus.text = "Suche läuft · GitHub und Hugging Face werden abgefragt …"
-            worker.execute {
-                val result = runCatching { ResearchEngine.discover(filesDir) }
-                mainHandler.post {
-                    researchButton.isEnabled = true
-                    result.onSuccess { report ->
-                        val approved = report.candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
-                        val review = report.candidates.size - approved
-                        researchStatus.text = "Scan abgeschlossen · ${report.candidates.size} Einträge · $approved mit erlaubter Lizenzkennung zur weiteren Prüfung · $review benötigen Lizenzprüfung.\nKatalog lokal gespeichert." +
-                            if (report.errors.isEmpty()) "" else "\nQuellenfehler: " + report.errors.joinToString(" · ").take(240)
-                        Toast.makeText(this, "Research-Scan abgeschlossen: ${report.candidates.size} Quellenkandidaten.", Toast.LENGTH_LONG).show()
-                    }.onFailure { error ->
-                        researchStatus.text = "Research-Scan fehlgeschlagen: ${error.message ?: error.javaClass.simpleName}"
+        lateinit var researchStopButton: Button
+        var researchActive = researchPrefs.getString("status", "idle") in setOf("running", "stopping")
+        lateinit var researchPoll: Runnable
+        researchButton = action("ÖFFENTLICHE KI-FORSCHUNG STARTEN") {
+            if (researchActive) return@action
+            var selectedMinutes = researchPrefs.getInt("duration_minutes", 60).coerceIn(5, 360)
+            val durationLabel = TextView(this).apply { textSize = 16f; setPadding(0, dp(12), 0, dp(4)) }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = selectedMinutes - 5
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Forschungszeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
                     }
-                }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }
+            durationLabel.text = "Forschungszeit: ${selectedMinutes / 60} Std. ${selectedMinutes % 60} Min."
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val padding = dp(24)
+                setPadding(padding, dp(8), padding, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Zypher sucht wiederholt nach neuen öffentlichen Video-KI-Projekten. Bekannte Quellen werden innerhalb des Laufs dedupliziert. Die Dauer wird separat vom Video-Training gespeichert."
+                    textSize = 15f
+                })
+                addView(durationLabel)
+                addView(durationSlider)
+                addView(TextView(this@MainActivity).apply { text = "5 Minuten                                      6 Stunden"; textSize = 12f })
+            }
+            AlertDialog.Builder(this).setTitle("Laufzeit der KI-Forschung")
+                .setView(content).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Forschung starten") { _, _ ->
+                    researchPrefs.edit().putInt("duration_minutes", selectedMinutes).apply()
+                    researchActive = true
+                    researchPrefs.edit().putString("status", "starting").putInt("progress", 0)
+                        .putString("message", "Forschungsdienst wird gestartet …").apply()
+                    researchButton.isEnabled = false
+                    researchStopButton.isEnabled = false
+                    researchStatus.text = "Forschung wird im Vordergrunddienst gestartet …"
+                    val serviceIntent = Intent(this, ResearchRunService::class.java)
+                        .setAction(ResearchRunService.ACTION_START)
+                        .putExtra(ResearchRunService.EXTRA_DURATION_MS, selectedMinutes.toLong() * 60_000L)
+                    try {
+                        startForegroundService(serviceIntent)
+                        mainHandler.removeCallbacks(researchPoll)
+                        mainHandler.post(researchPoll)
+                    } catch (error: Exception) {
+                        researchPrefs.edit().putString("status", "failed_partial")
+                            .putString("message", error.message ?: "Forschungsdienst konnte nicht gestartet werden.").apply()
+                        researchActive = false
+                        researchButton.isEnabled = true
+                        researchStopButton.isEnabled = false
+                        researchStatus.text = "Forschungsdienst konnte nicht gestartet werden: ${error.message}"
+                    }
+                }.show()
+        }
+        researchStopButton = action("FORSCHUNG STOPPEN · TEILBERICHT SPEICHERN") {
+            if (researchActive) {
+                runCatching {
+                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+                }.onFailure { researchStatus.text = "Abbruch konnte nicht angefordert werden: ${it.message}" }
+                researchStatus.text = "Abbruch angefordert · Teilbericht wird gespeichert …"
+                researchStopButton.isEnabled = false
+            }
+        }.apply { isEnabled = researchActive }
+        researchPoll = object : Runnable {
+            override fun run() {
+                val state = researchPrefs.getString("status", "idle") ?: "idle"
+                val message = researchPrefs.getString("message", "") ?: ""
+                val progress = researchPrefs.getInt("progress", 0)
+                researchActive = state == "starting" || state == "running" || state == "stopping"
+                researchStatus.text = if (message.isBlank()) "Forschung $state · $progress %" else "$message · $progress %"
+                researchButton.isEnabled = !researchActive
+                researchStopButton.isEnabled = researchActive && state == "running"
+                if (researchActive && !isFinishing && !isDestroyed) mainHandler.postDelayed(this, 1000L)
             }
         }
         researchCard.addView(researchButton)
+        researchCard.addView(researchStopButton)
+        researchCard.addView(action("LETZTEN FORSCHUNGSBERICHT ANZEIGEN") {
+            val reports = File(filesDir, "zypher-research/reports").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.sortedByDescending { it.lastModified() }.orEmpty()
+            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Bericht konnte nicht gelesen werden: ${error.message}" } }
+                ?: "Noch kein Abschluss- oder Teilbericht vorhanden."
+            AlertDialog.Builder(this).setTitle("Letzter KI-Forschungsbericht").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher KI-Forschungsbericht", details))
+                }.show()
+        })
         researchCard.addView(researchStatus)
+        mainHandler.post(researchPoll)
         studioContent.addView(researchCard)
         val studioPage = scrollPage(studioContent)
 
@@ -722,6 +829,64 @@ class MainActivity : Activity() {
         val onDeviceCard = card()
         onDeviceCard.addView(text("ON-DEVICE · GALAXY S26 ULTRA", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Alles läuft lokal auf deinem Smartphone. Vor dem Start werden WLAN, Speicher und Akku geprüft.", 12f))
+        onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
+            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
+            val checkpoint = runCatching {
+                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
+            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+            val currentSnapshot = learner.captureSnapshot()
+            val savedHash = checkpoint.optString("model_sha256", "")
+            val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
+            val experimentDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
+            val experimentCheckpoint = File(experimentDirectory, "streaming-temporal-model-v001.bin")
+            val experimentReportFile = File(experimentDirectory, "continuous-learning-101-105-report.json")
+            val experimentReport = runCatching {
+                if (experimentReportFile.isFile) JSONObject(experimentReportFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
+            val details = buildString {
+                append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
+                append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
+                append("Veränderte Parameter (letzter Clip): ")
+                    .append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("/")
+                    .append(checkpoint.optInt("model_parameter_count", 4160)).append("\n")
+                append("L2-Parameteränderung: ").append(checkpoint.optDouble("model_delta_l2_last_clip", 0.0)).append("\n")
+                append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
+                append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
+                append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
+                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n\n")
+                append("SEPARATER EXPERIMENT-CHECKPOINT 007–105\n")
+                append("Checkpoint vorhanden: ").append(if (experimentCheckpoint.isFile && experimentCheckpoint.length() > 0L) "JA" else "NEIN").append("\n")
+                append("Checkpoint-Pfad: ").append(experimentCheckpoint.absolutePath).append("\n")
+                append("Checkpoint-Dateigröße: ").append(if (experimentCheckpoint.isFile) experimentCheckpoint.length() else 0L).append(" Bytes\n")
+                append("Experimente 101–105: ").append(if (experimentReport.optBoolean("passed", false)) "PASS" else if (experimentReport.length() > 0) "NICHT BESTANDEN" else "Noch kein Bericht").append("\n")
+                append("Trainingsschritte Experiment-Checkpoint: ").append(experimentReport.optLong("totalTrainingSteps", 0L)).append("\n")
+                append("Experiment-Modellhash: ").append(experimentReport.optString("finalHash", "nicht verfügbar")).append("\n")
+                append("Hash nach erneutem Laden: ").append(experimentReport.optString("reloadHash", "nicht verfügbar")).append("\n")
+                append("Experiment-Checkpoint wiederhergestellt: ").append(if (experimentReport.optString("finalHash").isNotBlank() && experimentReport.optString("finalHash") == experimentReport.optString("reloadHash")) "JA" else "nicht bestätigt")
+            }
+            AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Details kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
+                }.show()
+        })
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
+        onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
+            val reports = File(filesDir, "zypher-night-reports").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
+                ?.sortedByDescending { it.lastModified() }.orEmpty()
+            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Nachtbericht konnte nicht gelesen werden: ${error.message}" } }
+                ?: "Noch kein gemeinsamer Nachtlauf abgeschlossen."
+            AlertDialog.Builder(this).setTitle("Gemeinsamer Nachtbericht").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher gemeinsamer Nachtbericht", details))
+                }.show()
+        })
         val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
         val trainingElapsed = text("Laufzeit: --:--:--", 14f, 0xFFE6EDF7.toInt())
@@ -1044,65 +1209,6 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
                 }.show()
         })
-        onDeviceCard.addView(action("MODELLSTATUS ANZEIGEN") {
-            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
-            val checkpoint = runCatching {
-                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
-            }.getOrElse { JSONObject() }
-            val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
-            val currentSnapshot = learner.captureSnapshot()
-            val savedHash = checkpoint.optString("model_sha256", "")
-            val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
-            val details = buildString {
-                append("Modellgröße: ").append(learner.modelBytes()).append(" Bytes\n")
-                append("Trainingsschritte: ").append(learner.trainingSteps).append("\n")
-                append("Veränderte Parameter (letzter Clip): ")
-                    .append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("/")
-                    .append(checkpoint.optInt("model_parameter_count", 4160)).append("\n")
-                append("L2-Parameteränderung: ").append(checkpoint.optDouble("model_delta_l2_last_clip", 0.0)).append("\n")
-                append("Gespeicherter Modellhash: ").append(if (savedHash.isBlank()) "Noch kein Checkpoint" else savedHash).append("\n")
-                append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
-                append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
-                append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt")
-            }
-            AlertDialog.Builder(this).setTitle("Modellstatus · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Details kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
-                }.show()
-        })
-        onDeviceCard.addView(action("EXPERIMENTE 101–105 STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Bitte zuerst den laufenden Videotrainingsjob beenden.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            Toast.makeText(this, "Experimente 101–105 starten lokal und bauen auf dem Checkpoint 007–100 auf …", Toast.LENGTH_LONG).show()
-            Thread({
-                val report = runCatching {
-                    LearningExperiments101To105(
-                        File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
-                    ) { completed, total, stage ->
-                        runOnUiThread {
-                            setStatus("Lernexperimente · $stage · $completed/$total", completed * 100 / total)
-                        }
-                    }.run().asReport()
-                }.getOrElse { error ->
-                    "EXPERIMENTE 101–105 · FEHLGESCHLAGEN\n${error.javaClass.simpleName}: ${error.message ?: "Unbekannter Fehler"}"
-                }
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Lernexperimente · 101–105")
-                        .setMessage(report)
-                        .setPositiveButton("Schließen", null)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 101–105", report))
-                        }.show()
-                }
-            }, "zypher-learning-experiments-101-105").start()
-        })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
                 org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
@@ -1237,8 +1343,8 @@ class MainActivity : Activity() {
         diagnosticsContent.addView(statusText)
         diagnosticsContent.addView(action("GERÄT & VULKAN PRÜFEN") { runHardwareCheck() })
         diagnosticsContent.addView(title("GPU-/Vulkan-Validierung"))
-        diagnosticsContent.addView(text("Vergleicht die fünf Testvektoren auf CPU und Vulkan und prüft die tatsächliche Delegate-Ausführung anhand des ETDump."))
-        diagnosticsContent.addView(action("CPU-/VULKAN-VERGLEICH STARTEN") { requestNotificationPermissionThenRun() })
+        diagnosticsContent.addView(text("Führt ein ExecuTorch-Modell aus, prüft Backend-Metadaten und ETDump-Delegate-/Vulkan-Dispatch-Ereignisse. Nur vollständige Laufzeitereignisse plus korrekte numerische Ergebnisse bestätigen den Delegate. Der Nachweis bezieht sich auf das separate Core-0.06-Diagnosemodell, nicht auf den trainierten Video-Checkpoint."))
+        diagnosticsContent.addView(action("GPU-DELEGATE-NACHWEIS STARTEN") { requestNotificationPermissionThenRun() })
         diagnosticsContent.addView(action("5-MINUTEN-GPU-SOAK-TEST STARTEN") { requestNotificationPermissionThenRunSoak() })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100

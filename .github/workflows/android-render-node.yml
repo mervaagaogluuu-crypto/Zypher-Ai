@@ -4,8 +4,8 @@ name: Zypher AI Android Build · Build Guard + Android
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
 # Release metadata is maintained only in android-render-node/release.properties.
-# Historical contracts validate archived experiments 001–005 and 007–100; the public APK exposes the active 101–105 curriculum.
-# Core 0.38 adds progressive Experiments 101–105 and verifies retired validation tooling is absent from the APK.
+# Historical contracts validate archived experiments 001–005, 007–100 and 101–105; completed runners are excluded from the public APK.
+# Core 0.39 adds timed public research, a shared nightly run and explicit ExecuTorch GPU-delegate proof.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
@@ -345,21 +345,35 @@ jobs:
           grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING OFF)' tools/cmake/preset/android.cmake
           mkdir -p "$BUILD_AAR_DIR"
 
-          # ExecuTorch 1.5.1 downloads fbjni with CMake file(DOWNLOAD) from
-          # repo1.maven.org without checking the HTTP status. That can leave an
-          # HTML error page named fbjni.aar, which later fails during unzip.
-          # Pre-fetch the exact runtime version used by both ExecuTorch and the
-          # Android app from Maven Central's canonical endpoint and validate it.
+          # ExecuTorch 1.5.1 uses file(DOWNLOAD) without HTTP status checking.
+          # Pre-fetch the exact fbjni runtime from Google's Maven Central mirror
+          # first, with Maven Central endpoints as fallbacks. Validate ZIP and ARM64 prefab.
           FBJNI_VERSION=0.7.0
           FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/extension/android/third-party/fbjni"
           FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
+          FBJNI_PATH="com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
           mkdir -p "$FBJNI_AAR_DIR"
-          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
-            --output "$FBJNI_AAR" \
-            "https://repo.maven.apache.org/maven2/com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
+          downloaded=false
+          for mirror in \
+            "https://maven-central.storage-download.googleapis.com/maven2/$FBJNI_PATH" \
+            "https://repo.maven.apache.org/maven2/$FBJNI_PATH" \
+            "https://repo1.maven.org/maven2/$FBJNI_PATH"; do
+            rm -f "$FBJNI_AAR"
+            echo "Fetching fbjni $FBJNI_VERSION from $mirror"
+            if curl --fail --location --silent --show-error --retry 2 --retry-all-errors --retry-delay 2 \
+              --output "$FBJNI_AAR" "$mirror" &&
+              test -s "$FBJNI_AAR" &&
+              unzip -tq "$FBJNI_AAR" &&
+              unzip -Z1 "$FBJNI_AAR" | grep -Fqx 'prefab/modules/fbjni/libs/android.arm64-v8a/libfbjni.so' &&
+              unzip -Z1 "$FBJNI_AAR" | grep -Fq 'prefab/modules/fbjni/include/'; then
+              downloaded=true
+              echo "Validated fbjni $FBJNI_VERSION AAR and ARM64 prefab from $mirror"
+              break
+            fi
+            echo "Mirror unavailable or invalid; trying the next source."
+          done
+          test "$downloaded" = true
           test -s "$FBJNI_AAR"
-          unzip -tq "$FBJNI_AAR"
-          echo "Validated fbjni $FBJNI_VERSION AAR from Maven Central before ExecuTorch CMake configuration."
 
           ./scripts/build_android_library.sh
           test -s "$BUILD_AAR_DIR/executorch.aar"
@@ -390,6 +404,18 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_core037_independent_learning_validation.py
           python test_core037_independent_learning_validation.py
+      - name: Validate Core 0.39 GPU delegate proof contract
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_core039_gpu_delegate_contract.py
+          python test_core039_gpu_delegate_contract.py
+
+      - name: Validate Core 0.39 nightly run contract
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_core039_night_run_contract.py
+          python test_core039_night_run_contract.py
+
       - name: Build debug APK
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
@@ -412,15 +438,17 @@ jobs:
           unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
           echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
           DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex$'); do unzip -p "$APK" "$dex" | strings; done)"
-          if [[ "$DEX_STRINGS" != *"LearningExperiments101To105"* ]]; then
-            echo "::error::Active Experiments 101-105 runner is missing from the APK."
+          if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
+            echo "::error::Completed experiment/validation runners are still packaged in the public APK."
             exit 1
           fi
-          if [[ "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
-            echo "::error::Retired one-off validation/007-100 runner is still packaged in the public APK."
-            exit 1
-          fi
-          echo "Verified active 101-105 runner is packaged and retired validation classes are excluded."
+          for required in "ResearchRunService" "NightRunCoordinator" "GPU-DELEGATE-NACHWEIS"; do
+            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
+              echo "::error::Required Core 0.39 feature is missing from the APK: $required"
+              exit 1
+            fi
+          done
+          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code is packaged."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

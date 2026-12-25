@@ -1,6 +1,10 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
+import android.content.Context
+import android.app.ActivityManager
+import android.os.BatteryManager
+import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -80,13 +84,26 @@ object ResearchEngine {
             .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
         val directory = File(filesDir, "zypher-research").apply { mkdirs() }
         val destination = File(directory, "research-catalog.json")
+        val mergedCatalog = linkedMapOf<String, JSONObject>()
+        if (destination.isFile) runCatching {
+            val previous = JSONObject(destination.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (index in 0 until previous.length()) {
+                val item = previous.optJSONObject(index) ?: continue
+                val key = "${item.optString("provider")}:${item.optString("id")}"
+                if (key != ":") mergedCatalog[key] = item
+            }
+        }
+        unique.forEach { candidate ->
+            mergedCatalog["${candidate.provider}:${candidate.id}"] = candidate.toJson()
+        }
         val atomic = AtomicFile(destination)
         val bytes = JSONObject()
-            .put("schemaVersion", 1)
+            .put("schemaVersion", 2)
             .put("createdAtEpochMs", System.currentTimeMillis())
             .put("mode", "metadata_only")
-            .put("candidates", JSONArray().apply { unique.forEach { put(it.toJson()) } })
-            .put("errors", JSONArray(errors))
+            .put("candidateCount", mergedCatalog.size)
+            .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
+            .put("lastScanErrors", JSONArray(errors))
             .toString(2).toByteArray(StandardCharsets.UTF_8)
         var stream: java.io.FileOutputStream? = null
         try {
@@ -98,6 +115,213 @@ object ResearchEngine {
             throw failure
         }
         return Report(unique, errors, destination)
+    }
+
+
+    /**
+     * Converts the last durable running snapshot into an explicit partial report after
+     * an app/process restart. This preserves the most recent cycle if Android killed a run.
+     */
+    fun recoverInterruptedReports(context: Context, filesDir: File) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val serviceActive = manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == ResearchRunService::class.java.name
+        }
+        if (serviceActive) return
+        val directories = listOf("reports", "night-internal")
+        directories.forEach { directoryName ->
+            val directory = File(filesDir, "zypher-research/$directoryName")
+            directory.listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.forEach { file ->
+                    runCatching {
+                        val report = JSONObject(file.readText(StandardCharsets.UTF_8))
+                        if (report.optString("status") == "running") {
+                            val now = System.currentTimeMillis()
+                            val started = report.optLong("runStartedAtEpochMs", now)
+                            report.put("status", "interrupted_partial")
+                                .put("runEndedAtEpochMs", now)
+                                .put("actualElapsedMs", (now - started).coerceAtLeast(0L))
+                            val errors = report.optJSONArray("errors") ?: JSONArray()
+                            errors.put("Android/Prozessunterbrechung erkannt; letzter dauerhaft gespeicherter Forschungsstand wurde als Teilbericht wiederhergestellt.")
+                            report.put("errors", errors)
+                            val atomic = AtomicFile(file)
+                            var stream: java.io.FileOutputStream? = null
+                            try {
+                                stream = atomic.startWrite()
+                                stream.write(report.toString(2).toByteArray(StandardCharsets.UTF_8))
+                                atomic.finishWrite(stream)
+                            } catch (failure: Throwable) {
+                                if (stream != null) atomic.failWrite(stream)
+                                throw failure
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
+     * Runs bounded, resumable metadata research on-device. This deliberately does not
+     * download model weights, archives, or execute third-party code. Technical signals
+     * are extracted from public descriptions/model metadata and are labelled preliminary.
+     * A durable report is written after every discovery cycle and on interruption.
+     */
+    fun runTimed(
+        context: Context,
+        filesDir: File,
+        durationMs: Long,
+        shouldStop: () -> Boolean,
+        reportSubdirectory: String = "reports",
+        onProgress: (String, Int) -> Unit
+    ): JSONObject {
+        require(durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L) {
+            "Research-Laufzeit muss zwischen 5 Minuten und 6 Stunden liegen."
+        }
+        val startedWall = System.currentTimeMillis()
+        val startedElapsed = android.os.SystemClock.elapsedRealtime()
+        val deadline = startedElapsed + durationMs
+        val reviewed = linkedMapOf<String, Candidate>()
+        val errors = linkedSetOf<String>()
+        val knownSourceIds = linkedSetOf<String>()
+        val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
+        if (catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (index in 0 until previous.length()) {
+                val item = previous.optJSONObject(index) ?: continue
+                val provider = item.optString("provider")
+                val id = item.optString("id")
+                if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
+            }
+        }
+        var skippedKnown = 0
+        var cycles = 0
+        var interrupted = false
+        var status = "completed"
+        require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
+        val reportDirectory = File(filesDir, "zypher-research/$reportSubdirectory").apply { mkdirs() }
+        val reportFile = File(reportDirectory, "research-$startedWall.json")
+
+        fun persist(finalStatus: String) {
+            val candidates = reviewed.values.toList()
+            val technical = JSONArray().apply {
+                candidates.forEach { candidate ->
+                    val text = (candidate.title + " " + candidate.summary).lowercase(Locale.ROOT)
+                    val signals = listOf(
+                        "diffusion" to listOf("diffusion", "dit", "denoising"),
+                        "transformer" to listOf("transformer", "attention", "dit"),
+                        "autoregressive" to listOf("autoregressive", "next-token", "next frame"),
+                        "latent-space" to listOf("latent", "vae", "autoencoder"),
+                        "flow-matching" to listOf("flow matching", "rectified flow"),
+                        "temporal-modeling" to listOf("temporal", "motion", "video")
+                    ).filter { (_, terms) -> terms.any { text.contains(it) } }.map { it.first }
+                    put(JSONObject()
+                        .put("sourceId", candidate.id)
+                        .put("provider", candidate.provider)
+                        .put("technicalSignals", JSONArray(signals))
+                        .put("analysisLevel", "public_metadata_heuristic")
+                        .put("limitations", "No source-code execution, no weights download, no independent architecture verification."))
+                }
+            }
+            val report = JSONObject()
+                .put("schemaVersion", 2)
+                .put("engine", "Zypher Research Engine")
+                .put("runStartedAtEpochMs", startedWall)
+                .put("runEndedAtEpochMs", if (finalStatus == "running") JSONObject.NULL else System.currentTimeMillis())
+                .put("actualElapsedMs", android.os.SystemClock.elapsedRealtime() - startedElapsed)
+                .put("requestedDurationMs", durationMs)
+                .put("status", finalStatus)
+                .put("cyclesCompleted", cycles)
+                .put("sourcesFound", candidates.size)
+                .put("sourcesReviewed", candidates.size)
+                .put("sourcesSkippedOrRejected", skippedKnown)
+                .put("sourcesRequiringLicenseReview", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
+                .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
+                .put("technicalAnalysis", technical)
+                .put("errors", JSONArray(errors.toList()))
+                .put("persistence", JSONObject()
+                    .put("reportPath", reportFile.absolutePath)
+                    .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
+                    .put("reportSaved", true))
+                .put("scopeNote", "Metadata-first research only. Technical signals are heuristic, not verified architecture claims. Model weights and executable source code are never downloaded or run.")
+            val atomic = AtomicFile(reportFile)
+            var stream: java.io.FileOutputStream? = null
+            try {
+                stream = atomic.startWrite()
+                stream.write(report.toString(2).toByteArray(StandardCharsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (failure: Throwable) {
+                if (stream != null) atomic.failWrite(stream)
+                throw failure
+            }
+        }
+
+        fun safetyStopReason(): String? {
+            if (filesDir.usableSpace < 128L * 1024L * 1024L) return "Weniger als 128 MiB freier Speicher; Forschung zum Schutz der Nutzerdaten gestoppt."
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+            if (memory.lowMemory || memory.availMem < 192L * 1024L * 1024L) return "Kritischer Arbeitsspeicher; Forschung zum Geräteschutz gestoppt."
+            val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+                return "Thermalstatus SEVERE oder höher; Forschung zum Geräteschutz gestoppt."
+            }
+            val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            val level = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val state = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = state == BatteryManager.BATTERY_STATUS_CHARGING || state == BatteryManager.BATTERY_STATUS_FULL
+            if (level in 0..9 && !charging) return "Akkustand unter 10 %; Forschung zum Geräteschutz gestoppt."
+            return null
+        }
+
+        try {
+            while (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                val safetyReason = safetyStopReason()
+                if (safetyReason != null) {
+                    status = "stopped_by_safety_guard"
+                    errors += safetyReason
+                    break
+                }
+                cycles++
+                val result = runCatching { discover(filesDir, 25) }
+                result.onSuccess { report ->
+                    report.candidates.forEach { candidate ->
+                        val key = "${candidate.provider}:${candidate.id}"
+                        if (knownSourceIds.contains(key)) {
+                            skippedKnown++
+                        } else {
+                            reviewed.putIfAbsent(key, candidate)
+                            knownSourceIds += key
+                        }
+                    }
+                    errors.addAll(report.errors)
+                }.onFailure { errors += safeError(it) }
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+                val percent = (elapsed * 100L / durationMs).toInt().coerceIn(0, 99)
+                val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
+                onProgress("Forschungszyklus $cycles · ${reviewed.size} Quellen geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
+                persist("running")
+                if (elapsed < durationMs && !shouldStop()) {
+                    try {
+                        Thread.sleep(minOf(30_000L, durationMs - elapsed))
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                        status = "interrupted_partial"
+                        break
+                    }
+                }
+            }
+            if (shouldStop()) status = "stopped_partial"
+            else if (interrupted) status = "interrupted_partial"
+            else if (android.os.SystemClock.elapsedRealtime() >= deadline) status = "completed"
+        } catch (error: Throwable) {
+            status = "failed_partial"
+            errors += safeError(error)
+        } finally {
+            persist(status)
+            onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
+        }
+        return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
     private fun discoverGitHub(limit: Int): List<Candidate> {
