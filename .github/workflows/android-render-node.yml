@@ -347,115 +347,30 @@ jobs:
 
           # ExecuTorch 1.5.1 uses file(DOWNLOAD) without HTTP status checking.
           # Pre-fetch the exact fbjni runtime from Google's Maven Central mirror
-          # first, with independent Maven Central endpoints as fallbacks. Each
-          # candidate must be a valid AAR ZIP with the required ARM64 prefab.
+          # first, with Maven Central endpoints as fallbacks. Validate ZIP and ARM64 prefab.
           FBJNI_VERSION=0.7.0
           FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/extension/android/third-party/fbjni"
           FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
           FBJNI_PATH="com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
           mkdir -p "$FBJNI_AAR_DIR"
-          FBJNI_MIRRORS=(
-            "https://maven-central.storage-download.googleapis.com/maven2/$FBJNI_PATH"
-            "https://repo.maven.apache.org/maven2/$FBJNI_PATH"
-            "https://repo1.maven.org/maven2/$FBJNI_PATH"
-          )
           downloaded=false
-          for mirror in "${FBJNI_MIRRORS[@]}"; do
+          for mirror in \
+            "https://maven-central.storage-download.googleapis.com/maven2/$FBJNI_PATH" \
+            "https://repo.maven.apache.org/maven2/$FBJNI_PATH" \
+            "https://repo1.maven.org/maven2/$FBJNI_PATH"; do
             rm -f "$FBJNI_AAR"
             echo "Fetching fbjni $FBJNI_VERSION from $mirror"
             if curl --fail --location --silent --show-error --retry 2 --retry-all-errors --retry-delay 2 \
               --output "$FBJNI_AAR" "$mirror" &&
               test -s "$FBJNI_AAR" &&
               unzip -tq "$FBJNI_AAR" &&
-              unzip -Z1 "$FBJNI_AAR" | grep -Eq '^prefab/modules/fbjni/libs/android\\.arm64-v8a/libfbjni\\.so
-
-          ./scripts/build_android_library.sh
-          test -s "$BUILD_AAR_DIR/executorch.aar"
-          test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
-          "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "cmake-out-android-so/arm64-v8a/libexecutorch.so" | grep -Fq "libc++_shared.so"
-          echo "Verified ExecuTorch JNI uses the shared Android C++ runtime required by fbjni."
-      - name: Verify ETDump API and Vulkan runtime are packaged
-        run: |
-          set -euo pipefail
-          AAR="android-render-node/app/libs/executorch.aar"
-          test -s "$AAR"
-          AAR_ENTRIES="$(unzip -Z1 "$AAR")"
-          printf '%s\n' "$AAR_ENTRIES" | grep -Fxq "classes.jar"
-          printf '%s\n' "$AAR_ENTRIES" | grep -Fxq "jni/arm64-v8a/libexecutorch.so"
-          TMP_DIR="$(mktemp -d)"
-          unzip -p "$AAR" classes.jar > "$TMP_DIR/classes.jar"
-          javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.Module > "$TMP_DIR/module-api.txt"
-          javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.MethodMetadata > "$TMP_DIR/metadata-api.txt"
-          grep -Fq 'etdump(java.lang.String)' "$TMP_DIR/module-api.txt"
-          grep -Fq 'readLogBuffer()' "$TMP_DIR/module-api.txt"
-          grep -Fq 'getMethodMetadata(java.lang.String)' "$TMP_DIR/module-api.txt"
-          grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
-          test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
-          echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
-      - name: Validate Core 0.37 independent learning validation
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile test_core037_independent_learning_validation.py
-          python test_core037_independent_learning_validation.py
-      - name: Validate Core 0.39 GPU delegate proof contract
-        working-directory: android-render-node/tools
-        run: |
-          python -m py_compile test_core039_gpu_delegate_contract.py
-          python test_core039_gpu_delegate_contract.py
-
-      - name: Validate Core 0.39 nightly run contract
-        working-directory: android-render-node/tools
-        run: |
-          python -m py_compile test_core039_night_run_contract.py
-          python test_core039_night_run_contract.py
-
-      - name: Build debug APK
-        env:
-          THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
-          ZYPHER_DEBUG_STORE_PASSWORD: ${{ secrets.ZYPHER_DEBUG_STORE_PASSWORD }}
-          ZYPHER_DEBUG_KEY_PASSWORD: ${{ secrets.ZYPHER_DEBUG_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          command -v glslc
-          glslc --version
-          gradle -p android-render-node assembleDebug
-          APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
-          VERSION_CODE="$(sed -n 's/^VERSION_CODE=//p' android-render-node/release.properties)"
-          APP_VERSION="$(sed -n 's/^APP_VERSION=//p' android-render-node/release.properties)"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='${VERSION_CODE}' versionName='${APP_VERSION}'"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
-          grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libexecutorch.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
-          echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
-          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex$'); do unzip -p "$APK" "$dex" | strings; done)"
-          if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
-            echo "::error::Completed experiment/validation runners are still packaged in the public APK."
-            exit 1
-          fi
-          for required in "ResearchRunService" "NightRunCoordinator" "GPU-DELEGATE-NACHWEIS"; do
-            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
-              echo "::error::Required Core 0.39 feature is missing from the APK: $required"
-              exit 1
-            fi
-          done
-          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code is packaged."
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zypher-render-node-debug
-          path: android-render-node/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
- &&
-              unzip -Z1 "$FBJNI_AAR" | grep -Eq '^prefab/modules/fbjni/include/'; then
+              unzip -Z1 "$FBJNI_AAR" | grep -Fqx 'prefab/modules/fbjni/libs/android.arm64-v8a/libfbjni.so' &&
+              unzip -Z1 "$FBJNI_AAR" | grep -Fq 'prefab/modules/fbjni/include/'; then
               downloaded=true
               echo "Validated fbjni $FBJNI_VERSION AAR and ARM64 prefab from $mirror"
               break
             fi
-            echo "Mirror unavailable or invalid; trying the next pinned source."
+            echo "Mirror unavailable or invalid; trying the next source."
           done
           test "$downloaded" = true
           test -s "$FBJNI_AAR"
