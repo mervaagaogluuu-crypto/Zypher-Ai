@@ -72,6 +72,7 @@ internal class AutonomousImageTrainingService : Service() {
             check(battery < 0 || battery >= 20) { "Bildtraining pausiert: Akku unter 20 %." }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
+            val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=" +
                 URLEncoder.encode("filetype:bitmap", "UTF-8") +
                 "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=256&format=json"
@@ -88,16 +89,22 @@ internal class AutonomousImageTrainingService : Service() {
                 if (meta == null) { skipped++; continue }
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
                 val normalizedLicense = license.uppercase()
-                val accepted = normalizedLicense.startsWith("CC0") ||
+                val accepted = (normalizedLicense.startsWith("CC0") ||
                     normalizedLicense.startsWith("CC BY-SA") ||
-                    (normalizedLicense.startsWith("CC BY") && !normalizedLicense.contains("NC") && !normalizedLicense.contains("ND")) ||
-                    normalizedLicense.contains("PUBLIC DOMAIN")
+                    normalizedLicense.startsWith("CC BY") ||
+                    normalizedLicense.contains("PUBLIC DOMAIN")) &&
+                    !normalizedLicense.contains("NC") && !normalizedLicense.contains("ND")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) { skipped++; continue }
                 val temp = File(tempDir, "image-$index.tmp")
                 try {
                     prefs.edit().putString("phase", "Bild ${index + 1} von ${candidates.size} laden und lokal lernen").apply()
                     downloadImage(imageUrl, temp, runId)
+                    val mediaSha256 = sha256(temp)
+                    if (mediaSha256 in seenHashes) {
+                        skipped++
+                        continue
+                    }
                     val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
                     try {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
@@ -108,11 +115,13 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("mediaUrl", imageUrl)
                             .put("license", license)
                             .put("creator", meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml())
-                            .put("sha256", trainingReport.optString("input_sha256"))
+                            .put("sha256", mediaSha256)
+                            .put("featureSha256", trainingReport.optString("input_sha256"))
                             .put("training", trainingReport)
                         reports.put(source)
                         appendProvenance(source)
                         seen.add(imageUrl)
+                        seenHashes.add(mediaSha256)
                         processed++
                     } finally {
                         bitmap.recycle()
@@ -126,7 +135,7 @@ internal class AutonomousImageTrainingService : Service() {
                 prefs.edit().putInt("progress", ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100))
                     .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures).apply()
             }
-            prefs.edit().putStringSet("seen_image_urls", seen).apply()
+            prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes).apply()
             val status = if (cancelled.get()) "paused" else if (processed > 0) "completed" else "completed_without_learning"
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
@@ -163,7 +172,9 @@ internal class AutonomousImageTrainingService : Service() {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
             val finalHost = connection.url.host.orEmpty().lowercase()
-            if (!finalHost.endsWith("wikimedia.org")) throw IllegalStateException("Bildquelle leitete auf einen nicht freigegebenen Host um.")
+            if (finalHost != "wikimedia.org" && !finalHost.endsWith(".wikimedia.org")) {
+                throw IllegalStateException("Bildquelle leitete auf einen nicht freigegebenen Host um.")
+            }
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
@@ -219,6 +230,19 @@ internal class AutonomousImageTrainingService : Service() {
         val caps = manager.getNetworkCapabilities(network) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             (allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun appendProvenance(item: JSONObject) {
