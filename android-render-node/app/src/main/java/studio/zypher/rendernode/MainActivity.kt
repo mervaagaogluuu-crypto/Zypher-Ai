@@ -1389,13 +1389,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        projectsContent.addView(title("Meine Projekte"))
+        projectsContent.addView(title("Rendern"))
         val projectsCard = card()
-        projectsCard.addView(text("Erster Video-Prototyp", 18f, 0xFFF4F7FB.toInt()))
-        projectsCard.addView(text("Erzeugt lokal auf diesem Smartphone einen kurzen, prompt-gesteuerten MP4-Motionclip. Dies ist der erste ausführbare Render-Prototyp, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
+        projectsCard.addView(text("Prompt-gesteuerte Szenenkomposition", 18f, 0xFFF4F7FB.toInt()))
+        projectsCard.addView(text("Erzeugt lokal einen kurzen MP4-Clip. Motiv, Handlung, Umgebung, Kameraperspektive und Stil werden aus dem Prompt in eine Szenenstruktur übersetzt. Dies ist prozedurale Szenenkomposition, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
         val prototypeStatus = text("Bereit für den ersten lokalen Test.", 12f)
         projectsCard.addView(prototypeStatus)
-        projectsCard.addView(action("ERSTES PROTOTYP-VIDEO GENERIEREN") {
+        projectsCard.addView(action("SZENENVIDEO GENERIEREN") {
             val promptInput = EditText(this).apply {
                 hint = "Beschreibe deine Szene, z. B. ein leuchtender Energieball im Weltraum"
                 minLines = 2
@@ -1403,8 +1403,8 @@ class MainActivity : Activity() {
                 setText("Ein leuchtender Energieball fliegt durch eine futuristische Weltraumszene")
             }
             val dialog = AlertDialog.Builder(this)
-                .setTitle("Zypher · Video-Prototyp")
-                .setMessage("Der erste lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Die Szene wird prozedural aus deinem Prompt gestaltet.")
+                .setTitle("Zypher · Szenenkomposition")
+                .setMessage("Der lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Motiv, Handlung und Umgebung werden aus deinem Prompt abgeleitet.")
                 .setView(promptInput)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Generieren", null)
@@ -1428,8 +1428,8 @@ class MainActivity : Activity() {
                                 .putString("last_prompt", prompt)
                                 .apply()
                             mainHandler.post {
-                                prototypeStatus.text = "FERTIG · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
-                                Toast.makeText(this, "Erstes Zypher-Prototypvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
+                                prototypeStatus.text = "FERTIG · ${result.sceneGraph.subject} / ${result.sceneGraph.action} / ${result.sceneGraph.setting} · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
+                                Toast.makeText(this, "Zypher-Szenenvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
                             }
                         } catch (failure: Throwable) {
                             mainHandler.post {
@@ -1532,13 +1532,16 @@ class MainActivity : Activity() {
         diagnosticsContent.addView(profileShareButton)
         diagnosticsContent.addView(text("Tests können jederzeit hier oder über die Android-Benachrichtigung abgebrochen werden.", 12f))
         diagnosticsContent.addView(action("APP SCHLIESSEN") { closeApp() })
-        val diagnosticsPage = scrollPage(diagnosticsContent)
+        while (diagnosticsContent.childCount > 0) {
+            val child = diagnosticsContent.getChildAt(0)
+            diagnosticsContent.removeViewAt(0)
+            trainingContent.addView(child)
+        }
 
-        pages["Studio"] = studioPage
+        pages["Startseite"] = studioPage
         pages["Training"] = trainingPage
-        pages["Render"] = diagnosticsPage
-        pages["Projekte"] = projectsPage
-        val navLabels = listOf("Studio", "Training", "Render", "Projekte")
+        pages["Rendern"] = projectsPage
+        val navLabels = listOf("Startseite", "Training", "Rendern")
         fun showPage(name: String) {
             pages.forEach { (key, view) -> view.visibility = if (key == name) View.VISIBLE else View.GONE }
             navButtons.forEach { (key, button) ->
@@ -1570,7 +1573,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
-        showPage("Studio")
+        showPage("Startseite")
         refreshJobViews()
     }
 
