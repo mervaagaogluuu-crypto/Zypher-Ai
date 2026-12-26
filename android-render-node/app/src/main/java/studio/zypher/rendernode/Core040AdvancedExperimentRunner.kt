@@ -87,7 +87,12 @@ internal object Core040AdvancedExperimentRunner {
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (battery in 1..14 || power.isPowerSaveMode) {
             return JSONObject().put("status", "PARTIAL").put("reason", "Battery unter 15 % oder Energiesparmodus aktiv.")
-                .put("completed", completed).put("sourceCheckpointSha256", sourceHash)
+                .put("completedExperimentIds", JSONArray(completedIds.sorted()))
+                .put("executedExperimentIds", JSONArray(executedIds.sorted()))
+                .put("passedExperimentIds", JSONArray(passedIds.sorted()))
+                .put("failedExperimentIds", JSONArray(failedIds.sorted()))
+                .put("partialExperimentIds", JSONArray(partialIds.sorted()))
+                .put("sourceCheckpointSha256", sourceHash)
         }
 
         for (stage in stages) {
