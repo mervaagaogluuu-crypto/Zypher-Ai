@@ -16,8 +16,8 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 /**
- * Metadata-only research discovery. It never downloads model weights or executes source code.
- * Call discover() from a worker thread; all network responses are size- and time-bounded.
+ * Public-source research and bounded on-device text learning. It never downloads model
+ * weights or executes source code. Call discover()/runTimed() from a worker thread.
  */
 object ResearchEngine {
     private const val MAX_RESPONSE_BYTES = 1_500_000
@@ -161,9 +161,8 @@ object ResearchEngine {
     }
 
     /**
-     * Runs bounded, resumable metadata research on-device. This deliberately does not
-     * download model weights, archives, or execute third-party code. Technical signals
-     * are extracted from public descriptions/model metadata and are labelled preliminary.
+     * Runs bounded, resumable public-source research and weakly-supervised text-model
+     * training on-device. It never downloads model weights or executes third-party code.
      * A durable report is written after every discovery cycle and on interruption.
      */
     fun runTimed(
@@ -256,7 +255,7 @@ object ResearchEngine {
                 .put("sourcesTrainingBlocked", contentIngestion.values.count { it.optString("trainingState") == "BLOCKED" })
                 .put("sourcesLearned", contentIngestion.values.count { it.optString("trainingState") == "TRAINED" && it.optBoolean("checkpointVerified") })
                 .put("textModel", JSONObject(textLearner.status()))
-                .put("textModelCheckpointVerified", contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optBoolean("checkpointVerified") })
+                .put("textModelCheckpointVerified", contentIngestion.values.any { it.optString("trainingState") == "TRAINED" } && contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optBoolean("checkpointVerified") })
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
@@ -316,9 +315,7 @@ object ResearchEngine {
                             // appearances in later cycles are deduplicated, not rejected.
                             val isNewSource = reviewed.putIfAbsent(key, candidate) == null
                             knownSourceIds += key
-                            // Fetch only a small bounded set of public documents per run.
-                            // Dataset creation is not counted as model learning: the current
-                            // temporal learner accepts image-frame pairs, not text examples.
+                            // Fetch and train only a small bounded set of new public documents per run.
                             if (isNewSource && contentIngestion.size < 12) {
                                 val ingestion = ResearchContentPipeline.extract(
                                     candidate.provider, candidate.id, candidate.licenseStatus
