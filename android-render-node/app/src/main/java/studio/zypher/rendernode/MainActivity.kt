@@ -880,34 +880,10 @@ class MainActivity : Activity() {
                 }.show()
         })
         val nightRunPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-        val nightRunEnabled = nightRunPrefs.getBoolean("enabled", false)
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · GEMEINSAME AKTIVIERUNG", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Ein Schalter aktiviert Videolernen und öffentliche KI-Forschung gemeinsam. Danach laufen beide Aufgaben täglich von 00:00 bis 06:00 Uhr (Europe/Berlin). WLAN wird standardmäßig verwendet; Android-Energiesparregeln können den Start verzögern.", 12f))
-        onDeviceCard.addView(action(if (nightRunEnabled) "NACHTLAUF AKTIV · DEAKTIVIEREN" else "NACHTLAUF AKTIVIEREN") {
-            val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-            val enabled = prefs.getBoolean("enabled", false)
-            if (!enabled) {
-                AlertDialog.Builder(this)
-                    .setTitle("Autonomen Nachtlauf aktivieren?")
-                    .setMessage("Ich bestätige, dass Zypher AI täglich von 00:00 bis 06:00 Uhr (Europe/Berlin) beide Aufgaben parallel ausführen darf:\n\n• Autonomes Videolernen auf diesem Gerät\n• Recherche öffentlich verfügbarer KI-Modelle und technischer Informationen\n\nDie Aktivierung bleibt über App-Neustarts und Updates gespeichert. Beide Ergebnisse werden morgens in einem gemeinsamen Abschlussbericht zusammengeführt. WLAN wird standardmäßig verwendet; mobile Daten werden nicht freigegeben.")
-                    .setNegativeButton("Abbrechen", null)
-                    .setPositiveButton("Beide Aufgaben aktivieren") { _, _ ->
-                        prefs.edit().putBoolean("enabled", true).putLong("consent_at", System.currentTimeMillis()).apply()
-                        NightRunCoordinator.schedule(this, startIfInWindow = true)
-                        recreate()
-                    }.show()
-            } else {
-                AlertDialog.Builder(this)
-                    .setTitle("Nachtlauf deaktivieren?")
-                    .setMessage("Der tägliche gemeinsame Start wird deaktiviert. Bereits laufende Aufgaben werden nicht automatisch durch diese Einstellung beendet.")
-                    .setNegativeButton("Abbrechen", null)
-                    .setPositiveButton("Deaktivieren") { _, _ ->
-                        prefs.edit().putBoolean("enabled", false).apply()
-                        NightRunCoordinator.schedule(this)
-                        recreate()
-                    }.show()
-            }
-        })
+        // The shared 00:00–06:00 run is enabled by default; no extra activation switch.
+        nightRunPrefs.edit().putBoolean("enabled", true).apply()
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Videolernen und öffentliche KI-Forschung sind täglich für 00:00 bis 06:00 Uhr (Europe/Berlin) gemeinsam eingeplant. WLAN wird standardmäßig verwendet; mobile Daten bleiben gesperrt. Android-Energiesparregeln oder fehlende Systemberechtigungen können den Start verzögern. Der gemeinsame Abschlussbericht erscheint nach dem Nachtlauf.", 12f))
         onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
