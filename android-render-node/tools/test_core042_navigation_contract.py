@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+night = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 
 checks = {
     "primary navigation has exactly Startseite Training and Rendern": 'val navLabels = listOf("Startseite", "Training", "Rendern")' in main,
@@ -12,6 +13,8 @@ checks = {
     "diagnostics and GPU validation remain under Training": "trainingContent.addView(child)" in main and "GPU-DELEGATE-NACHWEIS STARTEN" in main,
     "render page owns prompt-based local video generation": 'pages["Rendern"] = projectsPage' in main and "SZENENVIDEO GENERIEREN" in main,
     "render page accurately labels procedural scene composition": "prozedurale Szenenkomposition" in main and "kein trainierter neuronaler Text-zu-Video-Generator" in main,
+    "nightly run is enabled by default without an activation switch": 'nightRunPrefs.edit().putBoolean("enabled", true).apply()' in main and 'getBoolean("enabled", true)' in night and "NACHTLAUF AKTIVIEREN" not in main and "NACHTLAUF AKTIV · DEAKTIVIEREN" not in main,
+    "nightly schedule retains Europe/Berlin midnight to six window": 'ZoneId.of("Europe/Berlin")' in night and 'atTime(6, 0)' in night and 'atStartOfDay(zone)' in night,
     "legacy four-destination navigation is removed": 'listOf("Studio", "Training", "Render", "Projekte")' not in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
