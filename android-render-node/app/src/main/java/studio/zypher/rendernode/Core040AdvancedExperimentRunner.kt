@@ -90,8 +90,11 @@ internal object Core040AdvancedExperimentRunner {
             // per-stage transition cap. Work is checkpointed in small chunks and can be
             // interrupted by cancellation or thermal protection.
             val requestedTransitions = (units * stage.multiplier).toInt().coerceAtLeast(1)
+            // N transitions require N+1 frames: the first frame establishes the
+            // previous-frame state and is not itself a completed transition.
+            val requestedFrames = requestedTransitions + 1
             var deviceStopReason: String? = null
-            for (index in 0 until requestedTransitions) {
+            for (index in 0 until requestedFrames) {
                 if (cancelled.get()) break
                 drawSyntheticFrame(canvas, paint, trainRandom, stage, index, units)
                 learner.observeWithHoldout(bitmap, true)
@@ -113,7 +116,7 @@ internal object Core040AdvancedExperimentRunner {
                         progress("Experiment ${stage.id}: sicher pausiert · $deviceStopReason")
                         break
                     }
-                    progress("Experiment ${stage.id}: ${index + 1}/$requestedTransitions Übergänge abgeschlossen")
+                    progress("Experiment ${stage.id}: ${index + 1}/$requestedFrames Frames präsentiert")
                 }
             }
             learner.endClip()
@@ -144,8 +147,8 @@ internal object Core040AdvancedExperimentRunner {
             val stageReport = JSONObject()
                 .put("experiment", stage.id).put("challenge", stage.challenge)
                 .put("targetWorkloadMultiplierVs105", stage.multiplier)
-                .put("requestedTransitions", requestedTransitions).put("completedTransitions", transitions)
-                .put("framesPresented", framesPresented)
+                .put("requestedTransitions", requestedTransitions).put("requestedFrames", requestedFrames)
+                .put("completedTransitions", transitions).put("framesPresented", framesPresented)
                 .put("partialStopReason", deviceStopReason ?: JSONObject.NULL)
                 .put("transitionCountBasis", "trainingStepsDelta; observeWithHoldout returns null for successfully trained pairs")
                 .put("trainSeed", trainSeed).put("independentHoldoutSeed", holdoutSeed)
