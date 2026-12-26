@@ -28,7 +28,7 @@ def main():
         "changedParameters = changed",
         "StandardCopyOption.ATOMIC_MOVE",
         "checkpointReloadVerified = verified",
-        "generationReady = false",
+        "val generationReady: Boolean = false",
     ):
         assert token in image, f"Image training proof missing: {token}"
 
