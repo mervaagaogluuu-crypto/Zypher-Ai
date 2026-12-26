@@ -714,11 +714,11 @@ class MainActivity : Activity() {
             val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
             videoGenerationStatus.text = buildString {
                 append(if (bundle.ready) "MODELLPAKET VERIFIZIERT" else "GENERATOR GESPERRT")
-                append("\\n").append(bundle.message)
-                append("\\nTrainingsschritte: ").append(bundle.trainingSteps)
-                append("\\nSHA-256: ").append(bundle.checkpointSha256.ifBlank { "noch kein Checkpoint" })
-                if (safety != null) append("\\nGeräteschutz: ").append(safety)
-                append("\\nRemote-Fallback: dauerhaft deaktiviert")
+                append("\n").append(bundle.message)
+                append("\nTrainingsschritte: ").append(bundle.trainingSteps)
+                append("\nSHA-256: ").append(bundle.checkpointSha256.ifBlank { "noch kein Checkpoint" })
+                if (safety != null) append("\nGeräteschutz: ").append(safety)
+                append("\nRemote-Fallback: dauerhaft deaktiviert")
             }
         }
         videoGenerationCard.addView(videoGenerationStatus)
