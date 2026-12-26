@@ -49,8 +49,9 @@ class ResearchRunService : Service() {
             val duration = intent?.getLongExtra(EXTRA_DURATION_MS, 5L * 60_000L)
                 ?: 5L * 60_000L
             val nightly = intent?.getBooleanExtra(EXTRA_NIGHT_RUN, false) ?: false
+            val runId = intent?.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            runPrefs.edit().putString("status", "running").putInt("progress", 0)
+            runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
@@ -76,6 +77,7 @@ class ResearchRunService : Service() {
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
                 running = false
+                if (runId.isNotBlank() && !nightly) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopSelf(startId)
             }
         }
@@ -141,6 +143,7 @@ class ResearchRunService : Service() {
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_RESEARCH"
         const val EXTRA_DURATION_MS = "research_duration_ms"
         const val EXTRA_NIGHT_RUN = "research_night_run"
+        const val EXTRA_RUN_ID = "research_run_id"
         private const val CHANNEL_ID = "zypher_public_research"
         private const val PREFS = "zypher_research_runs"
         private const val NOTIFICATION_ID = 49200
