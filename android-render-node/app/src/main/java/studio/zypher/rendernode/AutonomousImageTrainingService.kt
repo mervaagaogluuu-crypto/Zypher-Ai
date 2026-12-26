@@ -146,6 +146,7 @@ internal class AutonomousImageTrainingService : Service() {
         } finally {
             tempDir.listFiles()?.forEach { it.delete() }
             active = false
+            if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
