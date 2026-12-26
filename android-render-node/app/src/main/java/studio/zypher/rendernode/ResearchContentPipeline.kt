@@ -136,7 +136,7 @@ internal object ResearchContentPipeline {
                 .put("schemaVersion", 1)
             require(example.optString("sourceId").isNotBlank())
             require(example.optString("text").length >= 45)
-            require(example.optJSONArray("labels")?.length() ?: 0 > 0)
+            require((example.optJSONArray("labels")?.length() ?: 0) > 0)
             output.put(example)
             if (output.length() >= 24) break
         }
