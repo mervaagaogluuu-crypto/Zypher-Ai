@@ -6,6 +6,7 @@ IMAGE = JAVA / "OnDeviceImageTrainingEngine.kt"
 VIDEO = JAVA / "StreamingTemporalLearner.kt"
 SERVICE = JAVA / "OnDeviceVideoTrainingService.kt"
 MAIN = JAVA / "MainActivity.kt"
+WORKFLOW = ROOT.parent / ".github/workflows/android-render-node.yml"
 
 
 def main():
@@ -13,6 +14,7 @@ def main():
     video = VIDEO.read_text(encoding="utf-8")
     service = SERVICE.read_text(encoding="utf-8")
     main_activity = MAIN.read_text(encoding="utf-8")
+    workflow = WORKFLOW.read_text(encoding="utf-8")
 
     # The image slice must execute an actual differentiable training update,
     # measure the resulting parameters, persist atomically, and reload afresh.
@@ -53,7 +55,15 @@ def main():
     assert "generationReady = false" in image
     assert "no GPU training claim" in service
     assert "GPU-Trainingsnachweis" in main_activity
-    print("Native image/video training-step and evidence contract: PASS")
+
+    # Training Extension ON is built in a separate experimental job; the
+    # production inference AAR remains independently pinned to OFF.
+    assert "training-extension-on-prototype" in workflow
+    assert "-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON" in workflow
+    assert 'EXECUTORCH_BUILD_VULKAN: "ON"' in workflow
+    assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
+    assert "EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF" in workflow
+    print("Native image/video training-step, evidence, and isolated extension build contract: PASS")
 
 
 if __name__ == "__main__":
