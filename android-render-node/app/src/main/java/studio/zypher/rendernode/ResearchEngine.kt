@@ -183,6 +183,7 @@ object ResearchEngine {
         val reviewed = linkedMapOf<String, Candidate>()
         val observed = linkedMapOf<String, Candidate>()
         val contentIngestion = linkedMapOf<String, JSONObject>()
+        val textLearner = ResearchTextLearner(File(filesDir, "zypher-research/model"))
         var discoveryResultsReceived = 0
         var repeatedObservations = 0
         val errors = linkedSetOf<String>()
@@ -253,13 +254,15 @@ object ResearchEngine {
                 .put("sourcesContentExtracted", contentIngestion.values.count { it.optString("contentState") == "CONTENT_EXTRACTED" })
                 .put("validatedLearningExamples", contentIngestion.values.sumOf { it.optInt("exampleCount", 0) })
                 .put("sourcesTrainingBlocked", contentIngestion.values.count { it.optString("trainingState") == "BLOCKED" })
-                .put("sourcesLearned", 0)
+                .put("sourcesLearned", contentIngestion.values.count { it.optString("trainingState") == "TRAINED" && it.optBoolean("checkpointVerified") })
+                .put("textModel", JSONObject(textLearner.status()))
+                .put("textModelCheckpointVerified", contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optBoolean("checkpointVerified") })
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Public README/Model-Card content is fetched with strict HTTPS host, timeout and byte limits; structured weakly-labelled examples are persisted. Model training remains BLOCKED because the current frame learner does not accept text. No candidate code or model weights are executed or downloaded.")
+                .put("scopeNote", "Public README/Model-Card content is fetched with strict HTTPS host, timeout and byte limits. Source-attributed weakly-labelled examples train a small on-device multi-label text classifier; its atomic checkpoint is reloaded and SHA-256 verified before a source is counted as learned. This is not a language model or a text-to-video generator. No candidate code or model weights are executed or downloaded.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -317,9 +320,27 @@ object ResearchEngine {
                             // Dataset creation is not counted as model learning: the current
                             // temporal learner accepts image-frame pairs, not text examples.
                             if (isNewSource && contentIngestion.size < 12) {
-                                contentIngestion[key] = ResearchContentPipeline.extract(
+                                val ingestion = ResearchContentPipeline.extract(
                                     candidate.provider, candidate.id, candidate.licenseStatus
                                 )
+                                if (ingestion.optString("state") == "DATASET_CREATED") {
+                                    val examples = ingestion.optJSONArray("examples") ?: JSONArray()
+                                    val training = textLearner.trainSource(key, examples)
+                                    ingestion
+                                        .put("trainingState", if (training.verified) "TRAINED" else "FAILED")
+                                        .put("trainingExamplesAccepted", training.acceptedExamples)
+                                        .put("trainingStepsAdded", training.stepsAdded)
+                                        .put("changedParameters", training.changedParameters)
+                                        .put("parameterCount", training.parameterCount)
+                                        .put("modelHashBefore", training.beforeHash)
+                                        .put("modelHashAfter", training.afterHash)
+                                        .put("checkpointReloadHash", training.reloadHash)
+                                        .put("checkpointBytes", training.checkpointBytes)
+                                        .put("checkpointVerified", training.verified)
+                                        .put("trainingReason", if (training.verified) "Validierte Beispiele haben Modellparameter verändert; atomarer Checkpoint wurde neu geladen und SHA-256 stimmt überein." else "Keine verifizierte Parameteränderung oder Checkpoint-Wiederladung; Quelle wird nicht als gelernt gezählt.")
+                                    ingestion.put("state", if (training.verified) "TRAINED" else "FAILED")
+                                }
+                                contentIngestion[key] = ingestion
                             }
                         }
                     }
