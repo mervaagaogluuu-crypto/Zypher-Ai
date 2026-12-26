@@ -68,3 +68,17 @@ The arbitrary 12,000-transition per-stage cap has been removed. Each stage attem
 ## Explicit shared night-run consent
 
 The nightly video-learning and public-AI-research tasks are enabled together through one in-app confirmation. The user's consent is persisted in the night-run preferences and is not requested again on each night or app launch. If consent is absent, scheduling and start actions are disabled. The user can deactivate the shared schedule from the same control. The nightly window remains 00:00–06:00 Europe/Berlin, and only that shared run is eligible for the combined morning report. On app replacement, the boot/package receiver re-arms the schedule and attempts to resume a still-running night session when one or both foreground services are no longer active. Resume reuses the original shared run ID and start timestamp, restarts only unfinished tasks, and throttles repeat attempts. Android foreground-service launch restrictions and OEM background policies still require CI plus real-device update/reboot tests before release.
+
+
+## Historical result recovery and Experiment 114
+
+The previously recorded device run reported that Experiment 114 worsened its held-out MSE. This is a regression, not a pass, and must remain visible in the stage report. No numeric loss values are stated here because the original report values have not been independently re-read in this change.
+
+The runner now reconstructs its cumulative suite from the already persisted per-stage JSON files before scheduling any work. A stage with an existing report is treated as already executed and is not silently run again. The suite report distinguishes:
+- `executedExperimentIds`: a stage has a persisted result, regardless of outcome;
+- `completedExperimentIds`: a stage reached a terminal PASS or FAIL result;
+- `passedExperimentIds`, `failedExperimentIds`, and `partialExperimentIds`: the actual outcome classes.
+
+A prior FAIL remains a suite FAIL and blocks dependent stages that have not yet run. A PARTIAL remains visible as partial and is not misrepresented as completed. The runner preserves prior stage JSON files and checkpoint contents; it does not rewrite Experiment 114 as a success or rerun 106–115 merely to populate the summary. If a persisted report is absent, the runner cannot infer a historical result and will report only what is verifiably present.
+
+This is result-accounting and recovery work, not a new scientific validation. The historical Experiment 114 regression still requires a separately designed model/data correction and a new, explicitly versioned evaluation before that capability can be called improved.
