@@ -8,11 +8,9 @@ APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
 RUNNER = (APP / "Core040AdvancedExperimentRunner.kt").read_text(encoding="utf-8")
 ACTIVITY = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 SPEC = (ROOT / "docs/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
-META = (ROOT / "release.properties").read_text(encoding="utf-8")
 
-assert "APP_VERSION=1.33.0" in META
-assert "VERSION_CODE=93" in META
-assert "CORE_VERSION=0.40" in META
+# This test validates the historical Core 0.40 experiment implementation.
+# Release versioning is validated by the dedicated build guard, not pinned here.
 assert 'continuous-learning-106-115' in RUNNER
 assert 'continuous-learning-007-100' in RUNNER
 assert 'independentHoldoutSeed' in RUNNER
