@@ -55,3 +55,13 @@ Die Android-App enthält jetzt `ZypherVideoGenerationRuntime` als fail-closed La
 - Remote-Fallback bleibt explizit deaktiviert.
 
 **Wichtige Grenze:** Diese Integration ist ein Modellpaket- und Geräteschutz-Gate, noch kein ausführbarer Prompt-zu-MP4-Generator. Die tatsächliche ExecuTorch-Modellkonvertierung, der getestete Diffusions-Sampler, das Tensor-/Operator-Mapping, die lokale Decoder-Ausführung und der MediaCodec/MediaMuxer-Export bleiben Release-Blocker. Es wird keine Generierung simuliert, solange diese Komponenten und ein echtes trainiertes Modell fehlen.
+
+
+## Lokale Inferenz- und MP4-Exportkette im PR #34
+
+Die Android-Seite erhält zwei konkrete Laufzeitbausteine:
+
+- `ZypherVideoInferenceEngine`: lädt ausschließlich die drei lokalen ExecuTorch-PTE-Dateien, tokenisiert den Prompt in Zypher-Byte-Tokens, ruft Conditioner/Denoiser/Decoder auf, führt einen deterministischen DDIM-artigen Samplingpfad aus und prüft Tensorformen sowie NaN/Inf. Die erwarteten Modul-Signaturen und Tensorlayouts sind im Quellcode festgehalten.
+- `ZypherVideoMp4Exporter`: nimmt ausschließlich echte Decoder-Bitmaps entgegen und kodiert diese lokal mit Android MediaCodec/MediaMuxer in H.264/MP4. Er erzeugt keine Testbilder und erfindet keine Frames.
+
+**Noch nicht freigegeben:** Es liegen noch keine nachgewiesen trainierten PTE-Dateien mit genau diesen Signaturen vor. Das bestehende Python-Trainingsskript ist ein Desktop-PyTorch-Trainingspfad und erfüllt allein nicht die Vorgabe „Training vollständig auf dem Android-Gerät“. Die Android-Inferenzkette ist daher implementiert, aber erst nach Modellkonvertierung, echter lokaler Trainingsintegration und Gerätetests ausführbar. Das Release-Gate bleibt geschlossen.
