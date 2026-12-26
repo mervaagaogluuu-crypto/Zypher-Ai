@@ -1895,6 +1895,9 @@ class OnDeviceVideoTrainingService : Service() {
             editor.putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
         }
         editor.apply()
+        activeRunId?.takeIf { UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == it }?.let {
+            UnifiedAutonomousTrainingCoordinator.updatePhase(this, title)
+        }
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification(title, message, progress))
     }
