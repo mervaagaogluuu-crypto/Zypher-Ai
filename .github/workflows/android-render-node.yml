@@ -422,6 +422,12 @@ jobs:
           python -m py_compile test_core039_night_run_contract.py
           python test_core039_night_run_contract.py
 
+      - name: Validate Core 0.41 first video prototype contract
+        working-directory: android-render-node/tools
+        run: |
+          python -m py_compile test_core041_video_prototype_contract.py
+          python test_core041_video_prototype_contract.py
+
       - name: Build debug APK
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
