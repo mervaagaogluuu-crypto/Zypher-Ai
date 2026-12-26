@@ -15,6 +15,7 @@ checks = {
     "content reads have timeouts and a strict 256 KiB cap": "CONNECT_TIMEOUT_MS = 10_000" in pipeline and "READ_TIMEOUT_MS = 12_000" in pipeline and "MAX_BYTES = 256 * 1024" in pipeline,
     "content is normalized and split into source-attributed examples": "normalize(text)" in pipeline and "buildExamples(normalized, key)" in pipeline and '"sourceId", sourceId' in pipeline,
     "examples have schema and labels validation": '"schemaVersion", 1' in pipeline and "require(example.optString(\"text\").length >= 45)" in pipeline and "require((example.optJSONArray(\"labels\")?.length() ?: 0) > 0)" in pipeline,
+    "source lifecycle records found reviewed content extracted dataset and checkpoint verification": all(x in pipeline + engine for x in ["FOUND", "REVIEWED", "CONTENT_EXTRACTED", "DATASET_CREATED", "TRAINED", "CHECKPOINT_VERIFIED", "SKIPPED", "BLOCKED", "FAILED"]),
     "unknown or unapproved licenses are blocked": 'licenseStatus != "APPROVED_FOR_REVIEW"' in pipeline and '"state", "BLOCKED"' in pipeline,
     "no code or model weights are executed or downloaded": "ProcessBuilder" not in pipeline and "Runtime.get()" not in pipeline and "model.safetensors" not in pipeline,
     "research reports persist extracted content and validated example counts": '"contentIngestion"' in engine and '"validatedLearningExamples"' in engine and '"sourcesContentExtracted"' in engine,
@@ -27,7 +28,6 @@ checks = {
     "a source is counted as learned only after parameter change and matching reload hash": 'trainingState", if (training.verified) "TRAINED" else "FAILED"' in engine and '"checkpointReloadHash"' in engine and '"sourcesLearned"' in engine,
     "text learner checkpoint status is written to the research report": '.put("textModel", JSONObject(textLearner.status()))' in engine and '"checkpointVerified"' in engine,
     "existing temporal learner remains separately scoped to Bitmap frames": "observeWithHoldout(bitmap: Bitmap" in learner and "toFeatures(bitmap)" in learner,
-    "existing temporal learner only accepts Bitmap frames": "observeWithHoldout(bitmap: Bitmap" in learner and "toFeatures(bitmap)" in learner,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
