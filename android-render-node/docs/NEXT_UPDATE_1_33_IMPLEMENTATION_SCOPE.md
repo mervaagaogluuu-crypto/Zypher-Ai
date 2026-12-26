@@ -22,6 +22,7 @@ All compute, training, inference, video processing, and checkpoint handling must
 - Record unsupported operators, dynamic-shape constraints, quantization requirements, tensor layouts, memory estimates, and export failures in a structured diagnostic.
 - Keep export and conversion on-device where feasible; build-time tooling may generate runtime assets only when they are reproducible and do not require user data or remote training.
 - If the current learner cannot be exported faithfully, report the exact blocker and design a compatible model/runtime migration without overwriting the original checkpoint.
+- The current primary checkpoint is the Kotlin 64×64 temporal luminance predictor stored in a custom binary format. Until a numerically equivalent ExecuTorch PTE exporter exists, its PTE status must remain NOT PRESENT and its Vulkan delegate status NOT CONFIRMED. The separate Core 0.06 diagnostic-model proof is not evidence for this checkpoint.
 
 ## Workstream 3 — Prove or disprove Vulkan execution for the trained model
 
