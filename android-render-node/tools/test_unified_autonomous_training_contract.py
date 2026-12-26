@@ -40,7 +40,7 @@ def main() -> None:
         "temp.delete()",
         "tempDir.listFiles()?.forEach { it.delete() }",
         "generationReady",
-        "allowMobileData && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
+        "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
