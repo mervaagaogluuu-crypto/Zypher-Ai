@@ -21,7 +21,7 @@ class ZypherVideoEncoderV001(nn.Module):
             "latent_channels": latent_channels,
             "hidden_channels": hidden_channels,
             "temporal_downsample": 2,
-            "spatial_downsample": 8,
+            "spatial_downsample": 4,
         }
         self.features = nn.Sequential(
             nn.Conv3d(in_channels, hidden_channels, 3, padding=1),
