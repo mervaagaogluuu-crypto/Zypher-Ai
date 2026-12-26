@@ -120,6 +120,10 @@ class ZypherConditioningEncoderV001(nn.Module):
         return tokens
 
     def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+        # The Android ExecuTorch bridge currently feeds float32 token IDs;
+        # cast inside the exported graph before the embedding lookup.
+        if token_ids.is_floating_point():
+            token_ids = token_ids.to(dtype=torch.long)
         if token_ids.ndim != 2 or token_ids.shape[1] < 1:
             raise ValueError("token_ids must have shape [B,L]")
         if token_ids.shape[1] > self.config["max_length"]:
