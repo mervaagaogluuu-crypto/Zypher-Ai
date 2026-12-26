@@ -1,0 +1,144 @@
+package studio.zypher.rendernode
+
+import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import java.io.File
+import java.nio.ByteBuffer
+
+/**
+ * Encodes real decoded Zypher frames to H.264/MP4 using Android's local codec.
+ * This class does not create, alter, or invent frames; callers must supply the
+ * actual output of the locally executed Zypher decoder.
+ */
+internal object ZypherVideoMp4Exporter {
+    data class Result(val file: File, val width: Int, val height: Int, val fps: Int, val frames: Int)
+
+    fun export(
+        frames: List<Bitmap>,
+        destination: File,
+        fps: Int = 12,
+        bitRate: Int = 2_000_000
+    ): Result {
+        require(frames.size >= 2) { "Mindestens zwei echte Decoder-Frames sind erforderlich." }
+        require(fps in 1..60) { "FPS muss zwischen 1 und 60 liegen." }
+        val width = frames.first().width and -2
+        val height = frames.first().height and -2
+        require(width >= 2 && height >= 2) { "Frame-Auflösung ist zu klein." }
+        require(frames.all { !it.isRecycled && it.width >= width && it.height >= height }) {
+            "Alle Frames müssen gültig sein und dieselbe Mindestauflösung besitzen."
+        }
+        destination.parentFile?.mkdirs()
+        require(!destination.exists() || destination.delete()) { "Vorhandene Zieldatei kann nicht ersetzt werden." }
+
+        val mime = MediaFormat.MIMETYPE_VIDEO_AVC
+        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate.coerceAtLeast(250_000))
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }
+        val codec = MediaCodec.createEncoderByType(mime)
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var trackIndex = -1
+        var outputEos = false
+        var inputEos = false
+        var frameIndex = 0
+        val info = MediaCodec.BufferInfo()
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            muxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            while (!outputEos) {
+                if (!inputEos) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val input = codec.getInputBuffer(inputIndex)
+                            ?: throw IllegalStateException("Encoder-Eingabepuffer fehlt.")
+                        if (frameIndex < frames.size) {
+                            input.clear()
+                            writeI420(frames[frameIndex], width, height, input)
+                            val ptsUs = frameIndex * 1_000_000L / fps
+                            codec.queueInputBuffer(inputIndex, 0, input.position(), ptsUs, 0)
+                            frameIndex++
+                        } else {
+                            codec.queueInputBuffer(inputIndex, 0, 0, frameIndex * 1_000_000L / fps,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEos = true
+                        }
+                    }
+                }
+
+                val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        check(!muxerStarted) { "Encoder hat das Ausgabeformat mehrfach geändert." }
+                        trackIndex = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    outputIndex >= 0 -> {
+                        val output = codec.getOutputBuffer(outputIndex)
+                        if (output != null && info.size > 0) {
+                            check(muxerStarted) { "MP4-Muxer wurde vor dem ersten Datenpaket nicht gestartet." }
+                            output.position(info.offset)
+                            output.limit(info.offset + info.size)
+                            muxer.writeSampleData(trackIndex, output, info)
+                        }
+                        outputEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        codec.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+            }
+            check(muxerStarted && destination.isFile && destination.length() > 0L) {
+                "MediaCodec/MediaMuxer hat keine gültige MP4-Datei erzeugt."
+            }
+            return Result(destination, width, height, fps, frames.size)
+        } catch (error: Throwable) {
+            destination.delete()
+            throw error
+        } finally {
+            runCatching { codec.stop() }
+            codec.release()
+            if (muxerStarted) runCatching { muxer?.stop() }
+            muxer?.release()
+        }
+    }
+
+    private fun writeI420(bitmap: Bitmap, width: Int, height: Int, output: ByteBuffer) {
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val ySize = width * height
+        val chromaSize = ySize / 4
+        require(output.remaining() >= ySize + chromaSize * 2) { "Encoder-Eingabepuffer ist zu klein." }
+        val yPlane = ByteArray(ySize)
+        val uPlane = ByteArray(chromaSize)
+        val vPlane = ByteArray(chromaSize)
+        var yIndex = 0
+        var uvIndex = 0
+        for (row in 0 until height) {
+            for (column in 0 until width) {
+                val color = pixels[row * width + column]
+                val red = (color shr 16) and 0xff
+                val green = (color shr 8) and 0xff
+                val blue = color and 0xff
+                yPlane[yIndex++] = (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16)
+                    .coerceIn(0, 255).toByte()
+                if (row % 2 == 0 && column % 2 == 0) {
+                    uPlane[uvIndex] = (((-38 * red - 74 * green + 112 * blue + 128) shr 8) + 128)
+                        .coerceIn(0, 255).toByte()
+                    vPlane[uvIndex] = (((112 * red - 94 * green - 18 * blue + 128) shr 8) + 128)
+                        .coerceIn(0, 255).toByte()
+                    uvIndex++
+                }
+            }
+        }
+        output.put(yPlane)
+        output.put(uPlane)
+        output.put(vPlane)
+    }
+}
