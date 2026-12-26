@@ -19,6 +19,10 @@ checks = {
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
     "timed research writes durable per-run reports": '"zypher-research/$reportSubdirectory"' in source and '"research-$startedWall.json"' in source,
+    "research completion report contains the ten-point compact summary": '"tenPointSummary"' in source and '"schemaVersion", 3' in source,
+    "research summary records requested and actual runtime": '"requestedMs", durationMs' in source and '"actualMs", elapsedMs' in source,
+    "detailed source records remain in the catalog rather than bloating each report": '"research-catalog.json"' in source and '"licenseAndProvenance"' not in source,
+    "metadata research explicitly reports zero training examples and no weight downloads": '"trainingExamplesCreated", 0' in source and '"weightsDownloaded", false' in source,
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
 

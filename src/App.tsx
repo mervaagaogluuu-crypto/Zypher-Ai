@@ -181,8 +181,7 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   const [prompt, setPrompt] = useState('')
   const [ratio] = useState('16:9')
   const [duration, setDuration] = useState('5 Sek.')
-  const [model, setModel] = useState('ltx-video-distilled')
-  const [isGenerating, setIsGenerating] = useState(false)
+  const [isGenerating] = useState(false)
   const [generationProgress, setGenerationProgress] = useState(0)
   const [generationStage, setGenerationStage] = useState('')
   const [generationError, setGenerationError] = useState('')
@@ -197,57 +196,10 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
   const [policyAccepted, setPolicyAccepted] = useState(false)
 
   async function generateVideo() {
-    if (!prompt.trim()) { setGenerationError('Bitte gib zuerst einen Prompt ein.'); return }
-    setIsGenerating(true)
-    setGenerationProgress(2)
-    setGenerationStage('Anfrage wird vorbereitet')
-    setGenerationError('')
+    setGenerationError('Der eigene Zypher-AI-Videogenerator ist noch nicht einsatzbereit. Externe Videodienste werden bewusst nicht verwendet.')
+    setGenerationProgress(0)
+    setGenerationStage('Wartet auf den nativen Zypher-Videogenerator')
     setVideoUrl('')
-    try {
-      const response = await fetch('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev/api/generate', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'ltx-video-distilled', prompt: prompt.trim(), duration: Number.parseFloat(duration) || 5 })
-      })
-      if (!response.ok) {
-        const problem = await response.json().catch(() => ({}))
-        throw new Error(problem.error || 'Die Videogenerierung konnte nicht gestartet werden.')
-      }
-      if (!response.body) throw new Error('Dein Browser unterstützt den Live-Fortschritt nicht.')
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let finished = false
-      while (!finished) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const messages = buffer.split('\n\n')
-        buffer = messages.pop() || ''
-        for (const message of messages) {
-          const line = message.split('\n').find(part => part.startsWith('data:'))
-          if (!line) continue
-          let event
-          try { event = JSON.parse(line.slice(5).trim()) } catch { continue }
-          if (event.type === 'progress') {
-            setGenerationProgress(Math.max(0, Math.min(99, Number(event.percent) || 0)))
-            setGenerationStage(event.message || 'Video wird erstellt')
-          } else if (event.type === 'complete') {
-            setGenerationProgress(100)
-            setGenerationStage('Video fertig')
-            setVideoUrl('https://zypher-studio-api-v2.mervaagaogluuu.workers.dev' + event.video_url)
-            finished = true
-            break
-          } else if (event.type === 'error') {
-            throw new Error(event.message || 'Die Videogenerierung ist fehlgeschlagen.')
-          }
-        }
-      }
-      if (!finished) throw new Error('Die Verbindung wurde beendet, bevor das Video fertig war.')
-    } catch (error) {
-      setGenerationError(error instanceof Error ? error.message : 'Unbekannter Fehler bei der Videogenerierung.')
-    } finally {
-      setIsGenerating(false)
-    }
   }
 
   return (
@@ -281,13 +233,20 @@ function AppContent({language,setLanguage}:{language:string;setLanguage:(value:s
             <div className="create-panel panel">
               <div className="panel-heading"><div className="heading-icon"><WandSparkles size={18}/></div><div><h2>Video erstellen</h2><p>Beschreibe, was du sehen möchtest.</p></div><span className="step-label">01 / CREATE</span></div>
               <label className="field-label" htmlFor="prompt">DEIN PROMPT</label>
-              <div className="prompt-wrap"><textarea id="prompt" value={prompt} onChange={e => {setPrompt(e.target.value); setGenerationError('')}} placeholder="Eine filmreife Kamerafahrt durch eine futuristische Stadt bei Nacht. Neonlichter spiegeln sich auf dem regennassen Asphalt..." maxLength={700}/><div className="prompt-footer"><span><Sparkles size={14}/> LTX: Konzentriere dich auf Motiv, Handlung, Kamera und Licht.</span><small>{prompt.length}/700</small></div></div>
-              <div className="model-select model-registry-select"><div><span className="field-label">KI-GENERATOR</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>{model === 'ltx-video-distilled' ? 'LTX Video · Hugging Face' : model === 'minimax-h3-max' ? 'MiniMax H3 Max · fal' : model === 'google-vids' ? 'Google Vids · Veo' : 'Wan 2.2 · Open Model'}</strong><span className="model-tag">{model === 'ltx-video-distilled' ? 'INTERN' : 'IN VORBEREITUNG'}</span></div></div><select value={model} onChange={e=>{setModel(e.target.value);setDuration('5 Sek.');setGenerationError('');}} aria-label="KI-Generator"><option value="ltx-video-distilled">LTX Video · In Zypher Studio</option><option value="minimax-h3-max" disabled>MiniMax H3 Max · Integration ausstehend</option><option value="google-vids" disabled>Google Vids / Veo · Integration ausstehend</option><option value="wan-2.2-ti2v-5b" disabled>Wan 2.2 TI2V-5B · GPU-Worker erforderlich</option></select></div>
-              {model === 'ltx-video-distilled' ? <div className="generator-specs"><div><span>GRATIS-KONTINGENT</span><strong>5 GPU-Minuten / Tag*</strong></div><div><span>MAX. CLIP-LÄNGE</span><strong>8,5 Sekunden</strong></div><div><span>AKTUELLE AUSGABE</span><strong>512 × 704 · Testprofil</strong></div><p>*HF-Free-Kontingent des verbundenen Kontos. Es kann vor Tagesende aufgebraucht sein. Seitenverhältnis und FPS sind beim aktuellen Adapter noch nicht frei wählbar.</p></div> : model === 'minimax-h3-max' ? <div className="generator-specs"><div><span>KOSTENLOSER ZUGANG</span><strong>Bis zu 5 Gratisläufe / Tag*</strong></div><div><span>CLIP-LÄNGE</span><strong>5 Sekunden · teils 5–15 s</strong></div><div><span>QUALITÄT</span><strong>768p</strong></div><p>*Angebot und Tageskontingent gelten auf der Anbieter-Webseite und können sich ändern. Nicht als kostenlose API in Zypher Studio freigegeben.</p><p>Wird erst freigeschaltet, wenn eine kostenlose und erlaubte In-App-Anbindung verfügbar ist.</p></div> : model === 'google-vids' ? <div className="generator-specs"><div><span>ZUGANG</span><strong>Google-Konto · Veo in Google Vids</strong></div><div><span>GRATIS-KONTINGENT</span><strong>Nicht verlässlich bestätigt</strong></div><div><span>QUALITÄT / LÄNGE</span><strong>Je nach aktuellem Google-Angebot</strong></div><p>Kein bestätigter kostenloser Entwickler-API-Zugang für Zypher Studio. Nutzung direkt bei Google.</p><p>Wird erst freigeschaltet, wenn eine kostenlose und erlaubte In-App-Anbindung verfügbar ist.</p></div> : <div className="generator-specs"><div><span>MODELL</span><strong>Open Weights · 5B</strong></div><div><span>AUFLÖSUNG</span><strong>Bis zu 720p (modellabhängig)</strong></div><div><span>STATUS</span><strong>GPU-Worker fehlt</strong></div><p>Wan 2.2 ist noch nicht als kostenloser Cloud-Dienst angebunden. Ein eigener oder gemeinschaftlich betriebener GPU-Worker ist erforderlich.</p></div>}
-              <div className="settings-row"><div className="setting-group duration-group"><label className="field-label">VIDEO-LÄNGE {model === 'ltx-video-distilled' && <span className="duration-cap">MAX. 8,5 SEK. PRO CLIP</span>}</label><div className="choice-row duration-choices">{(model === 'ltx-video-distilled' ? ['5 Sek.','6 Sek.','7 Sek.','8 Sek.','8.5 Sek.'] : model === 'minimax-h3-max' ? ['5 Sek.'] : ['Nicht in Zypher verfügbar']).map(v=><button key={v} disabled={model !== 'ltx-video-distilled'} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div><p className="duration-help">{model === 'ltx-video-distilled' ? 'Die echte Generierung ist derzeit auf das LTX-Testprofil begrenzt.' : 'Dieses Modell ist noch nicht direkt in Zypher Studio angebunden.'}</p></div></div>
+              <div className="prompt-wrap"><textarea id="prompt" value={prompt} onChange={e => {setPrompt(e.target.value); setGenerationError('')}} placeholder="Eine filmreife Kamerafahrt durch eine futuristische Stadt bei Nacht. Neonlichter spiegeln sich auf dem regennassen Asphalt..." maxLength={700}/><div className="prompt-footer"><span><Sparkles size={14}/> Zypher: Motiv, Handlung, Kamera und Licht werden später intern verarbeitet.</span><small>{prompt.length}/700</small></div></div>
+              <div className="model-select model-registry-select">
+                <div><span className="field-label">KI-GENERATOR</span><div className="model-name"><div className="model-symbol"><Aperture size={16}/></div><strong>Zypher AI · eigener Videogenerator</strong><span className="model-tag">IN ENTWICKLUNG</span></div></div>
+                <div className="generator-specs">
+                  <div><span>MODELL</span><strong>Eigenes Zypher-Modell</strong></div>
+                  <div><span>AUSFÜHRUNG</span><strong>Lokal auf Android vorgesehen</strong></div>
+                  <div><span>EXTERNE GENERATOREN</span><strong>Deaktiviert</strong></div>
+                  <p>Die Videogenerierung bleibt gesperrt, bis Zyphers eigenes Modell, Decoder und lokale Android-Pipeline vollständig trainiert und validiert sind.</p>
+                </div>
+              </div>
+              <div className="settings-row"><div className="setting-group duration-group"><label className="field-label">VIDEO-LÄNGE {model === 'zypher-native-pending' && <span className="duration-cap">MAX. 8,5 SEK. PRO CLIP</span>}</label><div className="choice-row duration-choices">{(model === 'zypher-native-pending' ? ['5 Sek.','6 Sek.','7 Sek.','8 Sek.','8.5 Sek.'] : model === 'minimax-h3-max' ? ['5 Sek.'] : ['Nicht in Zypher verfügbar']).map(v=><button key={v} disabled={model !== 'zypher-native-pending'} onClick={()=>setDuration(v)} className={`choice ${duration===v?'selected':''}`}><Clock3 size={13}/>{v}</button>)}</div><p className="duration-help">{model === 'zypher-native-pending' ? 'Eigene Videogenerierung wird erst nach vollständiger interner Modellvalidierung aktiviert.' : 'Dieses Modell ist noch nicht direkt in Zypher Studio angebunden.'}</p></div></div>
               <CreativeControls language={language} />
-              {model === 'ltx-video-distilled' ? <button className="generate-button" onClick={generateVideo} disabled={isGenerating || !prompt.trim()}><Sparkles size={18}/> {isGenerating ? "Video wird erstellt …" : "Video generieren"} <span>{isGenerating ? "…" : "→"}</span></button> : <button className="generate-button" disabled><Sparkles size={18}/> Noch nicht intern verfügbar <span>…</span></button>}
-              {isGenerating && <div className="generation-status" role="status"><div className="generation-progress-heading"><span>{generationStage || 'Video wird erstellt'}</span><strong>{generationProgress}%</strong></div><div className="generation-progress-track"><div className="generation-progress-fill" style={{width: generationProgress + '%'}}/></div><div className="generation-gremlin" aria-label="Frecher Zypher-Lade-Smiley"><span className="generation-gremlin-face">{generationProgress >= 75 ? '😈' : generationProgress >= 50 ? '😏' : '😜'}</span><span className="generation-gremlin-hand" aria-hidden="true">🖕🏻</span><div className="generation-gremlin-copy"><strong>{generationProgress >= 75 ? 'Fast geschafft. Nicht ungeduldig werden.' : generationProgress >= 50 ? 'Halbzeit. Ich sehe dich warten.' : generationProgress >= 25 ? 'Das dauert. Deal with it. 😏' : 'Geduld ist eine Tugend. Angeblich.'}</strong><span>Dein Video wird mit maximaler Qualität gerendert.</span></div></div><span className="generation-progress-note">Live-Status vom Videomodell · Bitte diese Seite geöffnet lassen.</span></div>}
+              <button className="generate-button" onClick={generateVideo} disabled><Sparkles size={18}/> Eigener Zypher-Generator in Entwicklung <span>…</span></button>
+              {isGenerating && <div className="generation-status" role="status"><div className="generation-progress-heading"><span>{generationStage || 'Video wird erstellt'}</span><strong>{generationProgress}%</strong></div><div className="generation-progress-track"><div className="generation-progress-fill" style={{width: generationProgress + '%'}}/></div><div className="generation-gremlin" aria-label="Frecher Zypher-Lade-Smiley"><span className="generation-gremlin-face">{generationProgress >= 75 ? '😈' : generationProgress >= 50 ? '😏' : '😜'}</span><span className="generation-gremlin-hand" aria-hidden="true">🖕🏻</span><div className="generation-gremlin-copy"><strong>{generationProgress >= 75 ? 'Fast geschafft. Nicht ungeduldig werden.' : generationProgress >= 50 ? 'Halbzeit. Ich sehe dich warten.' : generationProgress >= 25 ? 'Das dauert. Deal with it. 😏' : 'Geduld ist eine Tugend. Angeblich.'}</strong><span>Die lokale Zypher-Videogenerierung ist noch nicht freigegeben.</span></div></div><span className="generation-progress-note">Status der eigenen Zypher-Generierung.</span></div>}
               {generationError && <div className="generation-error" role="alert">{generationError}</div>}
               <p className="fine-print">Mit dem Generieren stimmst du unseren Nutzungsbedingungen zu.</p>
             </div>

@@ -43,6 +43,55 @@ object NightRunCoordinator {
         }
     }
 
+    /**
+     * Starts both autonomous tasks on demand for up to six hours. These are manual runs:
+     * they deliberately do not carry the NIGHT_RUN flag, so each service writes its own report.
+     */
+    fun startManual(context: Context): String? {
+        val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val nightPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val activeVideo = videoPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")
+        val activeResearch = researchPrefs.getString("status", "idle") in listOf("starting", "running", "stopping")
+        if (nightPrefs.getString("status", "") == "running" || activeVideo || activeResearch) {
+            return "Ein Video-Lernlauf, eine KI-Forschung oder der Nachtlauf ist bereits aktiv. Bitte erst den laufenden Auftrag beenden."
+        }
+        val now = ZonedDateTime.now(zone)
+        if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch. Ein zusätzlicher manueller Start ist dann gesperrt."
+        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis()
+        val duration = minOf(6L * 60L * 60L * 1000L, untilMidnight)
+        if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig. Bitte den automatischen Lauf abwarten."
+        val startedAt = System.currentTimeMillis()
+        val runId = "manual-pair-$startedAt"
+        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
+            .setAction(OnDeviceVideoTrainingService.ACTION_START)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+        val researchIntent = Intent(context, ResearchRunService::class.java)
+            .setAction(ResearchRunService.ACTION_START)
+            .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
+        var videoError: String? = null
+        var researchError: String? = null
+        runCatching { context.startForegroundService(videoIntent) }
+            .onFailure { videoError = it.message ?: it.javaClass.simpleName }
+        runCatching { context.startForegroundService(researchIntent) }
+            .onFailure { researchError = it.message ?: it.javaClass.simpleName }
+        nightPrefs.edit()
+            .putString("manual_pair_run_id", runId)
+            .putLong("manual_pair_started_at", startedAt)
+            .putString("manual_pair_video_start_error", videoError ?: "")
+            .putString("manual_pair_research_start_error", researchError ?: "")
+            .apply()
+        return when {
+            videoError != null && researchError != null -> "Beide Dienste konnten nicht gestartet werden. Video: $videoError · Forschung: $researchError"
+            videoError != null -> "KI-Forschung wurde gestartet, Video-Lernen jedoch nicht: $videoError"
+            researchError != null -> "Video-Lernen wurde gestartet, KI-Forschung jedoch nicht: $researchError"
+            else -> null
+        }
+    }
+
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
         val pending = PendingIntent.getBroadcast(
             context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
@@ -129,14 +178,6 @@ object NightRunCoordinator {
         val videoCheckpoint = runCatching {
             if (videoCheckpointFile.isFile) JSONObject(videoCheckpointFile.readText()) else JSONObject()
         }.getOrElse { JSONObject() }
-        val checkpointRecords = videoCheckpoint.optJSONArray("records") ?: JSONArray()
-        val runBeforeSteps = latestVideo.optLong("training_steps_before", 0L)
-        val runProvenanceRecords = JSONArray()
-        for (index in 0 until checkpointRecords.length()) {
-            val record = checkpointRecords.optJSONObject(index) ?: continue
-            if (latestVideo.optString("run_id") == runId &&
-                record.optLong("training_steps_after_clip", 0L) > runBeforeSteps) runProvenanceRecords.put(record)
-        }
         val researchFiles = File(context.filesDir, "zypher-research/night-internal").listFiles()
             ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" &&
                 it.lastModified() >= prefs.getLong("started_at", 0L) }
@@ -155,6 +196,9 @@ object NightRunCoordinator {
         }
         val runtimeVideoRunId = trainingPrefs.getString("run_id", "") ?: ""
         val runtimeVideoState = if (runtimeVideoRunId == runId) trainingPrefs.getString("status", "missing") ?: "missing" else "missing"
+        val runtimeVideoProgress = if (runtimeVideoRunId == runId) trainingPrefs.getInt("progress", 0).coerceIn(0, 100) else 0
+        val runtimeVideoUpdatedAt = if (runtimeVideoRunId == runId) trainingPrefs.getLong("updated_at", 0L) else 0L
+        val runtimeTrainingSteps = videoCheckpoint.optLong("training_steps", 0L)
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
@@ -181,8 +225,9 @@ object NightRunCoordinator {
             digest.digest().joinToString("") { "%02x".format(it) }
         }.getOrNull() else null
         val report = JSONObject()
-            .put("schemaVersion", 1)
+            .put("schemaVersion", 2)
             .put("reportType", "combined_autonomous_night_run")
+            .put("summaryFormat", "compact_ten_point")
             .put("runId", runId)
             .put("timezone", "Europe/Berlin")
             .put("scheduledWindow", "00:00-06:00")
@@ -192,20 +237,39 @@ object NightRunCoordinator {
             .put("status", if (complete) "completed" else "partial_or_interrupted")
             .put("videoLearning", JSONObject()
                 .put("status", videoState)
-                .put("latestRun", latestVideo)
-                .put("runtimeStatus", JSONObject()
-                    .put("status", runtimeVideoState)
-                    .put("progressPercent", trainingPrefs.getInt("progress", 0))
-                    .put("runId", trainingPrefs.getString("run_id", ""))
-                    .put("trainingSteps", videoCheckpoint.optLong("training_steps", 0L))
-                    .put("modelSha256", videoCheckpoint.optString("model_sha256", "")))
-                .put("provenanceRecords", runProvenanceRecords)
+                .put("runtimeStatus", runtimeVideoState)
+                .put("progressPercent", runtimeVideoProgress)
+                .put("runtimeUpdatedAtEpochMs", runtimeVideoUpdatedAt)
+                .put("trainingSteps", latestVideo.optLong("training_steps_after", runtimeTrainingSteps))
+                .put("videosTrained", latestVideo.optInt("videos_trained", 0))
+                .put("videosSkipped", latestVideo.optInt("videos_skipped", 0))
+                .put("framesProcessed", latestVideo.optLong("frames_processed", 0L))
+                .put("trainingStepsBefore", latestVideo.optLong("training_steps_before", 0L))
+                .put("trainingStepsAfter", latestVideo.optLong("training_steps_after", videoCheckpoint.optLong("training_steps", 0L)))
+                .put("trainingStepsDelta", latestVideo.optLong("training_steps_delta", 0L))
+                .put("modelHashChanged", latestVideo.optBoolean("model_hash_changed", false))
                 .put("checkpointPath", videoCheckpointFile.absolutePath))
-            .put("publicAiResearch", latestResearch)
-            .put("researchTransfer", JSONObject()
-                .put("downloadedModelOrArchiveFiles", 0)
-                .put("downloadedModelOrArchiveBytes", 0L)
-                .put("mode", "metadata_only"))
+            .put("publicAiResearch", JSONObject()
+                .put("status", researchState)
+                .put("sourcesFound", latestResearch.optInt("sourcesFound", 0))
+                .put("sourcesReviewed", latestResearch.optInt("sourcesReviewed", 0))
+                .put("sourcesSkippedOrRejected", latestResearch.optInt("sourcesSkippedOrRejected", 0))
+                .put("sourcesRequiringLicenseReview", latestResearch.optInt("sourcesRequiringLicenseReview", 0))
+                .put("cyclesCompleted", latestResearch.optInt("cyclesCompleted", 0))
+                .put("technicalSignals", latestResearch.optJSONArray("tenPointSummary")?.optJSONObject(6)?.optJSONArray("signals") ?: JSONArray())
+                .put("reportPath", latestResearch.optJSONObject("persistence")?.optString("reportPath") ?: ""))
+            .put("summaryPoints", JSONArray().apply {
+                put(JSONObject().put("point", 1).put("label", "Gesamtstatus").put("value", if (complete) "completed" else "partial_or_interrupted"))
+                put(JSONObject().put("point", 2).put("label", "Laufzeit").put("scheduledWindow", "00:00-06:00").put("actualMs", end - started))
+                put(JSONObject().put("point", 3).put("label", "Öffentliche KI-Quellen").put("found", latestResearch.optInt("sourcesFound", 0)).put("reviewed", latestResearch.optInt("sourcesReviewed", 0)))
+                put(JSONObject().put("point", 4).put("label", "Lizenz/Provenienz").put("requiringReview", latestResearch.optInt("sourcesRequiringLicenseReview", 0)).put("metadataOnly", true))
+                put(JSONObject().put("point", 5).put("label", "Bekannte/übersprungene Quellen").put("count", latestResearch.optInt("sourcesSkippedOrRejected", 0)))
+                put(JSONObject().put("point", 6).put("label", "Technische Erkenntnisse").put("signals", latestResearch.optJSONArray("tenPointSummary")?.optJSONObject(6)?.optJSONArray("signals") ?: JSONArray()).put("level", "public_metadata_heuristic"))
+                put(JSONObject().put("point", 7).put("label", "Videolernen/Modellfortschritt").put("videosTrained", latestVideo.optInt("videos_trained", 0)).put("videosSkipped", latestVideo.optInt("videos_skipped", 0)).put("framesProcessed", latestVideo.optLong("frames_processed", 0L)).put("trainingStepsDelta", latestVideo.optLong("training_steps_delta", 0L)).put("modelHashChanged", latestVideo.optBoolean("model_hash_changed", false)))
+                put(JSONObject().put("point", 8).put("label", "Checkpoint").put("saved", checkpointFile.isFile).put("weightsPresent", modelWeightsFile.isFile).put("sha256", modelWeightsHash ?: JSONObject.NULL))
+                put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("videoFailure", latestVideo.optString("last_failure", "")).put("researchErrors", latestResearch.optJSONArray("errors") ?: JSONArray()))
+                put(JSONObject().put("point", 10).put("label", "Geräteschutz/Speicherung").put("availableStorageBytes", context.filesDir.usableSpace).put("availableRamBytes", memoryInfo.availMem).put("batteryPercent", batteryLevel).put("thermalStatus", thermalStatus))
+            })
             .put("errors", JSONArray().apply {
                 listOf("video", "research").forEach { key ->
                     prefs.getString("start_error_$key", null)?.let { put("$key start: $it") }
