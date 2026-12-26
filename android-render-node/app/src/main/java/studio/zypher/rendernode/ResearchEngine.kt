@@ -68,15 +68,15 @@ object ResearchEngine {
             .put("savedPath", savedFile.absolutePath)
     }
 
-    fun discover(filesDir: File, maxPerProvider: Int = 20): Report {
+    fun discover(filesDir: File, maxPerProvider: Int = 20, discoveryCycle: Int = 0): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
 
-        runCatching { discoverGitHub(limit) }
+        runCatching { discoverGitHub(limit, page = (discoveryCycle % 10) + 1) }
             .onSuccess { candidates += it }
             .onFailure { errors += "GitHub: ${safeError(it)}" }
-        runCatching { discoverHuggingFace(limit) }
+        runCatching { discoverHuggingFace(limit, sort = if (discoveryCycle % 2 == 0) "lastModified" else "likes") }
             .onSuccess { candidates += it }
             .onFailure { errors += "Hugging Face: ${safeError(it)}" }
 
@@ -181,6 +181,9 @@ object ResearchEngine {
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val deadline = startedElapsed + durationMs
         val reviewed = linkedMapOf<String, Candidate>()
+        val observed = linkedMapOf<String, Candidate>()
+        var discoveryResultsReceived = 0
+        var repeatedObservations = 0
         val errors = linkedSetOf<String>()
         val knownSourceIds = linkedSetOf<String>()
         val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
@@ -193,7 +196,11 @@ object ResearchEngine {
                 if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
             }
         }
-        var skippedKnown = 0
+        // Snapshot the catalog before the first discovery call. discover() merges newly
+        // fetched candidates into the catalog, so consulting the live set afterwards
+        // incorrectly classifies every fresh result as already known.
+        val knownAtRunStart = knownSourceIds.toSet()
+        val skippedKnownIds = linkedSetOf<String>()
         var cycles = 0
         var interrupted = false
         var status = "completed"
@@ -203,6 +210,7 @@ object ResearchEngine {
 
         fun persist(finalStatus: String) {
             val candidates = reviewed.values.toList()
+            val observedCandidates = observed.values.toList()
             val technical = JSONArray().apply {
                 candidates.forEach { candidate ->
                     val text = (candidate.title + " " + candidate.summary).lowercase(Locale.ROOT)
@@ -231,11 +239,14 @@ object ResearchEngine {
                 .put("requestedDurationMs", durationMs)
                 .put("status", finalStatus)
                 .put("cyclesCompleted", cycles)
-                .put("sourcesFound", candidates.size)
+                .put("sourcesFound", observedCandidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sourcesSkippedOrRejected", skippedKnown)
-                .put("sourcesRequiringLicenseReview", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
-                .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
+                .put("sourcesSkippedOrRejected", skippedKnownIds.size)
+                .put("sourcesPreviouslyKnown", skippedKnownIds.size)
+                .put("discoveryResultsReceived", discoveryResultsReceived)
+                .put("sourcesRepeatedWithinRun", repeatedObservations)
+                .put("sourcesRequiringLicenseReview", observedCandidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
+                .put("licenseAndProvenance", JSONArray().apply { observedCandidates.forEach { put(it.toJson()) } })
                 .put("technicalAnalysis", technical)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
@@ -283,13 +294,17 @@ object ResearchEngine {
                     break
                 }
                 cycles++
-                val result = runCatching { discover(filesDir, 25) }
+                val result = runCatching { discover(filesDir, 25, discoveryCycle = cycles - 1) }
                 result.onSuccess { report ->
+                    discoveryResultsReceived += report.candidates.size
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
-                        if (knownSourceIds.contains(key)) {
-                            skippedKnown++
+                        if (observed.putIfAbsent(key, candidate) != null) repeatedObservations++
+                        if (knownAtRunStart.contains(key)) {
+                            skippedKnownIds += key
                         } else {
+                            // A source discovered in this run is reviewed once. Repeated
+                            // appearances in later cycles are deduplicated, not rejected.
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
                         }
@@ -324,9 +339,9 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun discoverGitHub(limit: Int): List<Candidate> {
+    private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {
         val query = URLEncoder.encode("video generation diffusion transformer", "UTF-8")
-        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit",
+        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit&page=$page",
             "application/vnd.github+json"))
         val items = json.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
@@ -346,8 +361,8 @@ object ResearchEngine {
         }
     }
 
-    private fun discoverHuggingFace(limit: Int): List<Candidate> {
-        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=lastModified&direction=-1&limit=$limit"))
+    private fun discoverHuggingFace(limit: Int, sort: String): List<Candidate> {
+        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=$sort&direction=-1&limit=$limit"))
         return (0 until json.length()).mapNotNull { index ->
             val item = json.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("id")

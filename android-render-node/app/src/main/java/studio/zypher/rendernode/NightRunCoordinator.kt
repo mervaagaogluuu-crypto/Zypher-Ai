@@ -26,6 +26,12 @@ object NightRunCoordinator {
     private val zone: ZoneId = ZoneId.of("Europe/Berlin")
 
     fun schedule(context: Context, startIfInWindow: Boolean = false) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) {
+            cancelAlarm(context, ACTION_START, START_REQUEST)
+            cancelAlarm(context, ACTION_FINISH, FINISH_REQUEST)
+            return
+        }
         val now = ZonedDateTime.now(zone)
         val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
         val finish = if (now.hour < 6) now.toLocalDate().atTime(6, 5).atZone(zone)
@@ -36,11 +42,28 @@ object NightRunCoordinator {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val previousStart = prefs.getLong("started_at", 0L)
             val previousDate = if (previousStart > 0L) ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(previousStart), zone).toLocalDate() else null
-            if (previousDate != now.toLocalDate()) {
+            val sameNight = previousDate == now.toLocalDate()
+            val status = prefs.getString("status", "idle") ?: "idle"
+            if (!sameNight) {
                 if (startIfInWindow) start(context)
                 else scheduleAlarm(context, ACTION_START, System.currentTimeMillis() + 60_000L, START_REQUEST)
+            } else if (startIfInWindow && status == "running" && !bothNightServicesRunning(context)) {
+                val lastResumeAttempt = prefs.getLong("resume_attempt_at", 0L)
+                if (System.currentTimeMillis() - lastResumeAttempt >= 120_000L) {
+                    start(context, resumeExisting = true)
+                }
             }
         }
+    }
+
+    private fun cancelAlarm(context: Context, action: String, request: Int) {
+        val pending = PendingIntent.getBroadcast(
+            context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarms.cancel(pending)
+        pending.cancel()
     }
 
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
@@ -57,7 +80,18 @@ object NightRunCoordinator {
         }
     }
 
-    fun start(context: Context) {
+    private fun bothNightServicesRunning(context: Context): Boolean {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val running = manager.getRunningServices(Int.MAX_VALUE).map { it.service.className }.toSet()
+        return OnDeviceVideoTrainingService::class.java.name in running &&
+            ResearchRunService::class.java.name in running
+    }
+
+    fun start(context: Context, resumeExisting: Boolean = false) {
+        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)) {
+            schedule(context)
+            return
+        }
         val now = ZonedDateTime.now(zone)
         if (now.hour !in 0..5) {
             schedule(context)
@@ -65,11 +99,20 @@ object NightRunCoordinator {
         }
         val finishAt = now.toLocalDate().atTime(6, 0).atZone(zone)
         val duration = Duration.between(now, finishAt).toMillis().coerceAtLeast(60_000L)
-        val startedAt = System.currentTimeMillis()
-        val runId = "night-$startedAt"
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val nowMillis = System.currentTimeMillis()
+        val startedAt = if (resumeExisting) prefs.getLong("started_at", nowMillis) else nowMillis
+        val runId = if (resumeExisting) prefs.getString("run_id", null)?.takeIf { it.isNotBlank() } ?: "night-$startedAt" else "night-$startedAt"
+        val videoState = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val researchState = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val startVideo = !resumeExisting || videoState !in listOf("completed", "completed_without_training")
+        val startResearch = !resumeExisting || researchState != "completed"
+        prefs.edit()
             .putString("run_id", runId)
             .putLong("started_at", startedAt)
+            .putLong("resume_attempt_at", nowMillis)
             .putString("status", "running")
             .remove("start_error_video")
             .remove("start_error_research")
@@ -86,10 +129,14 @@ object NightRunCoordinator {
             .setAction(ResearchRunService.ACTION_START)
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
             .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, true)
-        runCatching { context.startForegroundService(videoIntent) }
-            .onFailure { saveStartError(context, "video", it) }
-        runCatching { context.startForegroundService(researchIntent) }
-            .onFailure { saveStartError(context, "research", it) }
+        if (startVideo) {
+            runCatching { context.startForegroundService(videoIntent) }
+                .onFailure { saveStartError(context, "video", it) }
+        }
+        if (startResearch) {
+            runCatching { context.startForegroundService(researchIntent) }
+                .onFailure { saveStartError(context, "research", it) }
+        }
 
         // Re-arm the next midnight start and today's 06:05 finalizer.
         scheduleAlarm(context, ACTION_START, now.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), START_REQUEST)
@@ -249,7 +296,7 @@ class NightRunBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
             intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            NightRunCoordinator.schedule(context)
+            NightRunCoordinator.schedule(context, startIfInWindow = true)
         }
     }
 }

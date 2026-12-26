@@ -310,6 +310,7 @@ class MainActivity : Activity() {
     private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
+    private val advancedExperimentsCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
     private var trainingStatusView: TextView? = null
     private var trainingElapsedView: TextView? = null
@@ -855,6 +856,12 @@ class MainActivity : Activity() {
                 append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n\n")
+                append("PRIMÄRES MODELL · EXECUTORCH / VULKAN\n")
+                append("Modelltyp: 64×64 temporaler Luminanz-Prädiktor (Kotlin-On-Device-Learner)\n")
+                append("ExecuTorch-PTE für diesen Checkpoint: NICHT VORHANDEN\n")
+                append("Vulkan-Delegate-Ausführung dieses Checkpoints: NICHT BESTÄTIGT\n")
+                append("Grund: Der gespeicherte Checkpoint ist ein eigenes Binärformat; ein validierter, numerisch gleichwertiger PTE-Exportpfad ist noch nicht implementiert.\n")
+                append("Der separate Core-0.06-Vulkan-Nachweis darf nicht als GPU-Nachweis dieses Modells gewertet werden.\n\n")
                 append("SEPARATER EXPERIMENT-CHECKPOINT 007–105\n")
                 append("Checkpoint vorhanden: ").append(if (experimentCheckpoint.isFile && experimentCheckpoint.length() > 0L) "JA" else "NEIN").append("\n")
                 append("Checkpoint-Pfad: ").append(experimentCheckpoint.absolutePath).append("\n")
@@ -872,8 +879,35 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
+        val nightRunPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        val nightRunEnabled = nightRunPrefs.getBoolean("enabled", false)
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · GEMEINSAME AKTIVIERUNG", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Ein Schalter aktiviert Videolernen und öffentliche KI-Forschung gemeinsam. Danach laufen beide Aufgaben täglich von 00:00 bis 06:00 Uhr (Europe/Berlin). WLAN wird standardmäßig verwendet; Android-Energiesparregeln können den Start verzögern.", 12f))
+        onDeviceCard.addView(action(if (nightRunEnabled) "NACHTLAUF AKTIV · DEAKTIVIEREN" else "NACHTLAUF AKTIVIEREN") {
+            val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+            val enabled = prefs.getBoolean("enabled", false)
+            if (!enabled) {
+                AlertDialog.Builder(this)
+                    .setTitle("Autonomen Nachtlauf aktivieren?")
+                    .setMessage("Ich bestätige, dass Zypher AI täglich von 00:00 bis 06:00 Uhr (Europe/Berlin) beide Aufgaben parallel ausführen darf:\n\n• Autonomes Videolernen auf diesem Gerät\n• Recherche öffentlich verfügbarer KI-Modelle und technischer Informationen\n\nDie Aktivierung bleibt über App-Neustarts und Updates gespeichert. Beide Ergebnisse werden morgens in einem gemeinsamen Abschlussbericht zusammengeführt. WLAN wird standardmäßig verwendet; mobile Daten werden nicht freigegeben.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Beide Aufgaben aktivieren") { _, _ ->
+                        prefs.edit().putBoolean("enabled", true).putLong("consent_at", System.currentTimeMillis()).apply()
+                        NightRunCoordinator.schedule(this, startIfInWindow = true)
+                        recreate()
+                    }.show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Nachtlauf deaktivieren?")
+                    .setMessage("Der tägliche gemeinsame Start wird deaktiviert. Bereits laufende Aufgaben werden nicht automatisch durch diese Einstellung beendet.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Deaktivieren") { _, _ ->
+                        prefs.edit().putBoolean("enabled", false).apply()
+                        NightRunCoordinator.schedule(this)
+                        recreate()
+                    }.show()
+            }
+        })
         onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
@@ -900,6 +934,72 @@ class MainActivity : Activity() {
         trainingDetailView = trainingDetail
         val trainingStorage = text(temporaryTrainingStorageSummary(), 11f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
+
+        onDeviceCard.addView(text("ADVANCED VALIDATION · EXPERIMENTE 106–115", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Expliziter synthetischer Belastungstest. Läuft isoliert auf dem Smartphone, verändert nicht das produktive Hauptmodell und startet nicht im Nachtlauf. Hohe Last kann Akku und Temperatur beeinflussen.", 12f))
+        onDeviceCard.addView(action("EXPERIMENTE 106–115 STARTEN") {
+            if (trainingPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+                return@action
+            }
+            advancedExperimentsCancelled.set(false)
+            val dialogText = TextView(this).apply {
+                text = "Experimente werden vorbereitet …"
+                setTextColor(0xFFD0D8E2.toInt())
+                setPadding(24, 20, 24, 20)
+            }
+            val dialog = AlertDialog.Builder(this).setTitle("Core 0.40 · Experimente 106–115")
+                .setView(ScrollView(this).apply { addView(dialogText) })
+                .setNegativeButton("Abbrechen") { _, _ -> advancedExperimentsCancelled.set(true) }
+                .setCancelable(false).create()
+            dialog.show()
+            worker.execute {
+                val report = runCatching {
+                    Core040AdvancedExperimentRunner.run(this, advancedExperimentsCancelled) { phase ->
+                        mainHandler.post { if (!isFinishing && dialog.isShowing) dialogText.text = phase }
+                    }
+                }.getOrElse { error ->
+                    JSONObject().put("status", "FAIL").put("error", error.message ?: error.javaClass.simpleName)
+                }
+                mainHandler.post {
+                    if (!isFinishing && dialog.isShowing) {
+                        dialog.setCancelable(true)
+                        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", report.toString(2)))
+                        }
+                        dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Schließen") { _, _ -> dialog.dismiss() }
+                        dialogText.text = report.toString(2)
+                    }
+                }
+            }
+        })
+        onDeviceCard.addView(action("EXPERIMENT-LAUF ABBRECHEN") {
+            advancedExperimentsCancelled.set(true)
+            Toast.makeText(this, "Sicherer Abbruch angefordert. Der aktuelle Checkpoint bleibt erhalten.", Toast.LENGTH_LONG).show()
+        })
+
+        onDeviceCard.addView(action("LETZTEN EXPERIMENTBERICHT KOPIEREN") {
+            val reportDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-106-115")
+            val latestReport = File(reportDirectory, "suite-latest.json")
+            val reportText = runCatching {
+                if (latestReport.isFile && latestReport.length() > 0L) {
+                    JSONObject(latestReport.readText()).toString(2)
+                } else {
+                    val stageReport = reportDirectory.listFiles()
+                        ?.filter { it.isFile && it.name.matches(Regex("experiment-\\d+\\.json")) }
+                        ?.maxByOrNull { it.lastModified() }
+                    stageReport?.let { JSONObject(it.readText()).toString(2) }
+                }
+            }.getOrNull()
+            if (reportText.isNullOrBlank()) {
+                Toast.makeText(this, "Noch kein Experimentbericht vorhanden.", Toast.LENGTH_LONG).show()
+            } else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", reportText))
+                Toast.makeText(this, "Experimentbericht kopiert", Toast.LENGTH_SHORT).show()
+            }
+        })
 
         onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
             android.app.AlertDialog.Builder(this)
@@ -1291,8 +1391,73 @@ class MainActivity : Activity() {
         }
         projectsContent.addView(title("Meine Projekte"))
         val projectsCard = card()
-        projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
-        projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
+        projectsCard.addView(text("Erster Video-Prototyp", 18f, 0xFFF4F7FB.toInt()))
+        projectsCard.addView(text("Erzeugt lokal auf diesem Smartphone einen kurzen, prompt-gesteuerten MP4-Motionclip. Dies ist der erste ausführbare Render-Prototyp, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
+        val prototypeStatus = text("Bereit für den ersten lokalen Test.", 12f)
+        projectsCard.addView(prototypeStatus)
+        projectsCard.addView(action("ERSTES PROTOTYP-VIDEO GENERIEREN") {
+            val promptInput = EditText(this).apply {
+                hint = "Beschreibe deine Szene, z. B. ein leuchtender Energieball im Weltraum"
+                minLines = 2
+                maxLines = 4
+                setText("Ein leuchtender Energieball fliegt durch eine futuristische Weltraumszene")
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Zypher · Video-Prototyp")
+                .setMessage("Der erste lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Die Szene wird prozedural aus deinem Prompt gestaltet.")
+                .setView(promptInput)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Generieren", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val prompt = promptInput.text?.toString()?.trim().orEmpty()
+                    if (prompt.isBlank()) {
+                        promptInput.error = "Bitte eine Szenenbeschreibung eingeben."
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    prototypeStatus.text = "Video wird lokal gerendert … 0 %"
+                    worker.execute {
+                        try {
+                            val result = VideoGenerationPrototype.generate(applicationContext, prompt) { progress ->
+                                mainHandler.post { prototypeStatus.text = "Video wird lokal gerendert … $progress %" }
+                            }
+                            getSharedPreferences("zypher_video_prototype", MODE_PRIVATE).edit()
+                                .putString("last_output_path", result.file.absolutePath)
+                                .putString("last_prompt", prompt)
+                                .apply()
+                            mainHandler.post {
+                                prototypeStatus.text = "FERTIG · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
+                                Toast.makeText(this, "Erstes Zypher-Prototypvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
+                            }
+                        } catch (failure: Throwable) {
+                            mainHandler.post {
+                                prototypeStatus.text = "FEHLGESCHLAGEN · ${failure.message ?: "Unbekannter Renderfehler"}"
+                                Toast.makeText(this, "Video-Prototyp fehlgeschlagen: ${failure.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+            dialog.show()
+        })
+        projectsCard.addView(action("LETZTES PROTOTYP-VIDEO TEILEN") {
+            val path = getSharedPreferences("zypher_video_prototype", MODE_PRIVATE)
+                .getString("last_output_path", null)
+            val file = path?.let { java.io.File(it) }
+            if (file == null || !file.isFile || file.length() <= 0L) {
+                Toast.makeText(this, "Noch kein fertiges Prototypvideo vorhanden.", Toast.LENGTH_LONG).show()
+            } else {
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "video/mp4"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(share, "Zypher-Prototypvideo teilen"))
+            }
+        })
         val projectJobsSummary = text("Lade Aufträge …", 12f)
         projectJobsView = projectJobsSummary
         projectsCard.addView(projectJobsSummary)
