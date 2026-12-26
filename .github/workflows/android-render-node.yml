@@ -218,9 +218,10 @@ jobs:
         run: |
           set -euo pipefail
           cd android-render-node/tools
-          python -m py_compile test_next_update_native_training_scope.py test_native_training_proof_contract.py
+          python -m py_compile test_next_update_native_training_scope.py test_native_training_proof_contract.py test_unseen_video_learning_proof.py
           python test_next_update_native_training_scope.py
           python test_native_training_proof_contract.py
+          python test_unseen_video_learning_proof.py
       - name: Validate Zypher Core 0.09 own video model and training pipeline
         run: |
           set -euo pipefail
