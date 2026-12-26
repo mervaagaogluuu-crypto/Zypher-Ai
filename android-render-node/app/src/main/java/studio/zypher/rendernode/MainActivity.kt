@@ -1052,12 +1052,65 @@ class MainActivity : Activity() {
         onDeviceCard.addView(text("KI-Forschung, autonomes Bildlernen und Videolernen laufen über denselben Koordinator. Der Nachtlauf nutzt täglich 00:00–06:00 Uhr dieselbe Steuerung. Bildlernen verwendet derzeit einen kleinen CPU-Rekonstruktionsprototyp, kein Bildgenerierungsmodell.", 12f))
         onDeviceCard.addView(text("Ein Start aktiviert Forschung, Bildsuche und Videolernen parallel. Gemeinsames Downloadlimit: 2 GiB pro Lauf. Standardmäßig nur WLAN. Temporäre Bild- und Videodateien werden nach der Verarbeitung oder beim Abbruch gelöscht; Checkpoints und Provenienz bleiben erhalten.", 12f))
         onDeviceCard.addView(action("AUTONOMES GESAMTTRAINING STARTEN") {
+            var selectedMinutes = 60
+            val durationLabel = TextView(this).apply {
+                text = "Laufzeit: 1 Std. 0 Min."
+                textSize = 16f
+                setPadding(0, dp(12), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 55
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Laufzeit: " +
+                            (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }
+            val wifiOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Nur WLAN verwenden"
+                isChecked = true
+            }
+            val mobileOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Mobile Daten ausdrücklich erlauben"
+            }
+            val networkChoices = android.widget.RadioGroup(this).apply {
+                orientation = android.widget.RadioGroup.VERTICAL
+                addView(wifiOption)
+                addView(mobileOption)
+                check(wifiOption.id)
+            }
+            val dialogContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val padding = dp(24)
+                setPadding(padding, dp(8), padding, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "KI-Forschung, Bildsuche und Videolernen starten parallel. Das gemeinsame Medienlimit beträgt 2 GiB. Mobile Daten bleiben gesperrt, solange du sie hier nicht ausdrücklich freigibst."
+                    textSize = 15f
+                })
+                addView(durationLabel)
+                addView(durationSlider)
+                addView(TextView(this@MainActivity).apply {
+                    text = "5 Minuten                                      6 Stunden"
+                    textSize = 12f
+                })
+                addView(networkChoices)
+            }
             AlertDialog.Builder(this)
                 .setTitle("Autonomes Gesamttraining starten?")
-                .setMessage("KI-Forschung, Bildsuche und Videolernen starten parallel für maximal 6 Stunden, spätestens bis 00:00 Uhr. Standardmäßig wird nur WLAN verwendet. Alle Medien teilen sich ein hartes Downloadlimit von 2 GiB. Während 00:00–06:00 Uhr ist der automatische Nachtlauf zuständig. Bereits laufende Aufgaben werden nicht doppelt gestartet.")
+                .setView(dialogContent)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Jetzt starten") { _, _ ->
-                    val error = NightRunCoordinator.startManual(this)
+                    val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
+                    val error = NightRunCoordinator.startManual(this, selectedMinutes.toLong() * 60_000L, allowMobileData)
                     if (error == null) {
                         startTrainingStatusPolling()
                         refreshOnDeviceStatus()
