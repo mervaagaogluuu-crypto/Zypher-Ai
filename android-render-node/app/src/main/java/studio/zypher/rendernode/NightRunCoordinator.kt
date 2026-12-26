@@ -147,6 +147,9 @@ object NightRunCoordinator {
         }
         val runtimeVideoRunId = trainingPrefs.getString("run_id", "") ?: ""
         val runtimeVideoState = if (runtimeVideoRunId == runId) trainingPrefs.getString("status", "missing") ?: "missing" else "missing"
+        val runtimeVideoProgress = if (runtimeVideoRunId == runId) trainingPrefs.getInt("progress", 0).coerceIn(0, 100) else 0
+        val runtimeVideoUpdatedAt = if (runtimeVideoRunId == runId) trainingPrefs.getLong("updated_at", 0L) else 0L
+        val runtimeTrainingSteps = videoCheckpoint.optLong("training_steps", 0L)
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
         val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
@@ -185,6 +188,10 @@ object NightRunCoordinator {
             .put("status", if (complete) "completed" else "partial_or_interrupted")
             .put("videoLearning", JSONObject()
                 .put("status", videoState)
+                .put("runtimeStatus", runtimeVideoState)
+                .put("progressPercent", runtimeVideoProgress)
+                .put("runtimeUpdatedAtEpochMs", runtimeVideoUpdatedAt)
+                .put("trainingSteps", latestVideo.optLong("training_steps_after", runtimeTrainingSteps))
                 .put("videosTrained", latestVideo.optInt("videos_trained", 0))
                 .put("videosSkipped", latestVideo.optInt("videos_skipped", 0))
                 .put("framesProcessed", latestVideo.optLong("frames_processed", 0L))
