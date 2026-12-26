@@ -705,6 +705,31 @@ class MainActivity : Activity() {
         studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
 
+        val videoGenerationCard = card()
+        videoGenerationCard.addView(text("LOKALE ZYPHER-VIDEOGENERIERUNG", 11f, 0xFF9BAAC0.toInt()))
+        videoGenerationCard.addView(text("Eigene Modellgewichte · Android-Gerät · kein Cloud-Fallback", 16f, 0xFFF4F7FB.toInt()))
+        val videoGenerationStatus = text("Modellstatus wird geprüft …", 12f, 0xFF9BAAC0.toInt())
+        fun refreshVideoGenerationStatus() {
+            val bundle = ZypherVideoGenerationRuntime.inspect(this)
+            val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
+            videoGenerationStatus.text = buildString {
+                append(if (bundle.ready) "MODELLPAKET VERIFIZIERT" else "GENERATOR GESPERRT")
+                append("\\n").append(bundle.message)
+                append("\\nTrainingsschritte: ").append(bundle.trainingSteps)
+                append("\\nSHA-256: ").append(bundle.checkpointSha256.ifBlank { "noch kein Checkpoint" })
+                if (safety != null) append("\\nGeräteschutz: ").append(safety)
+                append("\\nRemote-Fallback: dauerhaft deaktiviert")
+            }
+        }
+        videoGenerationCard.addView(videoGenerationStatus)
+        videoGenerationCard.addView(action("EIGENES VIDEO-MODELL PRÜFEN") {
+            refreshVideoGenerationStatus()
+            Toast.makeText(this, "Lokale Modellprüfung abgeschlossen.", Toast.LENGTH_SHORT).show()
+        })
+        videoGenerationCard.addView(text("Die Android-Laufzeit prüft Modellherkunft, echte Trainingsschritte, Qualitätsfreigabe, SHA-256 aller Modellkomponenten sowie RAM-, Akku- und Temperaturgrenzen. Ohne verifiziertes Modellpaket wird keine Ausgabe simuliert.", 12f))
+        refreshVideoGenerationStatus()
+        studioContent.addView(videoGenerationCard)
+
         val researchCard = card()
         researchCard.addView(text("ZYPHER RESEARCH ENGINE", 11f, 0xFF9BAAC0.toInt()))
         researchCard.addView(text("Öffentliche Video-KI-Forschung finden und technisch einordnen.", 17f, 0xFFF4F7FB.toInt()))
