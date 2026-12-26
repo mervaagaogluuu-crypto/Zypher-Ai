@@ -37,6 +37,7 @@ class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
     @Volatile private var currentNightRun = false
+    @Volatile private var activeRunId: String? = null
     @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var autonomousMaxVideoBytes: Long = 100L * 1024L * 1024L
@@ -78,6 +79,7 @@ class OnDeviceVideoTrainingService : Service() {
             val datasetRole = intent.getStringExtra(EXTRA_DATASET_ROLE)?.takeIf { it in setOf(DATASET_ROLE_QUALITY, DATASET_ROLE_HOLDOUT_BEFORE, DATASET_ROLE_HOLDOUT_AFTER) } ?: DATASET_ROLE_STANDARD
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
+            activeRunId = runId
             prefs.edit()
                 .putString("run_id", runId)
                 .putString("title", when { autonomousCatalog -> "Autonomes Web-Training gestartet"; !webVideoUrl.isNullOrBlank() -> "Webvideo-Import gestartet"; !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport gestartet"; else -> "Streaming-Lernlauf gestartet" })
@@ -345,6 +347,7 @@ class OnDeviceVideoTrainingService : Service() {
         } finally {
             workerActive = false
             workerThread = null
+            activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -436,6 +439,11 @@ class OnDeviceVideoTrainingService : Service() {
             )
         }?.forEach { file ->
             if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
+        }
+        File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
+            file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
+        }?.forEach { file ->
+            if (!file.delete()) throw IllegalStateException("Zurückgelassener Webvideo-Download konnte nicht gelöscht werden: ${file.name}")
         }
     }
 
@@ -746,7 +754,7 @@ class OnDeviceVideoTrainingService : Service() {
                 try {
                     checkStreamingStorage(allowMobileData)
                     prefs.edit().putInt("autonomous_download_attempts", prefs.getInt("autonomous_download_attempts", 0) + 1).apply()
-                    val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                    val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)
                     val seenHashes = readCatalogSet("web_catalog_seen_sha256")
                     seenHashes.add(contentSha256)
                     writeCatalogSet("web_catalog_seen_sha256", seenHashes)
@@ -1222,11 +1230,14 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null): String {
+    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null, allowMobileData: Boolean = false): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
         update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle: ${catalogCandidate?.source ?: "Direkter Import"} · ${catalogCandidate?.title ?: safeDisplayUrl(rawUrl)} · prüfe URL und Gerätespeicher.", 1, "running")
         checkLocalVideoStorage()
+        // Re-check the active transport immediately before each autonomous download.
+        // This prevents a Wi-Fi-to-cellular handover from bypassing the run's explicit consent.
+        if (catalogCandidate != null) checkStreamingStorage(allowMobileData)
         val parsed = java.net.URI(rawUrl.trim())
         val scheme = parsed.scheme?.lowercase()
         if (scheme !in setOf("https", "http") || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
@@ -1319,6 +1330,12 @@ class OnDeviceVideoTrainingService : Service() {
                             if (filesDir.usableSpace < count.toLong() + MIN_FREE_STORAGE_RESERVE_BYTES) {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
+                            val unifiedRunId = activeRunId
+                            if (catalogCandidate != null && !unifiedRunId.isNullOrBlank() &&
+                                UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == unifiedRunId &&
+                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, count.toLong())) {
+                                throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit des Gesamttrainings erreicht.")
+                            }
                             output.write(buffer, 0, count)
                             prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
                             val progress = if (declared > 0L) (5 + ((resumeOffset + total) * 65L / declared).toInt()).coerceIn(5, 70) else 5
@@ -1361,10 +1378,11 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("last_download_exception", error.javaClass.name)
                 .apply()
             if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) {
-                val savedBytes = if (partial.isFile) partial.length() else 0L
-                prefs.edit().putLong("autonomous_partial_download_bytes", savedBytes).putLong("last_download_bytes", savedBytes)
-                    .putString("last_download_error", "Download für nächsten Lauf zwischengespeichert").apply()
-                update("Download wird fortgesetzt", "${savedBytes / (1024L * 1024L)} MB bleiben lokal erhalten; der nächste Lauf setzt fort.", prefs.getInt("progress", 5), "running")
+                val discardedBytes = if (partial.isFile) partial.length() else 0L
+                partial.delete()
+                prefs.edit().putLong("autonomous_partial_download_bytes", 0L).putLong("last_download_bytes", discardedBytes)
+                    .putString("last_download_error", "Temporärer Download wegen Abbruch/Zeitende gelöscht").apply()
+                update("Temporärer Download gelöscht", "${discardedBytes / (1024L * 1024L)} MB verworfen; nur Checkpoints und Provenienz bleiben erhalten.", prefs.getInt("progress", 5), "running")
                 throw error
             }
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
@@ -1376,6 +1394,7 @@ class OnDeviceVideoTrainingService : Service() {
             throw IllegalStateException(detail, error)
         } finally {
             downloaded.delete()
+            partial.delete()
         }
     }
 
@@ -1879,6 +1898,9 @@ class OnDeviceVideoTrainingService : Service() {
             editor.putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
         }
         editor.apply()
+        activeRunId?.takeIf { UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == it }?.let {
+            UnifiedAutonomousTrainingCoordinator.updatePhase(this, title)
+        }
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification(title, message, progress))
     }

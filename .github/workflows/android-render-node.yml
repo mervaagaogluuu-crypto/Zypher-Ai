@@ -253,6 +253,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_zypher_video_quality_cohorts_contract.py
           python test_zypher_video_quality_cohorts_contract.py
+      - name: Validate unified autonomous AI, image and video training
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_unified_autonomous_training_contract.py
+          python test_unified_autonomous_training_contract.py
       - name: Validate Core 0.30 verified learning, Core 0.29 Theora timing, Ogg diagnostics, model proof, and legacy contracts
         run: |
           set -euo pipefail

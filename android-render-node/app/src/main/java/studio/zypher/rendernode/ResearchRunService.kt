@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -49,17 +51,23 @@ class ResearchRunService : Service() {
             val duration = intent?.getLongExtra(EXTRA_DURATION_MS, 5L * 60_000L)
                 ?: 5L * 60_000L
             val nightly = intent?.getBooleanExtra(EXTRA_NIGHT_RUN, false) ?: false
+            val allowMobileData = intent?.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false) ?: false
+            val runId = intent?.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            runPrefs.edit().putString("status", "running").putInt("progress", 0)
+            runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
                 val result = runCatching {
+                    check(networkAllowed(allowMobileData)) {
+                        "KI-Forschung benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung."
+                    }
                     ResearchEngine.runTimed(
                         applicationContext, filesDir, duration, { stopRequested.get() },
                         if (nightly) "night-internal" else "reports"
                     ) { message, progress ->
                         runPrefs.edit().putInt("progress", progress).putString("message", message).apply()
+                        if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
                         updateNotification("Öffentliche KI-Forschung", message, progress)
                     }
                 }
@@ -76,10 +84,19 @@ class ResearchRunService : Service() {
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
                 running = false
+                if (runId.isNotBlank() && !nightly) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopSelf(startId)
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun networkAllowed(allowMobileData: Boolean): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            (allowMobileData && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
     }
 
     private fun persistFailure(error: Throwable) {
@@ -141,6 +158,8 @@ class ResearchRunService : Service() {
         const val ACTION_STOP = "studio.zypher.rendernode.action.STOP_RESEARCH"
         const val EXTRA_DURATION_MS = "research_duration_ms"
         const val EXTRA_NIGHT_RUN = "research_night_run"
+        const val EXTRA_RUN_ID = "research_run_id"
+        const val EXTRA_ALLOW_MOBILE_DATA = "research_allow_mobile_data"
         private const val CHANNEL_ID = "zypher_public_research"
         private const val PREFS = "zypher_research_runs"
         private const val NOTIFICATION_ID = 49200

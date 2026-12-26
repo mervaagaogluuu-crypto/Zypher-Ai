@@ -47,49 +47,31 @@ object NightRunCoordinator {
      * Starts both autonomous tasks on demand for up to six hours. These are manual runs:
      * they deliberately do not carry the NIGHT_RUN flag, so each service writes its own report.
      */
-    fun startManual(context: Context): String? {
-        val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
-        val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
-        val nightPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val activeVideo = videoPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")
-        val activeResearch = researchPrefs.getString("status", "idle") in listOf("starting", "running", "stopping")
-        if (nightPrefs.getString("status", "") == "running" || activeVideo || activeResearch) {
-            return "Ein Video-Lernlauf, eine KI-Forschung oder der Nachtlauf ist bereits aktiv. Bitte erst den laufenden Auftrag beenden."
-        }
+    fun startManual(context: Context): String? =
+        startManual(context, 6L * 60L * 60L * 1000L, allowMobileData = false)
+
+    fun startManual(context: Context, requestedDurationMs: Long, allowMobileData: Boolean): String? {
         val now = ZonedDateTime.now(zone)
-        if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch. Ein zusätzlicher manueller Start ist dann gesperrt."
+        if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch."
         val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis()
-        val duration = minOf(6L * 60L * 60L * 1000L, untilMidnight)
-        if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig. Bitte den automatischen Lauf abwarten."
+        val requestedDuration = requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
+        val duration = minOf(requestedDuration, untilMidnight)
+        if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig."
         val startedAt = System.currentTimeMillis()
-        val runId = "manual-pair-$startedAt"
-        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
-            .setAction(OnDeviceVideoTrainingService.ACTION_START)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
-        val researchIntent = Intent(context, ResearchRunService::class.java)
-            .setAction(ResearchRunService.ACTION_START)
-            .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
-        var videoError: String? = null
-        var researchError: String? = null
-        runCatching { context.startForegroundService(videoIntent) }
-            .onFailure { videoError = it.message ?: it.javaClass.simpleName }
-        runCatching { context.startForegroundService(researchIntent) }
-            .onFailure { researchError = it.message ?: it.javaClass.simpleName }
-        nightPrefs.edit()
+        val runId = "manual-unified-$startedAt"
+        val error = UnifiedAutonomousTrainingCoordinator.start(
+            context = context,
+            durationMs = duration,
+            nightRun = false,
+            allowMobileData = allowMobileData,
+            requestedRunId = runId
+        )
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("manual_pair_run_id", runId)
             .putLong("manual_pair_started_at", startedAt)
-            .putString("manual_pair_video_start_error", videoError ?: "")
-            .putString("manual_pair_research_start_error", researchError ?: "")
+            .putString("manual_pair_start_error", error ?: "")
             .apply()
-        return when {
-            videoError != null && researchError != null -> "Beide Dienste konnten nicht gestartet werden. Video: $videoError · Forschung: $researchError"
-            videoError != null -> "KI-Forschung wurde gestartet, Video-Lernen jedoch nicht: $videoError"
-            researchError != null -> "Video-Lernen wurde gestartet, KI-Forschung jedoch nicht: $researchError"
-            else -> null
-        }
+        return error
     }
 
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
@@ -124,21 +106,14 @@ object NightRunCoordinator {
             .remove("start_error_research")
             .apply()
 
-        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
-            .setAction(OnDeviceVideoTrainingService.ACTION_START)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_NIGHT_RUN, true)
-        val researchIntent = Intent(context, ResearchRunService::class.java)
-            .setAction(ResearchRunService.ACTION_START)
-            .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
-            .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, true)
-        runCatching { context.startForegroundService(videoIntent) }
-            .onFailure { saveStartError(context, "video", it) }
-        runCatching { context.startForegroundService(researchIntent) }
-            .onFailure { saveStartError(context, "research", it) }
+        val error = UnifiedAutonomousTrainingCoordinator.start(
+            context = context,
+            durationMs = duration,
+            nightRun = true,
+            allowMobileData = false,
+            requestedRunId = runId
+        )
+        if (error != null) saveStartError(context, "unified", IllegalStateException(error))
 
         // Re-arm the next midnight start and today's 06:05 finalizer.
         scheduleAlarm(context, ACTION_START, now.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), START_REQUEST)
@@ -159,6 +134,7 @@ object NightRunCoordinator {
             return
         }
         val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val imagePrefs = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         // Request clean stops. Services also have their own deadline at 06:00.
         runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
@@ -167,6 +143,10 @@ object NightRunCoordinator {
         runCatching {
             context.startService(Intent(context, ResearchRunService::class.java)
                 .setAction(ResearchRunService.ACTION_STOP))
+        }
+        runCatching {
+            context.startService(Intent(context, AutonomousImageTrainingService::class.java)
+                .setAction(AutonomousImageTrainingService.ACTION_STOP))
         }
 
         val internalVideoReport = File(context.filesDir, "zypher-night-reports/internal/video-$runId.json")
@@ -201,7 +181,9 @@ object NightRunCoordinator {
         val runtimeTrainingSteps = videoCheckpoint.optLong("training_steps", 0L)
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
-        val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
+        val imageState = imagePrefs.getString("status", "unknown") ?: "unknown"
+        val complete = videoState == "completed" && researchState == "completed" &&
+            imageState == "completed" && imagePrefs.getInt("images_processed", 0) > 0
         val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val batteryLevel = (context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
             .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -258,6 +240,18 @@ object NightRunCoordinator {
                 .put("cyclesCompleted", latestResearch.optInt("cyclesCompleted", 0))
                 .put("technicalSignals", latestResearch.optJSONArray("tenPointSummary")?.optJSONObject(6)?.optJSONArray("signals") ?: JSONArray())
                 .put("reportPath", latestResearch.optJSONObject("persistence")?.optString("reportPath") ?: ""))
+            .put("imageLearning", JSONObject()
+                .put("status", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getString("status", "unknown"))
+                .put("imagesProcessed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_processed", 0))
+                .put("imagesSkipped", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_skipped", 0))
+                .put("imagesFailed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_failed", 0)))
+            .put("imageGeneration", "BLOCKED")
+            .put("videoGeneration", "BLOCKED")
+            .put("mediaBudget", JSONObject()
+                .put("downloadedBytes", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes)
+                .put("downloadedMb", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes / (1024.0 * 1024.0))
+                .put("limitBytes", UnifiedAutonomousTrainingCoordinator.MAX_MEDIA_BYTES)
+                .put("limitMb", 2048))
             .put("summaryPoints", JSONArray().apply {
                 put(JSONObject().put("point", 1).put("label", "Gesamtstatus").put("value", if (complete) "completed" else "partial_or_interrupted"))
                 put(JSONObject().put("point", 2).put("label", "Laufzeit").put("scheduledWindow", "00:00-06:00").put("actualMs", end - started))
@@ -296,6 +290,11 @@ object NightRunCoordinator {
         runCatching { file.writeText(report.toString(2)) }
         prefs.edit().putString("status", report.optString("status"))
             .putLong("ended_at", end).putString("combined_report_path", file.absolutePath).apply()
+        context.getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, Context.MODE_PRIVATE).edit()
+            .putString("status", if (complete) "completed" else "partial")
+            .putString("phase", "Nachtlauf abgeschlossen")
+            .putLong("finished_at_epoch_ms", end).apply()
+        runCatching { UnifiedAutonomousTrainingCoordinator.writeCompactReport(context, runId, true) }
         schedule(context)
     }
 }
