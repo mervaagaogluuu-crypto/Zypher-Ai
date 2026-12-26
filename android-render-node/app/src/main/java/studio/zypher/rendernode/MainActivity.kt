@@ -1147,6 +1147,47 @@ class MainActivity : Activity() {
             11f, 0xFF9BAAC0.toInt()
         ))
 
+        onDeviceCard.addView(action("LETZTE UNABHÄNGIGE LERNPRÜFUNG ANZEIGEN") {
+            val proofDirectory = File(filesDir, "zypher-training/independent-holdout-proof")
+            val latest = proofDirectory.listFiles()
+                ?.filter { it.isFile && (it.name.endsWith(".before.json") || it.name.endsWith(".after.json")) }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest == null) {
+                Toast.makeText(this, "Noch keine unabhängige Lernprüfung gespeichert.", Toast.LENGTH_LONG).show()
+            } else {
+                runCatching {
+                    val report = JSONObject(latest.readText())
+                    val details = buildString {
+                        append("Phase: ").append(report.optString("phase")).append("\\n")
+                        append("Split: ").append(report.optString("split")).append("\\n")
+                        append("Prüfvideo SHA-256: ").append(report.optString("videoSha256")).append("\\n")
+                        append("Modell SHA-256: ").append(report.optString("modelSha256")).append("\\n")
+                        append("Trainingsschritte: ").append(report.optLong("trainingSteps")).append("\\n")
+                        append("Untrainierte Frame-Paare: ").append(report.optInt("sampleCount")).append("\\n")
+                        append("Zeitlicher Vorhersage-MSE: ").append(report.optDouble("temporalPredictionMse"))
+                        if (report.has("deltaMseVsBefore") && !report.isNull("deltaMseVsBefore")) {
+                            append("\\nMSE-Änderung: ").append(report.optDouble("deltaMseVsBefore"))
+                            append("\\nVerbessert: ").append(if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN")
+                        } else {
+                            append("\\nBaseline gespeichert. Nach Training auf anderen Videos dieselbe Datei erneut prüfen.")
+                        }
+                        append("\\nSemantische Promptqualität: NICHT GEMESSEN")
+                    }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Unabhängige Lernprüfung")
+                        .setMessage(details)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Holdout Proof", report.toString(2)))
+                        }
+                        .show()
+                }.onFailure {
+                    Toast.makeText(this, "Holdout-Bericht ist beschädigt: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+
         onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
             if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
