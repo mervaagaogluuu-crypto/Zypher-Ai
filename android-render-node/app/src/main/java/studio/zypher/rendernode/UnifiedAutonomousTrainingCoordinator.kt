@@ -113,18 +113,26 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .setAction(ResearchRunService.ACTION_START)
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, safeDuration)
             .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, nightRun)
+        val imageIntent = Intent(context, AutonomousImageTrainingService::class.java)
+            .setAction(AutonomousImageTrainingService.ACTION_START)
+            .putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, runId)
+            .putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)
+            .putExtra(AutonomousImageTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
 
         var videoError: String? = null
         var researchError: String? = null
+        var imageError: String? = null
         runCatching { context.startForegroundService(videoIntent) }
             .onFailure { videoError = it.message ?: it.javaClass.simpleName }
         runCatching { context.startForegroundService(researchIntent) }
             .onFailure { researchError = it.message ?: it.javaClass.simpleName }
+        runCatching { context.startForegroundService(imageIntent) }
+            .onFailure { imageError = it.message ?: it.javaClass.simpleName }
 
         val error = when {
-            videoError != null && researchError != null -> "Video und KI-Forschung konnten nicht starten. Video: $videoError · Forschung: $researchError"
-            videoError != null -> "KI-Forschung gestartet, Videolernen fehlgeschlagen: $videoError"
-            researchError != null -> "Videolernen gestartet, KI-Forschung fehlgeschlagen: $researchError"
+            videoError != null && researchError != null && imageError != null -> "Alle drei Worker konnten nicht starten. Video: $videoError · Forschung: $researchError · Bild: $imageError"
+            videoError != null || researchError != null || imageError != null ->
+                "Gesamttraining wurde nur teilweise gestartet. Video: ${videoError ?: "OK"} · Forschung: ${researchError ?: "OK"} · Bild: ${imageError ?: "OK"}"
             else -> null
         }
         unifiedPrefs.edit()
@@ -139,6 +147,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
             }
             if (researchError != null) runCatching {
                 context.startService(Intent(context, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+            }
+            if (imageError != null) runCatching {
+                context.startService(Intent(context, AutonomousImageTrainingService::class.java).setAction(AutonomousImageTrainingService.ACTION_STOP))
             }
         }
         return error
@@ -157,12 +168,17 @@ internal object UnifiedAutonomousTrainingCoordinator {
             context.startService(Intent(context, ResearchRunService::class.java)
                 .setAction(ResearchRunService.ACTION_STOP))
         }
+        runCatching {
+            context.startService(Intent(context, AutonomousImageTrainingService::class.java)
+                .setAction(AutonomousImageTrainingService.ACTION_STOP))
+        }
     }
 
     fun writeCompactReport(context: Context, runId: String, nightRun: Boolean): File {
         val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val video = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val research = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         val snapshot = snapshot(context)
         val report = JSONObject()
             .put("schemaVersion", 1)
@@ -179,8 +195,11 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("status", research.getString("status", "unknown"))
                 .put("progressPercent", research.getInt("progress", 0)))
             .put("imageLearning", JSONObject()
-                .put("status", "NOT_IMPLEMENTED")
-                .put("detail", "Autonome Bildquellensuche und Bildkatalog-Worker sind noch nicht implementiert."))
+                .put("status", image.getString("status", "unknown"))
+                .put("imagesProcessed", image.getInt("images_processed", 0))
+                .put("imagesSkipped", image.getInt("images_skipped", 0))
+                .put("imagesFailed", image.getInt("images_failed", 0))
+                .put("reportPath", image.getString("latest_report_path", "")))
             .put("videoLearning", JSONObject()
                 .put("status", video.getString("status", "unknown"))
                 .put("progressPercent", video.getInt("progress", 0))
