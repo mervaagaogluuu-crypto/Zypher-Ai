@@ -28,7 +28,7 @@ checks = {
     "Commons candidates require requested video MIME and size metadata within the duration-derived ceiling": "iiprop=url%7Cmime%7Csize%7Cextmetadata" in catalog and 'mime.startsWith("video/")' in catalog and "bytes !in 1_024L..maxFileBytes" in catalog,
     "completed and rejected source IDs are persisted to skip repeat work": "web_catalog_completed_ids" in service and "web_catalog_rejected_ids" in service and "writeCatalogSet(\"web_catalog_seen_media\"" in service and "web_catalog_page" in service and "gsroffset=" in catalog,
     "catalog provenance is retained without raw media": "web_catalog_records" in service and '"raw_video_saved", false' in service and '"frames_saved", false' in service and "catalogCandidate?.license" in service and "catalogCandidate?.sourcePage" in service,
-    "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate)" in service,
+    "each catalog media item is processed through the on-device video pipeline": "processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)" in service and "if (catalogCandidate != null) checkStreamingStorage(allowMobileData)" in service,
     "temporary source cleanup remains guaranteed": "downloaded.delete()" in service and "finally" in service,
     "Android foreground data-sync service remains declared": 'android:foregroundServiceType="dataSync"' in manifest,
     "CI uses branch globs and the central release contract": "'feat/**'" in workflow and "test_release_metadata_contract.py" in workflow,
