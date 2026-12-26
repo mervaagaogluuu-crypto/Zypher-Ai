@@ -216,9 +216,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val videoCheckpointFile = File(context.filesDir, "zypher-training/streaming-checkpoint.json")
         val videoCheckpoint = runCatching { if (videoCheckpointFile.isFile) JSONObject(videoCheckpointFile.readText()) else JSONObject() }
             .getOrElse { JSONObject() }
-        val imageReportFile = image.getString("latest_report_path", "").takeIf { it.isNotBlank() }?.let(::File)
+        val imageReportFile = image.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
         val imageReport = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
-        val researchReportFile = research.getString("latest_report_path", "").takeIf { it.isNotBlank() }?.let(::File)
+        val researchReportFile = research.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
         val researchReport = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
         val report = JSONObject()
             .put("schemaVersion", 1)
