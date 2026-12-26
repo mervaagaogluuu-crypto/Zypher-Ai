@@ -1,0 +1,237 @@
+package studio.zypher.rendernode
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Autonomous, license-gated Wikimedia Commons image ingestion and CPU prototype training. */
+internal class AutonomousImageTrainingService : Service() {
+    private val cancelled = AtomicBoolean(false)
+    @Volatile private var active = false
+    private var thread: Thread? = null
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
+    override fun onCreate() {
+        super.onCreate()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Zypher Bildlernen", NotificationManager.IMPORTANCE_LOW))
+        }
+        startForeground(NOTIFICATION_ID, notification("Autonomes Bildlernen wird vorbereitet"))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            cancelled.set(true)
+            prefs.edit().putString("status", "stopping").apply()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_START && !active) {
+            active = true
+            cancelled.set(false)
+            val runId = intent.getStringExtra(EXTRA_RUN_ID).orEmpty()
+            val duration = intent.getLongExtra(EXTRA_DURATION_MS, 60L * 60L * 1000L).coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+            val allowMobile = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
+            thread = Thread({ runWorker(startId, runId, duration, allowMobile) }, "ZypherAutonomousImageLearning").also { it.start() }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val deadline = started + duration
+        var processed = 0
+        var skipped = 0
+        var failures = 0
+        val reports = JSONArray()
+        val tempDir = File(cacheDir, "zypher-image-ingestion").apply { mkdirs() }
+        try {
+            prefs.edit().putString("run_id", runId).putString("status", "running")
+                .putString("phase", "Wikimedia Commons Bildquellen suchen").putInt("progress", 0).apply()
+            check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
+            val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            check(battery < 0 || battery >= 20) { "Bildtraining pausiert: Akku unter 20 %." }
+            val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
+            val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
+            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=" +
+                URLEncoder.encode("filetype:bitmap", "UTF-8") +
+                "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=256&format=json"
+            val root = JSONObject(readText(api, 4 * 1024 * 1024))
+            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
+            val iterator = pages.keys()
+            val candidates = mutableListOf<JSONObject>()
+            while (iterator.hasNext()) pages.optJSONObject(iterator.next())?.let(candidates::add)
+            for ((index, page) in candidates.withIndex()) {
+                if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
+                if (info == null) { skipped++; continue }
+                val meta = info.optJSONObject("extmetadata")
+                if (meta == null) { skipped++; continue }
+                val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
+                val accepted = license.contains("CC0", true) || license.contains("CC BY", true) ||
+                    license.contains("Public domain", true)
+                val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+                if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) { skipped++; continue }
+                val temp = File(tempDir, "image-$index.tmp")
+                try {
+                    prefs.edit().putString("phase", "Bild ${index + 1} von ${candidates.size} laden und lokal lernen").apply()
+                    downloadImage(imageUrl, temp, runId)
+                    val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
+                    try {
+                        val trainingReport = engine.train(bitmap, epochs = 4).toJson()
+                        val source = JSONObject()
+                            .put("pageId", page.optLong("pageid"))
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8"))
+                            .put("mediaUrl", imageUrl)
+                            .put("license", license)
+                            .put("creator", meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml())
+                            .put("sha256", trainingReport.optString("input_sha256"))
+                            .put("training", trainingReport)
+                        reports.put(source)
+                        appendProvenance(source)
+                        seen.add(imageUrl)
+                        processed++
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } catch (error: Throwable) {
+                    failures++
+                    reports.put(JSONObject().put("title", page.optString("title")).put("error", error.message ?: error.javaClass.simpleName))
+                } finally {
+                    temp.delete()
+                }
+                prefs.edit().putInt("progress", ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100))
+                    .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures).apply()
+            }
+            prefs.edit().putStringSet("seen_image_urls", seen).apply()
+            val status = if (cancelled.get()) "paused" else if (processed > 0) "completed" else "completed_without_learning"
+            val report = JSONObject().put("runId", runId).put("status", status)
+                .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
+                .put("trainingScope", "CPU reconstruction prototype only; not image generation")
+                .put("generationReady", false).put("items", reports)
+            val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
+            reportFile.writeText(report.toString(2))
+            prefs.edit().putString("latest_report_path", reportFile.absolutePath)
+                .putString("latest_report", report.toString()).putString("status", status)
+                .putString("phase", if (status == "completed") "Bildlernen abgeschlossen" else status)
+                .putInt("progress", 100).apply()
+            UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen abgeschlossen: $processed Bilder verarbeitet")
+        } catch (error: Throwable) {
+            prefs.edit().putString("status", if (cancelled.get()) "paused" else "failed")
+                .putString("last_error", error.message ?: error.javaClass.simpleName).apply()
+        } finally {
+            tempDir.listFiles()?.forEach { it.delete() }
+            active = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        }
+    }
+
+    private fun downloadImage(url: String, target: File, runId: String) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "ZypherAI/1.0 (on-device licensed media ingestion)")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
+            val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
+            if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
+            val declared = connection.contentLengthLong
+            val maxImage = 20L * 1024L * 1024L
+            if (declared > maxImage) throw IllegalStateException("Bild überschreitet 20 MB.")
+            connection.inputStream.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        if (cancelled.get()) throw InterruptedException("Bilddownload abgebrochen.")
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet 20 MB.")
+                        if (!UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, count.toLong())) {
+                            throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit erreicht.")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (target.length() < 128L) throw IllegalStateException("Bilddatei ist leer oder unvollständig.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readText(url: String, maxBytes: Int): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("User-Agent", "ZypherAI/1.0")
+        }
+        try {
+            if (connection.responseCode !in 200..299) throw IllegalStateException("Commons-Katalog HTTP ${connection.responseCode}")
+            val bytes = connection.inputStream.use { it.readNBytes(maxBytes + 1) }
+            if (bytes.size > maxBytes) throw IllegalStateException("Commons-Katalogantwort überschreitet das Limit.")
+            return String(bytes, Charsets.UTF_8)
+        } finally { connection.disconnect() }
+    }
+
+    private fun networkAllowed(allowMobile: Boolean): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            (allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }
+
+    private fun appendProvenance(item: JSONObject) {
+        val file = File(filesDir, "zypher-training/image-learning-sources.jsonl")
+        file.parentFile?.mkdirs()
+        file.appendText(item.toString() + "\n")
+    }
+
+    private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ")
+        .replace("&amp;", "&").replace(Regex("\\s+"), " ").trim().take(500)
+
+    private fun notification(message: String): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
+            else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setContentTitle("Zypher AI · Bildtraining").setContentText(message)
+            .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START = "studio.zypher.rendernode.action.IMAGE_TRAINING_START"
+        const val ACTION_STOP = "studio.zypher.rendernode.action.IMAGE_TRAINING_STOP"
+        const val EXTRA_RUN_ID = "studio.zypher.rendernode.extra.IMAGE_RUN_ID"
+        const val EXTRA_DURATION_MS = "studio.zypher.rendernode.extra.IMAGE_DURATION_MS"
+        const val EXTRA_ALLOW_MOBILE_DATA = "studio.zypher.rendernode.extra.IMAGE_ALLOW_MOBILE_DATA"
+        private const val PREFS = "zypher_autonomous_image_training"
+        private const val CHANNEL = "zypher_autonomous_image_training"
+        private const val NOTIFICATION_ID = 13014
+    }
+}
