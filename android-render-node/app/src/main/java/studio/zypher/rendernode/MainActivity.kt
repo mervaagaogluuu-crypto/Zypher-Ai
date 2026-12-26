@@ -334,6 +334,7 @@ class MainActivity : Activity() {
     }
     private val permissionCode = 47008
     private val trainingVideoRequestCode = 47009
+    private val imageTrainingRequestCode = 47010
     private var pendingLocalDatasetRole = OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -512,6 +513,45 @@ class MainActivity : Activity() {
     @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == imageTrainingRequestCode) {
+            if (resultCode != RESULT_OK) return
+            val imageUri = data?.data ?: run {
+                Toast.makeText(this, "Kein Bild ausgewählt.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+                return
+            }
+            worker.execute {
+                val report = runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        ?: error("Bildquelle konnte nicht geöffnet werden.")
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bitmap = contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                        ?: error("Bild konnte nicht dekodiert werden.")
+                    try {
+                        OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model")).train(bitmap).toJson()
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }.getOrElse { error ->
+                    org.json.JSONObject().put("status", "failed").put("error", error.message ?: error.javaClass.simpleName)
+                }
+                mainHandler.post {
+                    if (!isFinishing) AlertDialog.Builder(this)
+                        .setTitle("On-Device-Bildtraining · Nachweis")
+                        .setMessage(report.toString(2))
+                        .setPositiveButton("Schließen", null)
+                        .show()
+                }
+            }
+            return
+        }
         if (requestCode != trainingVideoRequestCode || resultCode != RESULT_OK) return
         val uri = data?.data ?: run {
             Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
@@ -1077,6 +1117,27 @@ class MainActivity : Activity() {
                 .setNegativeButton("Abbrechen", null)
                 .show()
         })
+        onDeviceCard.addView(action("EIGENES TESTBILD IMPORTIEREN · ON-DEVICE-TRAINING") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+            } else {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try {
+                    startActivityForResult(picker, imageTrainingRequestCode)
+                } catch (error: Exception) {
+                    Toast.makeText(this, "Bildauswahl konnte nicht geöffnet werden: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        onDeviceCard.addView(text(
+            "Bildtraining-Prototyp: Ein kleines eigenes 64-Feature-Rekonstruktionsmodell wird lokal auf dem Gerät mit Forward, Gradienten und SGD trainiert. Der Bericht weist Gewichtsänderung und Checkpoint-Wiederherstellung nach. Dies ist noch kein Bildgenerator und kein GPU-Trainingsnachweis.",
+            11f, 0xFF9BAAC0.toInt()
+        ))
         onDeviceCard.addView(text(
             "Qualitätsvergleich speichert eine eigene Kohortenkennung. Die unabhängigen Frame-Paare werden separat zurückgehalten und vor/nach dem Training verglichen.",
             11f, 0xFF9BAAC0.toInt()
