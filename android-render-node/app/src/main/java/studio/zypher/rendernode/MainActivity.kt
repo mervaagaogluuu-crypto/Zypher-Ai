@@ -1385,8 +1385,73 @@ class MainActivity : Activity() {
         }
         projectsContent.addView(title("Meine Projekte"))
         val projectsCard = card()
-        projectsCard.addView(text("Noch keine Render-Ergebnisse", 18f, 0xFFF4F7FB.toInt()))
-        projectsCard.addView(text("Hier erscheinen künftig deine fertigen Videos, Vorschaubilder und exportierten Dateien. Bereits vorgemerkte Studio-Aufträge werden hier lokal angezeigt.", 13f))
+        projectsCard.addView(text("Erster Video-Prototyp", 18f, 0xFFF4F7FB.toInt()))
+        projectsCard.addView(text("Erzeugt lokal auf diesem Smartphone einen kurzen, prompt-gesteuerten MP4-Motionclip. Dies ist der erste ausführbare Render-Prototyp, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
+        val prototypeStatus = text("Bereit für den ersten lokalen Test.", 12f)
+        projectsCard.addView(prototypeStatus)
+        projectsCard.addView(action("ERSTES PROTOTYP-VIDEO GENERIEREN") {
+            val promptInput = EditText(this).apply {
+                hint = "Beschreibe deine Szene, z. B. ein leuchtender Energieball im Weltraum"
+                minLines = 2
+                maxLines = 4
+                setText("Ein leuchtender Energieball fliegt durch eine futuristische Weltraumszene")
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Zypher · Video-Prototyp")
+                .setMessage("Der erste lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Die Szene wird prozedural aus deinem Prompt gestaltet.")
+                .setView(promptInput)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Generieren", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val prompt = promptInput.text?.toString()?.trim().orEmpty()
+                    if (prompt.isBlank()) {
+                        promptInput.error = "Bitte eine Szenenbeschreibung eingeben."
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    prototypeStatus.text = "Video wird lokal gerendert … 0 %"
+                    worker.execute {
+                        try {
+                            val result = VideoGenerationPrototype.generate(applicationContext, prompt) { progress ->
+                                mainHandler.post { prototypeStatus.text = "Video wird lokal gerendert … $progress %" }
+                            }
+                            getSharedPreferences("zypher_video_prototype", MODE_PRIVATE).edit()
+                                .putString("last_output_path", result.file.absolutePath)
+                                .putString("last_prompt", prompt)
+                                .apply()
+                            mainHandler.post {
+                                prototypeStatus.text = "FERTIG · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
+                                Toast.makeText(this, "Erstes Zypher-Prototypvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
+                            }
+                        } catch (failure: Throwable) {
+                            mainHandler.post {
+                                prototypeStatus.text = "FEHLGESCHLAGEN · ${failure.message ?: "Unbekannter Renderfehler"}"
+                                Toast.makeText(this, "Video-Prototyp fehlgeschlagen: ${failure.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+            dialog.show()
+        })
+        projectsCard.addView(action("LETZTES PROTOTYP-VIDEO TEILEN") {
+            val path = getSharedPreferences("zypher_video_prototype", MODE_PRIVATE)
+                .getString("last_output_path", null)
+            val file = path?.let { java.io.File(it) }
+            if (file == null || !file.isFile || file.length() <= 0L) {
+                Toast.makeText(this, "Noch kein fertiges Prototypvideo vorhanden.", Toast.LENGTH_LONG).show()
+            } else {
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "video/mp4"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(share, "Zypher-Prototypvideo teilen"))
+            }
+        })
         val projectJobsSummary = text("Lade Aufträge …", 12f)
         projectJobsView = projectJobsSummary
         projectsCard.addView(projectJobsSummary)
