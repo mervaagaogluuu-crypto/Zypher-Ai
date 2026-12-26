@@ -222,27 +222,46 @@ object ResearchEngine {
                         .put("limitations", "No source-code execution, no weights download, no independent architecture verification."))
                 }
             }
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedElapsed
+            val approvedCount = candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
+            val reviewCount = candidates.size - approvedCount
+            val technicalSignals = technical.flatMap { item ->
+                val signals = item.optJSONArray("technicalSignals") ?: JSONArray()
+                (0 until signals.length()).map { signals.optString(it) }
+            }.distinct().sorted()
+            val summary = JSONArray().apply {
+                put(JSONObject().put("point", 1).put("label", "Laufstatus").put("value", finalStatus))
+                put(JSONObject().put("point", 2).put("label", "Laufzeit").put("requestedMs", durationMs).put("actualMs", elapsedMs))
+                put(JSONObject().put("point", 3).put("label", "Quellen gefunden").put("count", candidates.size))
+                put(JSONObject().put("point", 4).put("label", "Quellen geprüft").put("count", candidates.size))
+                put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
+                put(JSONObject().put("point", 6).put("label", "Bekannte/übersprungene Quellen").put("count", skippedKnown))
+                put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
+                put(JSONObject().put("point", 8).put("label", "Trainingsdaten/Modellübernahme").put("trainingExamplesCreated", 0).put("weightsDownloaded", false).put("reason", "Metadatenforschung; keine Modellgewichte oder fremden Trainingsdaten übernommen"))
+                put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
+                put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
+            }
             val report = JSONObject()
-                .put("schemaVersion", 2)
+                .put("schemaVersion", 3)
                 .put("engine", "Zypher Research Engine")
                 .put("runStartedAtEpochMs", startedWall)
                 .put("runEndedAtEpochMs", if (finalStatus == "running") JSONObject.NULL else System.currentTimeMillis())
-                .put("actualElapsedMs", android.os.SystemClock.elapsedRealtime() - startedElapsed)
+                .put("actualElapsedMs", elapsedMs)
                 .put("requestedDurationMs", durationMs)
                 .put("status", finalStatus)
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
                 .put("sourcesSkippedOrRejected", skippedKnown)
-                .put("sourcesRequiringLicenseReview", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
-                .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
+                .put("sourcesRequiringLicenseReview", reviewCount)
+                .put("tenPointSummary", summary)
                 .put("technicalAnalysis", technical)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Metadata-first research only. Technical signals are heuristic, not verified architecture claims. Model weights and executable source code are never downloaded or run.")
+                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Detaillierte Quellenmetadaten bleiben im separaten Forschungskatalog. Technische Signale sind heuristisch; Modellgewichte und ausführbarer Fremdcode werden nicht heruntergeladen oder ausgeführt.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
