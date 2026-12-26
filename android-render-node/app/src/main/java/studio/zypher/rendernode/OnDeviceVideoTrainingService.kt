@@ -347,6 +347,7 @@ class OnDeviceVideoTrainingService : Service() {
         } finally {
             workerActive = false
             workerThread = null
+            activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
