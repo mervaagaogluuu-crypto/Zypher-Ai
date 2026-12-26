@@ -106,3 +106,23 @@ Refresh the Android adaptive icon around a strong, legible electric-violet Z mar
 7. Run CI, build APK, test on the Galaxy S26 Ultra, then publish only a verified artifact.
 
 This specification does not claim that autonomous image discovery, a true image/video generator, or the unified UI is already implemented. Those are implementation milestones.
+
+
+## Implementation snapshot · Core 0.44
+
+The unified implementation branch now contains:
+- `UnifiedAutonomousTrainingCoordinator` as the shared manual/night-run entry point and persistent run ledger.
+- A single 2-GiB media-byte budget consumed by both autonomous image and video downloads.
+- An autonomous Wikimedia Commons image worker that requires explicit reusable licenses (CC0, CC BY, CC BY-SA or public domain), rejects NC/ND variants, records provenance, deduplicates by source URL and SHA-256, trains the existing CPU reconstruction prototype, and deletes temporary files.
+- Existing autonomous video catalog ingestion and public AI metadata research started by the same coordinator.
+- The night-run entry point delegates to the same coordinator; manual worker completion writes one compact combined report even if the Activity is no longer visible.
+- Training UI exposes one overall start/stop control, elapsed time, phase, worker progress and shared MB/2,048 MB budget. Research status/report details are shown within Training.
+
+## Verified scope boundaries
+
+- Image learning is still the small 64-feature CPU reconstruction prototype. It is not a generative image model.
+- Video learning is still the CPU temporal predictor. It is not a generative video model.
+- Image and video generation remain BLOCKED. Semantic prompt alignment and visual quality remain NOT MEASURED.
+- The shared 2-GiB accounting covers downloaded image/video media bytes. Research API metadata is bounded separately and is not counted as media.
+- The autonomous image adapter currently uses Wikimedia Commons only. Other catalog adapters are not claimed.
+- CI compilation/contracts and real Galaxy S26 Ultra testing are release gates. No APK is considered ready until those checks pass.
