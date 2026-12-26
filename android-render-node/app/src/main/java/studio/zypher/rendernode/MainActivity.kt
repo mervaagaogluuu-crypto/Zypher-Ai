@@ -323,8 +323,15 @@ class MainActivity : Activity() {
         override fun run() {
             refreshOnDeviceStatus()
             val state = trainingPrefs.getString("status", "idle") ?: "idle"
+            val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                .getString("status", "idle") ?: "idle"
+            val imageState = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+                .getString("status", "idle") ?: "idle"
+            val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+                .getString("status", "idle") ?: "idle"
+            val activeStates = setOf("starting", "running", "cancelling", "stopping")
             if (!isFinishing && !isDestroyed &&
-                (state == "starting" || state == "running" || state == "cancelling" || trainingStatusPollsRemaining > 0)) {
+                (state in activeStates || unifiedState in activeStates || imageState in activeStates || researchState in activeStates || trainingStatusPollsRemaining > 0)) {
                 if (trainingStatusPollsRemaining > 0) trainingStatusPollsRemaining--
                 mainHandler.postDelayed(this, 1000L)
             }
@@ -394,7 +401,8 @@ class MainActivity : Activity() {
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
-        if (state == "starting" || state == "running" || state == "cancelling") {
+        val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
+        if (state in setOf("starting", "running", "cancelling") || unifiedState in setOf("starting", "running", "stopping")) {
             startTrainingStatusPolling()
         }
     }
@@ -982,7 +990,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Video-Training"))
+        trainingContent.addView(title("Autonomes Gesamttraining"))
         val core015Card = card()
         core015Card.addView(text("LOKALES VIDEO-LERNEN", 11f, 0xFF9BAAC0.toInt()))
         core015Card.addView(text("Videos finden. Lokal verarbeiten. Modell prüfen.", 17f, 0xFFF4F7FB.toInt()))
@@ -1346,14 +1354,12 @@ class MainActivity : Activity() {
             advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
         })
         onDeviceCard.addView(advancedTrainingOptions)
-        onDeviceCard.addView(action("LERNLAUF PAUSIEREN") {
-            val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-                .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
+        onDeviceCard.addView(action("GESAMTTRAINING SICHER STOPPEN") {
             try {
-                startService(stopIntent)
-                trainingStatus.text = "Pause angefordert …"
+                UnifiedAutonomousTrainingCoordinator.stop(this)
+                trainingStatus.text = "Sicherer Stopp angefordert · temporäre Medien werden gelöscht, Checkpoints bleiben erhalten."
             } catch (error: Exception) {
-                trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
+                trainingStatus.text = "Stopp fehlgeschlagen: ${error.message}"
             }
         })
         onDeviceCard.addView(trainingStatus)
