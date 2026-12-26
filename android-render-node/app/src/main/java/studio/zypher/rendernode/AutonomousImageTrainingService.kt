@@ -63,6 +63,7 @@ internal class AutonomousImageTrainingService : Service() {
         val reports = JSONArray()
         val tempDir = File(cacheDir, "zypher-image-ingestion").apply { mkdirs() }
         try {
+            tempDir.listFiles()?.forEach { it.delete() }
             prefs.edit().putString("run_id", runId).putString("status", "running")
                 .putString("phase", "Wikimedia Commons Bildquellen suchen").putInt("progress", 0).apply()
             check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
