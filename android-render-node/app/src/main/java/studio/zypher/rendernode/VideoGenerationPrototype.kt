@@ -128,7 +128,8 @@ internal object VideoGenerationPrototype {
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
-            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val activeMuxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
             for (frame in 0 until FRAME_COUNT) {
                 val inputIndex = codec.dequeueInputBuffer(10_000)
                 if (inputIndex < 0) error("Video-Encoder hat keinen Eingabepuffer bereitgestellt.")
@@ -138,7 +139,7 @@ internal object VideoGenerationPrototype {
                 input.put(toNv12(bitmap))
                 bitmap.recycle()
                 codec.queueInputBuffer(inputIndex, 0, input.position(), frame * 1_000_000L / FPS, 0)
-                drain(codec, muxer, info, false, { trackIndex }, { muxerStarted }) { outputFormat ->
+                drain(codec, activeMuxer, info, false, { trackIndex }, { muxerStarted }) { outputFormat ->
                     if (!muxerStarted) {
                         trackIndex = muxer.addTrack(outputFormat)
                         muxer.start()
@@ -152,7 +153,7 @@ internal object VideoGenerationPrototype {
             codec.queueInputBuffer(eosIndex, 0, 0, FRAME_COUNT * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             var ended = false
             while (!ended) {
-                ended = drain(codec, muxer, info, true, { trackIndex }, { muxerStarted }) { outputFormat ->
+                ended = drain(codec, activeMuxer, info, true, { trackIndex }, { muxerStarted }) { outputFormat ->
                     if (!muxerStarted) {
                         trackIndex = muxer.addTrack(outputFormat)
                         muxer.start()
