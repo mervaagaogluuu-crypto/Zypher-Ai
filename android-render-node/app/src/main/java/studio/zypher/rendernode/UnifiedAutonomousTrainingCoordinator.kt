@@ -168,7 +168,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
     fun stop(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("status", "stopping")
-            .putString("phase", "Beide Arbeitsprozesse werden sicher beendet")
+            .putString("phase", "Alle drei Arbeitsprozesse werden sicher beendet")
             .apply()
         runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
