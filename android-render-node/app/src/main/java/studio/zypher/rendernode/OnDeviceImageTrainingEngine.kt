@@ -1,0 +1,257 @@
+package studio.zypher.rendernode
+
+import android.graphics.Bitmap
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import kotlin.math.sqrt
+import kotlin.math.tanh
+import kotlin.random.Random
+
+/**
+ * First executable, phone-local image-training slice.
+ *
+ * This is an intentionally small 64-feature reconstruction model used to prove
+ * forward/loss/backward/SGD/parameter-delta/checkpoint/reload on Android.
+ * It is NOT the final Zypher image-generation architecture and does not unlock
+ * image generation. Source pixels are sampled in memory and never persisted.
+ */
+internal class OnDeviceImageTrainingEngine(private val directory: File) {
+    companion object {
+        private const val MAGIC = 0x5A594931 // ZYI1
+        private const val VERSION = 1
+        private const val SIDE = 8
+        private const val FEATURES = SIDE * SIDE
+        private const val LEARNING_RATE = 0.025f
+        private const val WEIGHT_DECAY = 0.0001f
+    }
+
+    data class Report(
+        val model: String,
+        val status: String,
+        val trainingSteps: Long,
+        val optimizerUpdates: Long,
+        val gradientL2: Double,
+        val gradientFinite: Boolean,
+        val parameterCount: Int,
+        val changedParameters: Int,
+        val lossBefore: Double,
+        val lossAfter: Double,
+        val inputSha256: String,
+        val checkpointSha256: String,
+        val reloadedSha256: String,
+        val checkpointReloadVerified: Boolean,
+        val executionDevice: String = "Android CPU",
+        val generationReady: Boolean = false
+    ) {
+        fun toJson(): org.json.JSONObject = org.json.JSONObject()
+            .put("model", model)
+            .put("status", status)
+            .put("training_steps", trainingSteps)
+            .put("optimizer_updates", optimizerUpdates)
+            .put("gradient_l2", gradientL2)
+            .put("gradient_finite", gradientFinite)
+            .put("parameter_count", parameterCount)
+            .put("changed_parameters", changedParameters)
+            .put("loss_before", lossBefore)
+            .put("loss_after", lossAfter)
+            .put("input_sha256", inputSha256)
+            .put("checkpoint_sha256", checkpointSha256)
+            .put("reloaded_sha256", reloadedSha256)
+            .put("checkpoint_reload_verified", checkpointReloadVerified)
+            .put("execution_device", executionDevice)
+            .put("generation_ready", generationReady)
+            .put("scope", "small reconstruction-training prototype; not a generative image model")
+    }
+
+    private val weights = FloatArray(FEATURES * FEATURES)
+    private val bias = FloatArray(FEATURES)
+    private var trainingSteps = 0L
+    private var optimizerUpdates = 0L
+    private var lastGradientL2 = 0.0
+    private var lastGradientFinite = true
+    private val checkpoint = File(directory, "zypher-image-reconstruction-v001.bin")
+
+    init {
+        directory.mkdirs()
+        if (!load()) initialize()
+    }
+
+    fun train(bitmap: Bitmap, epochs: Int = 12): Report {
+        require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
+        require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
+        val target = extractFeatures(bitmap)
+        val inputHash = sha256(target)
+        val beforeHash = modelHash()
+        val beforeLoss = loss(target)
+        var changed = 0
+        repeat(epochs) {
+            val gradients = FloatArray(weights.size + bias.size)
+            var cursor = 0
+            for (row in 0 until FEATURES) {
+                val base = row * FEATURES
+                var activation = bias[row]
+                for (column in 0 until FEATURES) activation += weights[base + column] * target[column]
+                val prediction = tanh(activation)
+                val error = prediction - target[row]
+                val derivative = (2f / FEATURES) * error * (1f - prediction * prediction)
+                for (column in 0 until FEATURES) {
+                    val index = base + column
+                    val gradient = derivative * target[column] + WEIGHT_DECAY * weights[index]
+                    gradients[cursor++] = gradient
+                    weights[index] -= LEARNING_RATE * gradient
+                }
+                gradients[cursor++] = derivative
+                bias[row] -= LEARNING_RATE * derivative
+            }
+            lastGradientFinite = gradients.all { it.isFinite() } && weights.all { it.isFinite() } && bias.all { it.isFinite() }
+            require(lastGradientFinite) { "Nicht-endliche Gradienten oder Gewichte; Training wurde abgebrochen." }
+            lastGradientL2 = sqrt(gradients.sumOf { it.toDouble() * it.toDouble() })
+            trainingSteps++
+            optimizerUpdates++
+        }
+        val afterHash = modelHash()
+        for (i in weights.indices) if (weights[i] != 0f) changed++
+        for (value in bias) if (value != 0f) changed++
+        require(beforeHash != afterHash) { "Optimizer hat keine nachweisbare Parameteränderung erzeugt." }
+        val afterLoss = loss(target)
+        save(inputHash)
+        val reloaded = OnDeviceImageTrainingEngine(directory)
+        val reloadedHash = reloaded.modelHash()
+        val verified = afterHash == reloadedHash && reloaded.trainingSteps == trainingSteps
+        require(verified) { "Checkpoint-Wiederherstellung stimmt nicht mit dem trainierten Modell überein." }
+        return Report(
+            model = "zypher-image-reconstruction-v001",
+            status = "cpu_training_step_and_checkpoint_verified",
+            trainingSteps = trainingSteps,
+            optimizerUpdates = optimizerUpdates,
+            gradientL2 = lastGradientL2,
+            gradientFinite = lastGradientFinite,
+            parameterCount = weights.size + bias.size,
+            changedParameters = changed,
+            lossBefore = beforeLoss,
+            lossAfter = afterLoss,
+            inputSha256 = inputHash,
+            checkpointSha256 = afterHash,
+            reloadedSha256 = reloadedHash,
+            checkpointReloadVerified = verified
+        )
+    }
+
+    private fun initialize() {
+        val random = Random(0x5A595048)
+        for (i in weights.indices) weights[i] = (random.nextFloat() - 0.5f) * 0.02f
+        bias.fill(0f)
+    }
+
+    private fun extractFeatures(bitmap: Bitmap): FloatArray {
+        val result = FloatArray(FEATURES)
+        for (gy in 0 until SIDE) for (gx in 0 until SIDE) {
+            val left = gx * bitmap.width / SIDE
+            val right = (((gx + 1) * bitmap.width) / SIDE).coerceAtLeast(left + 1)
+            val top = gy * bitmap.height / SIDE
+            val bottom = (((gy + 1) * bitmap.height) / SIDE).coerceAtLeast(top + 1)
+            val stepX = ((right - left) / 8).coerceAtLeast(1)
+            val stepY = ((bottom - top) / 8).coerceAtLeast(1)
+            var total = 0.0
+            var count = 0
+            var y = top
+            while (y < bottom) {
+                var x = left
+                while (x < right) {
+                    val color = bitmap.getPixel(x.coerceAtMost(bitmap.width - 1), y.coerceAtMost(bitmap.height - 1))
+                    val red = (color shr 16) and 255
+                    val green = (color shr 8) and 255
+                    val blue = color and 255
+                    total += (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 127.5 - 1.0
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            result[gy * SIDE + gx] = if (count == 0) 0f else (total / count).toFloat()
+        }
+        return result
+    }
+
+    private fun loss(target: FloatArray): Double {
+        var total = 0.0
+        for (row in 0 until FEATURES) {
+            val base = row * FEATURES
+            var activation = bias[row]
+            for (column in 0 until FEATURES) activation += weights[base + column] * target[column]
+            val error = tanh(activation) - target[row]
+            total += error.toDouble() * error.toDouble()
+        }
+        return total / FEATURES
+    }
+
+    private fun modelHash(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun add(values: FloatArray) = values.forEach { value ->
+            val bits = java.lang.Float.floatToIntBits(value)
+            digest.update((bits ushr 24).toByte())
+            digest.update((bits ushr 16).toByte())
+            digest.update((bits ushr 8).toByte())
+            digest.update(bits.toByte())
+        }
+        add(weights)
+        add(bias)
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256(values: FloatArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        values.forEach { value ->
+            val bits = java.lang.Float.floatToIntBits(value)
+            digest.update((bits ushr 24).toByte())
+            digest.update((bits ushr 16).toByte())
+            digest.update((bits ushr 8).toByte())
+            digest.update(bits.toByte())
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun save(inputHash: String) {
+        val temporary = File(checkpoint.absolutePath + ".tmp")
+        DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
+            output.writeInt(MAGIC)
+            output.writeInt(VERSION)
+            output.writeLong(trainingSteps)
+            output.writeLong(optimizerUpdates)
+            output.writeUTF(inputHash)
+            weights.forEach(output::writeFloat)
+            bias.forEach(output::writeFloat)
+            output.flush()
+        }
+        Files.move(temporary.toPath(), checkpoint.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    private fun load(): Boolean {
+        if (!checkpoint.isFile) return false
+        return runCatching {
+            DataInputStream(BufferedInputStream(checkpoint.inputStream())).use { input ->
+                require(input.readInt() == MAGIC && input.readInt() == VERSION)
+                trainingSteps = input.readLong()
+                optimizerUpdates = input.readLong()
+                input.readUTF() // provenance hash is retained in the checkpoint
+                for (i in weights.indices) weights[i] = input.readFloat()
+                for (i in bias.indices) bias[i] = input.readFloat()
+                require(weights.all { it.isFinite() } && bias.all { it.isFinite() })
+            }
+            true
+        }.getOrElse {
+            checkpoint.delete()
+            trainingSteps = 0L
+            optimizerUpdates = 0L
+            initialize()
+            false
+        }
+    }
+}
