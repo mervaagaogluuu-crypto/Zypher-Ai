@@ -193,7 +193,11 @@ object ResearchEngine {
                 if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
             }
         }
-        var skippedKnown = 0
+        // Snapshot the catalog before the first discovery call. discover() merges newly
+        // fetched candidates into the catalog, so consulting the live set afterwards
+        // incorrectly classifies every fresh result as already known.
+        val knownAtRunStart = knownSourceIds.toSet()
+        val skippedKnownIds = linkedSetOf<String>()
         var cycles = 0
         var interrupted = false
         var status = "completed"
@@ -233,7 +237,8 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sourcesSkippedOrRejected", skippedKnown)
+                .put("sourcesSkippedOrRejected", skippedKnownIds.size)
+                .put("sourcesPreviouslyKnown", skippedKnownIds.size)
                 .put("sourcesRequiringLicenseReview", candidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
                 .put("licenseAndProvenance", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
                 .put("technicalAnalysis", technical)
@@ -287,9 +292,11 @@ object ResearchEngine {
                 result.onSuccess { report ->
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
-                        if (knownSourceIds.contains(key)) {
-                            skippedKnown++
+                        if (knownAtRunStart.contains(key)) {
+                            skippedKnownIds += key
                         } else {
+                            // A source discovered in this run is reviewed once. Repeated
+                            // appearances in later cycles are deduplicated, not rejected.
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
                         }
