@@ -60,6 +60,12 @@ internal class StreamingTemporalLearner(private val directory: File) {
         private set
     var lastLoss: Float = 0f
         private set
+    var lastGradientL2: Double = 0.0
+        private set
+    var lastGradientFinite: Boolean = true
+        private set
+    var optimizerUpdates: Long = 0L
+        private set
 
     private val modelFile = File(directory, "streaming-temporal-model-v001.bin")
 
@@ -224,6 +230,8 @@ internal class StreamingTemporalLearner(private val directory: File) {
 
     private fun train(input: FloatArray, target: FloatArray) {
         var loss = 0f
+        var gradientSquaredNorm = 0.0
+        var gradientsFinite = true
         for (row in 0 until FEATURES) {
             val base = row * FEATURES
             var activation = bias[row]
@@ -234,12 +242,21 @@ internal class StreamingTemporalLearner(private val directory: File) {
             val gradient = (2f / FEATURES) * error * (1f - prediction * prediction)
             for (column in 0 until FEATURES) {
                 val index = base + column
-                weights[index] -= LEARNING_RATE * (gradient * input[column] + WEIGHT_DECAY * weights[index])
+                val weightGradient = gradient * input[column] + WEIGHT_DECAY * weights[index]
+                gradientsFinite = gradientsFinite && weightGradient.isFinite()
+                gradientSquaredNorm += weightGradient.toDouble() * weightGradient.toDouble()
+                weights[index] -= LEARNING_RATE * weightGradient
             }
+            gradientsFinite = gradientsFinite && gradient.isFinite()
+            gradientSquaredNorm += gradient.toDouble() * gradient.toDouble()
             bias[row] -= LEARNING_RATE * gradient
         }
+        lastGradientL2 = sqrt(gradientSquaredNorm)
+        lastGradientFinite = gradientsFinite && weights.all { it.isFinite() } && bias.all { it.isFinite() }
+        check(lastGradientFinite) { "Nicht-endliche Gradienten oder Gewichte; Video-Lernschritt abgebrochen." }
         lastLoss = loss / FEATURES
         trainingSteps++
+        optimizerUpdates++
     }
 
     private fun load() {
@@ -248,6 +265,7 @@ internal class StreamingTemporalLearner(private val directory: File) {
             DataInputStream(BufferedInputStream(modelFile.inputStream())).use { input ->
                 if (input.readInt() != MAGIC || input.readInt() != FORMAT_VERSION) return
                 trainingSteps = input.readLong().coerceAtLeast(0L)
+                optimizerUpdates = trainingSteps
                 lastLoss = input.readFloat()
                 for (i in weights.indices) weights[i] = input.readFloat()
                 for (i in bias.indices) bias[i] = input.readFloat()
