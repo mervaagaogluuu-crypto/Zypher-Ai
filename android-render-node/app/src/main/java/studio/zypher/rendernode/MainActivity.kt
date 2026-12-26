@@ -964,11 +964,11 @@ class MainActivity : Activity() {
         })
         onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
-        onDeviceCard.addView(text("MANUELLER SOFORTSTART · beide Aufgaben parallel · maximal 6 Stunden · nur WLAN. Manuelle Läufe erhalten getrennte Video- und Forschungsberichte und verändern nicht den gemeinsamen Nachtbericht.", 12f))
+        onDeviceCard.addView(text("MANUELLER SOFORTSTART · beide Aufgaben parallel · maximal 6 Stunden, spätestens bis 00:00 Uhr · nur WLAN. Während 00:00–06:00 Uhr bleibt der automatische Nachtlauf zuständig. Manuelle Läufe erhalten getrennte Video- und Forschungsberichte.", 12f))
         onDeviceCard.addView(action("NACHTLAUF MANUELL STARTEN") {
             AlertDialog.Builder(this)
                 .setTitle("Beide autonomen Aufgaben jetzt starten?")
-                .setMessage("Video-Lernen und öffentliche KI-Forschung starten parallel für bis zu 6 Stunden. Es wird nur WLAN verwendet. Bereits laufende Aufgaben werden nicht doppelt gestartet. Dieser manuelle Lauf erhält getrennte Berichte und wird nicht als geplanter 00:00–06:00-Nachtlauf protokolliert.")
+                .setMessage("Video-Lernen und öffentliche KI-Forschung starten parallel für maximal 6 Stunden, spätestens bis 00:00 Uhr. Es wird nur WLAN verwendet. Während 00:00–06:00 Uhr ist der automatische Nachtlauf zuständig. Bereits laufende Aufgaben werden nicht doppelt gestartet. Dieser manuelle Lauf erhält getrennte Berichte und wird nicht als geplanter Nachtlauf protokolliert.")
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Jetzt starten") { _, _ ->
                     val error = NightRunCoordinator.startManual(this)
