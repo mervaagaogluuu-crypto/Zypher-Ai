@@ -24,6 +24,138 @@ permissions:
   contents: read
 
 jobs:
+  training-extension-on-prototype:
+    name: ExecuTorch Training Extension ON · isolated ARM64/Vulkan prototype
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install pinned ExecuTorch exporter
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "executorch==1.5.1"
+      - name: Set up Java and Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Install Android NDK and CMake
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.0"
+      - name: Install pinned Vulkan shader compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl xz-utils autoconf automake libtool pkg-config build-essential unzip
+          SDK_VERSION=1.4.341.1
+          mkdir -p "$HOME/vulkan"
+          curl -fL --retry 3 -o "$HOME/vulkan/vulkan_sdk.tar.xz" "https://sdk.lunarg.com/sdk/download/${SDK_VERSION}/linux/vulkan_sdk.tar.xz"
+          tar -xf "$HOME/vulkan/vulkan_sdk.tar.xz" -C "$HOME/vulkan"
+          source "$HOME/vulkan/${SDK_VERSION}/setup-env.sh"
+          command -v glslc
+          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
+          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
+      - name: Checkout isolated ExecuTorch 1.5.1 source
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.5.1 --recurse-submodules --shallow-submodules https://github.com/pytorch/executorch.git third_party/executorch-training-on
+          cd third_party/executorch-training-on
+          git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized submodule: " $0; bad=1 } END { exit bad }'
+          test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
+      - name: Enable Training Extension only in isolated prototype
+        working-directory: third_party/executorch-training-on
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          jni_path = Path("extension/android/jni/jni_layer.cpp")
+          jni = jni_path.read_text()
+          pattern = re.compile(
+              r"    int thread_count =\\s*"
+              r"numThreads != 0 \\? numThreads : cpuinfo_get_processors_count\\(\\) / 2;"
+          )
+          replacement = """    const bool cpuinfo_ready = cpuinfo_initialize();
+          int thread_count = numThreads;
+          if (thread_count == 0) thread_count = cpuinfo_ready
+              ? static_cast<int>(cpuinfo_get_processors_count() / 2) : 1;
+          if (thread_count <= 0) thread_count = 1;"""
+          jni, count = pattern.subn(lambda _: replacement, jni, count=1)
+          if count != 1:
+              raise SystemExit("Expected one upstream JNI cpuinfo block; refusing unsafe prototype patch.")
+          jni_path.write_text(jni)
+
+          build_path = Path("scripts/build_android_library.sh")
+          build = build_path.read_text()
+          if build.count("-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON") != 1:
+              raise SystemExit("Upstream Android build does not expose exactly one Training Extension ON flag.")
+          anchor = "-DANDROID_PLATFORM=android-26 \\\\\n"
+          if build.count(anchor) != 1:
+              raise SystemExit("Could not safely add shared Android STL setting.")
+          build_path.write_text(build.replace(anchor, anchor + "    -DANDROID_STL=c++_shared \\\\\n"))
+
+          preset_path = Path("tools/cmake/preset/android.cmake")
+          preset = preset_path.read_text()
+          required = "set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING ON)"
+          if preset.count(required) != 1:
+              raise SystemExit("Android preset does not enable Training Extension exactly once.")
+          print("Training Extension ON verified in build script and Android preset.")
+          PY
+      - name: Build isolated ARM64 ExecuTorch Training + Vulkan AAR
+        timeout-minutes: 65
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          CMAKE_VERBOSE_MAKEFILE: "ON"
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK: /usr/local/lib/android/sdk
+          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
+          ANDROID_ABIS: arm64-v8a
+          EXECUTORCH_BUILD_VULKAN: "ON"
+          EXECUTORCH_ANDROID_PROFILING: "ON"
+          BUILD_AAR_DIR: ${{ runner.temp }}/zypher-training-extension-on
+        working-directory: third_party/executorch-training-on
+        run: |
+          set -Eeuo pipefail
+          export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
+          FBJNI_VERSION=0.7.0
+          FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/extension/android/third-party/fbjni"
+          FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
+          FBJNI_PATH="com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
+          mkdir -p "$FBJNI_AAR_DIR"
+          curl --fail --location --retry 3 --output "$FBJNI_AAR" "https://maven-central.storage-download.googleapis.com/maven2/$FBJNI_PATH"
+          unzip -tq "$FBJNI_AAR"
+          ./scripts/build_android_library.sh
+          test -s "$BUILD_AAR_DIR/executorch.aar"
+          test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
+          mkdir -p "$RUNNER_TEMP/zypher-training-extension-report"
+          unzip -Z1 "$BUILD_AAR_DIR/executorch.aar" > "$RUNNER_TEMP/zypher-training-extension-report/aar-contents.txt"
+          "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only "cmake-out-android-so/arm64-v8a/libexecutorch.so" > "$RUNNER_TEMP/zypher-training-extension-report/defined-symbols.txt" || true
+          grep -Ei "training|autograd|optimizer|backward|gradient" "$RUNNER_TEMP/zypher-training-extension-report/defined-symbols.txt" > "$RUNNER_TEMP/zypher-training-extension-report/training-symbol-candidates.txt" || true
+          sha256sum "$BUILD_AAR_DIR/executorch.aar" > "$RUNNER_TEMP/zypher-training-extension-report/aar-sha256.txt"
+          cp "$BUILD_AAR_DIR/executorch.aar" "$RUNNER_TEMP/zypher-training-extension-report/"
+          echo "Prototype AAR built with Training Extension ON and Vulkan ON. Symbol matches are candidates only, not proof of runtime GPU training."
+      - name: Upload isolated Training Extension prototype and symbol inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: zypher-executorch-training-extension-on-arm64-vulkan
+          path: ${{ runner.temp }}/zypher-training-extension-report/
+          if-no-files-found: error
+          retention-days: 14
+
   build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 90
