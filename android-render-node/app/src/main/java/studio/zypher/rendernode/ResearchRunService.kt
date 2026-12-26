@@ -61,6 +61,7 @@ class ResearchRunService : Service() {
                         if (nightly) "night-internal" else "reports"
                     ) { message, progress ->
                         runPrefs.edit().putInt("progress", progress).putString("message", message).apply()
+                        if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
                         updateNotification("Öffentliche KI-Forschung", message, progress)
                     }
                 }
