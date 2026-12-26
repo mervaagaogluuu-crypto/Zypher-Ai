@@ -16,6 +16,7 @@ checks = {
     "exact same pair set required for evaluation": 'inputs.map { it.pairId }.toSet() == expectedIds' in SOURCE,
     "reference digest is compared across phases": 'before.optString("referenceDigest") == referenceDigest' in SOURCE,
     "checkpoint hash is recorded": '"checkpointSha256", checkpointSha256.lowercase()' in SOURCE,
+    "before-after metric deltas are recorded": '"deltaMaeVsBefore"' in SOURCE and '"deltaPsnrDbVsBefore"' in SOURCE and '"deltaTemporalDifferenceMaeVsBefore"' in SOURCE,
     "pixel and temporal metrics are recorded": '"meanMae"' in SOURCE and '"meanPsnrDb"' in SOURCE and '"meanTemporalDifferenceMae"' in SOURCE,
     "metrics are not misrepresented as semantic prompt score": '.put("metricsAreSemanticPromptScore", false)' in SOURCE,
 }
