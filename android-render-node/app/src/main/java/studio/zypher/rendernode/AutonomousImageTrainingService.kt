@@ -99,7 +99,9 @@ internal class AutonomousImageTrainingService : Service() {
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) { skipped++; continue }
                 val temp = File(tempDir, "image-$index.tmp")
                 try {
-                    prefs.edit().putString("phase", "Bild ${index + 1} von ${candidates.size} laden und lokal lernen").apply()
+                    val imagePhase = "Bild ${index + 1} von ${candidates.size} laden und lokal lernen"
+                    prefs.edit().putString("phase", imagePhase).apply()
+                    UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     downloadImage(imageUrl, temp, runId)
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
