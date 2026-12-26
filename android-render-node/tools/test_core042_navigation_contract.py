@@ -10,6 +10,7 @@ checks = {
     "home page is the general studio landing page": 'pages["Startseite"] = studioPage' in main and 'showPage("Startseite")' in main,
     "training page retains on-device learning controls": 'pages["Training"] = trainingPage' in main and "AUTONOMES WEB-TRAINING" in main,
     "model status remains accessible from training": 'MODELLSTATUS ANZEIGEN' in main,
+    "model status exposes the Core 0.42 research text checkpoint": '"FORSCHUNGS-TEXTMODELL · CORE 0.42"' in main and '"Checkpoint-SHA-256:"' in main,
     "diagnostics and GPU validation remain under Training": "trainingContent.addView(child)" in main and "GPU-DELEGATE-NACHWEIS STARTEN" in main,
     "render page owns prompt-based local video generation": 'pages["Rendern"] = projectsPage' in main and "SZENENVIDEO GENERIEREN" in main,
     "render page accurately labels procedural scene composition": "prozedurale Szenenkomposition" in main and "kein trainierter neuronaler Text-zu-Video-Generator" in main,
