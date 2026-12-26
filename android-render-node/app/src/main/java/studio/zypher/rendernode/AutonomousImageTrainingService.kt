@@ -86,8 +86,11 @@ internal class AutonomousImageTrainingService : Service() {
                 val meta = info.optJSONObject("extmetadata")
                 if (meta == null) { skipped++; continue }
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
-                val accepted = license.contains("CC0", true) || license.contains("CC BY", true) ||
-                    license.contains("Public domain", true)
+                val normalizedLicense = license.uppercase()
+                val accepted = normalizedLicense.startsWith("CC0") ||
+                    normalizedLicense.startsWith("CC BY-SA") ||
+                    (normalizedLicense.startsWith("CC BY") && !normalizedLicense.contains("NC") && !normalizedLicense.contains("ND")) ||
+                    normalizedLicense.contains("PUBLIC DOMAIN")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) { skipped++; continue }
                 val temp = File(tempDir, "image-$index.tmp")
@@ -151,12 +154,14 @@ internal class AutonomousImageTrainingService : Service() {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
-            instanceFollowRedirects = false
+            instanceFollowRedirects = true
             setRequestProperty("User-Agent", "ZypherAI/1.0 (on-device licensed media ingestion)")
         }
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
+            val finalHost = connection.url.host.orEmpty().lowercase()
+            if (!finalHost.endsWith("wikimedia.org")) throw IllegalStateException("Bildquelle leitete auf einen nicht freigegebenen Host um.")
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
@@ -192,9 +197,17 @@ internal class AutonomousImageTrainingService : Service() {
         }
         try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Commons-Katalog HTTP ${connection.responseCode}")
-            val bytes = connection.inputStream.use { it.readNBytes(maxBytes + 1) }
-            if (bytes.size > maxBytes) throw IllegalStateException("Commons-Katalogantwort überschreitet das Limit.")
-            return String(bytes, Charsets.UTF_8)
+            val output = java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > maxBytes) throw IllegalStateException("Commons-Katalogantwort überschreitet das Limit.")
+                    output.write(buffer, 0, count)
+                }
+            }
+            return String(output.toByteArray(), Charsets.UTF_8)
         } finally { connection.disconnect() }
     }
 
@@ -215,9 +228,10 @@ internal class AutonomousImageTrainingService : Service() {
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ")
         .replace("&amp;", "&").replace(Regex("\\s+"), " ").trim().take(500)
 
+    @Suppress("DEPRECATION")
     private fun notification(message: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+            else Notification.Builder(this)
         return builder.setContentTitle("Zypher AI · Bildtraining").setContentText(message)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
     }
