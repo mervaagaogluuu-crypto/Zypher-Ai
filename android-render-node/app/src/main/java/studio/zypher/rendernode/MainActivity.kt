@@ -460,6 +460,9 @@ class MainActivity : Activity() {
             "paused" -> "Pausiert"
             "cancelling" -> "Pause angefordert"
             "busy" -> "Bereits ein Lauf aktiv"
+            "partial" -> "Teilweise abgeschlossen"
+            "budget_exhausted" -> "Datenlimit erreicht"
+            "stopping" -> "Wird sicher beendet"
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
@@ -488,7 +491,7 @@ class MainActivity : Activity() {
             val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
             trainingDetailView?.text = "$phase · KI-Forschung $researchProgress % · Bilder $imageProgress % · Videos $videoProgress %"
             trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB"
-            val allStates = listOf(state, trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
+            val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
                 val successful = trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training") &&
@@ -1060,13 +1063,17 @@ class MainActivity : Activity() {
                 }
                 .show()
         })
-        onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
+        onDeviceCard.addView(action("LETZTEN GESAMTBERICHT ANZEIGEN") {
+            val unifiedPrefs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            val latestPath = unifiedPrefs.getString("latest_report_path", "").orEmpty()
+            val latestFile = latestPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
                 ?.sortedByDescending { it.lastModified() }.orEmpty()
-            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Nachtbericht konnte nicht gelesen werden: ${error.message}" } }
-                ?: "Noch kein gemeinsamer Nachtlauf abgeschlossen."
-            AlertDialog.Builder(this).setTitle("Gemeinsamer Nachtbericht").setMessage(details)
+            val latestNight = reports.firstOrNull()
+            val details = (latestFile ?: latestNight)?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Gesamtbericht konnte nicht gelesen werden: ${error.message}" } }
+                ?: "Noch kein Gesamttraining abgeschlossen."
+            AlertDialog.Builder(this).setTitle("Letzter Gesamtbericht").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
