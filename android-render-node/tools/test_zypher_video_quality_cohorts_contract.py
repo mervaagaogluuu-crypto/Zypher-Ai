@@ -17,7 +17,7 @@ checks = {
     "reference digest is compared across phases": 'before.optString("referenceDigest") == referenceDigest' in SOURCE,
     "checkpoint hash is recorded": '"checkpointSha256", checkpointSha256.lowercase()' in SOURCE,
     "pixel and temporal metrics are recorded": '"meanMae"' in SOURCE and '"meanPsnrDb"' in SOURCE and '"meanTemporalDifferenceMae"' in SOURCE,
-    "metrics are not misrepresented as semantic prompt score": '".put("metricsAreSemanticPromptScore", false)' in SOURCE,
+    "metrics are not misrepresented as semantic prompt score": '.put("metricsAreSemanticPromptScore", false)' in SOURCE,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
