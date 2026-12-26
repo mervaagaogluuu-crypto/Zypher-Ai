@@ -108,6 +108,14 @@ jobs:
               raise SystemExit("Could not safely add shared Android STL setting.")
           build_path.write_text(build.replace(anchor, anchor + "    -DANDROID_STL=c++_shared " + chr(92) + "\n"))
 
+          # The isolated training prototype does not need LLM kernels. Disable
+          # them so the Android JNI target avoids an unrelated WHOLE_ARCHIVE
+          # custom_ops link feature unsupported by this toolchain configuration.
+          llm_anchor = '-DEXECUTORCH_BUILD_VULKAN="${EXECUTORCH_BUILD_VULKAN}" ' + chr(92) + "\n"
+          if build.count(llm_anchor) != 1:
+              raise SystemExit("Could not safely disable unrelated LLM kernels in prototype build.")
+          build_path.write_text(build.replace(llm_anchor, llm_anchor + "    -DEXECUTORCH_BUILD_KERNELS_LLM=OFF " + chr(92) + "\n"))
+
           preset_path = Path("tools/cmake/preset/android.cmake")
           preset = preset_path.read_text()
           required = "set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING ON)"
