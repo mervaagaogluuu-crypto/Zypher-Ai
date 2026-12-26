@@ -754,7 +754,7 @@ class OnDeviceVideoTrainingService : Service() {
                 try {
                     checkStreamingStorage(allowMobileData)
                     prefs.edit().putInt("autonomous_download_attempts", prefs.getInt("autonomous_download_attempts", 0) + 1).apply()
-                    val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate)
+                    val contentSha256 = processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)
                     val seenHashes = readCatalogSet("web_catalog_seen_sha256")
                     seenHashes.add(contentSha256)
                     writeCatalogSet("web_catalog_seen_sha256", seenHashes)
@@ -1230,11 +1230,14 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
-    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null): String {
+    private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null, allowMobileData: Boolean = false): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
         update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle: ${catalogCandidate?.source ?: "Direkter Import"} · ${catalogCandidate?.title ?: safeDisplayUrl(rawUrl)} · prüfe URL und Gerätespeicher.", 1, "running")
         checkLocalVideoStorage()
+        // Re-check the active transport immediately before each autonomous download.
+        // This prevents a Wi-Fi-to-cellular handover from bypassing the run's explicit consent.
+        if (catalogCandidate != null) checkStreamingStorage(allowMobileData)
         val parsed = java.net.URI(rawUrl.trim())
         val scheme = parsed.scheme?.lowercase()
         if (scheme !in setOf("https", "http") || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
