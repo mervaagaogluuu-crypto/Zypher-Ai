@@ -106,11 +106,11 @@ internal class ZypherVideoInferenceEngine(private val context: Context) {
         return Output(frames, seed, SystemClock.elapsedRealtime() - started)
     }
 
-    private fun tokenize(prompt: String): LongArray {
+    private fun tokenize(prompt: String): FloatArray {
         val bytes = prompt.toByteArray(Charsets.UTF_8).take(255)
-        return LongArray(bytes.size + 1).also { tokens ->
-            tokens[0] = 1L
-            bytes.forEachIndexed { index, byte -> tokens[index + 1] = (byte.toInt() and 0xff) + 2L }
+        return FloatArray(bytes.size + 1).also { tokens ->
+            tokens[0] = 1f
+            bytes.forEachIndexed { index, byte -> tokens[index + 1] = ((byte.toInt() and 0xff) + 2).toFloat() }
         }
     }
 
