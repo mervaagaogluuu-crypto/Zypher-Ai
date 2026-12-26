@@ -89,6 +89,8 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
         val target = extractFeatures(bitmap)
         val inputHash = sha256(target)
         val beforeHash = modelHash()
+        val beforeWeights = weights.clone()
+        val beforeBias = bias.clone()
         val beforeLoss = loss(target)
         var changed = 0
         repeat(epochs) {
@@ -117,8 +119,8 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
             optimizerUpdates++
         }
         val afterHash = modelHash()
-        for (i in weights.indices) if (weights[i] != 0f) changed++
-        for (value in bias) if (value != 0f) changed++
+        for (i in weights.indices) if (weights[i] != beforeWeights[i]) changed++
+        for (i in bias.indices) if (bias[i] != beforeBias[i]) changed++
         require(beforeHash != afterHash) { "Optimizer hat keine nachweisbare Parameteränderung erzeugt." }
         val afterLoss = loss(target)
         save(inputHash)
