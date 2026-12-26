@@ -130,6 +130,7 @@ object NightRunCoordinator {
             return
         }
         val trainingPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val imagePrefs = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         // Request clean stops. Services also have their own deadline at 06:00.
         runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
@@ -138,6 +139,10 @@ object NightRunCoordinator {
         runCatching {
             context.startService(Intent(context, ResearchRunService::class.java)
                 .setAction(ResearchRunService.ACTION_STOP))
+        }
+        runCatching {
+            context.startService(Intent(context, AutonomousImageTrainingService::class.java)
+                .setAction(AutonomousImageTrainingService.ACTION_STOP))
         }
 
         val internalVideoReport = File(context.filesDir, "zypher-night-reports/internal/video-$runId.json")
@@ -172,7 +177,9 @@ object NightRunCoordinator {
         val runtimeTrainingSteps = videoCheckpoint.optLong("training_steps", 0L)
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
-        val complete = videoState in listOf("completed", "completed_without_training") && researchState == "completed"
+        val imageState = imagePrefs.getString("status", "unknown") ?: "unknown"
+        val complete = videoState in listOf("completed", "completed_without_training") &&
+            researchState == "completed" && imageState in listOf("completed", "completed_without_learning")
         val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val batteryLevel = (context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
             .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -234,6 +241,8 @@ object NightRunCoordinator {
                 .put("imagesProcessed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_processed", 0))
                 .put("imagesSkipped", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_skipped", 0))
                 .put("imagesFailed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_failed", 0)))
+            .put("imageGeneration", "BLOCKED")
+            .put("videoGeneration", "BLOCKED")
             .put("mediaBudget", JSONObject()
                 .put("downloadedBytes", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes)
                 .put("downloadedMb", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes / (1024.0 * 1024.0))
