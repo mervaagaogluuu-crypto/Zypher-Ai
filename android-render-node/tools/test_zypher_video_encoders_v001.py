@@ -28,6 +28,9 @@ def main():
         "anime action, fast camera movement",
         "slow cinematic close-up",
     ])
+    # Disable Transformer dropout so this is a deterministic dtype-equivalence test.
+    # The model defaults to training mode, where two forwards use different dropout masks.
+    conditioner.eval()
     embeddings = conditioner(tokens)
     float_token_embeddings = conditioner(tokens.float())
     torch.testing.assert_close(float_token_embeddings, embeddings)
