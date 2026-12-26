@@ -15,7 +15,7 @@ import kotlin.random.Random
  * Local-only inference path for Zypher's own exported ExecuTorch modules.
  * Expected signatures:
  * conditioner.forward(int64 token_ids [1,L]) -> float condition [1,256]
- * denoiser.forward(float latents [1,4,T,H,W], float timestep [1], float condition [1,256])
+ * denoiser.forward(float latents [1,4,T,H,W], float32 timestep [1], float condition [1,256])
  *   -> predicted noise [1,4,T,H,W]
  * decoder.forward(float latents [1,4,T,H,W]) -> RGB [1,3,T,H,W], values in [-1,1].
  *
