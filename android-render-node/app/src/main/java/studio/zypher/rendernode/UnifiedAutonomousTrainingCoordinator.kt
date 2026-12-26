@@ -7,11 +7,8 @@ import java.io.File
 import java.util.UUID
 
 /**
- * Single entry point and persistent run ledger for autonomous research/video work.
- *
- * The current image learner is a local reconstruction prototype without an autonomous
- * image catalog adapter. Reports therefore mark autonomous image ingestion as NOT_IMPLEMENTED
- * rather than implying that the image pipeline ran.
+ * Single entry point, persistent run ledger and shared media budget for all autonomous workers.
+ * Image and video learners remain small CPU prototypes, not generative models.
  */
 internal object UnifiedAutonomousTrainingCoordinator {
     const val PREFS = "zypher_unified_training"
@@ -38,7 +35,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .putLong("downloaded_media_bytes", 0L)
                 .putLong("max_media_bytes", MAX_MEDIA_BYTES)
                 .putString("phase", "Initialisierung")
-                .putString("image_learning_status", "NOT_IMPLEMENTED")
+                .putString("image_learning_status", "starting")
                 .putString("image_generation_status", "BLOCKED")
                 .putString("video_generation_status", "BLOCKED")
                 .putString("last_error", "")
@@ -148,7 +145,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .edit().putString("status", "failed_partial").apply()
         unifiedPrefs.edit()
             .putString("status", if (error == null) "running" else "partial")
-            .putString("phase", if (error == null) "KI-Forschung und Videolernen laufen parallel" else "Teilstart")
+            .putString("phase", if (error == null) "KI-Forschung, Bildsuche und Videolernen laufen parallel" else "Teilstart")
             .putString("last_error", error ?: "")
             .putLong("deadline_epoch_ms", System.currentTimeMillis() + safeDuration)
             .apply()
@@ -215,6 +212,13 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val research = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
         val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         val snapshot = snapshot(context)
+        val videoCheckpointFile = File(context.filesDir, "zypher-training/streaming-checkpoint.json")
+        val videoCheckpoint = runCatching { if (videoCheckpointFile.isFile) JSONObject(videoCheckpointFile.readText()) else JSONObject() }
+            .getOrElse { JSONObject() }
+        val imageReportFile = image.getString("latest_report_path", "").takeIf { it.isNotBlank() }?.let(::File)
+        val imageReport = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
+        val researchReportFile = research.getString("latest_report_path", "").takeIf { it.isNotBlank() }?.let(::File)
+        val researchReport = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("reportType", "unified_autonomous_training")
@@ -228,17 +232,26 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .put("downloadLimitBytes", MAX_MEDIA_BYTES)
             .put("aiResearch", JSONObject()
                 .put("status", research.getString("status", "unknown"))
-                .put("progressPercent", research.getInt("progress", 0)))
+                .put("progressPercent", research.getInt("progress", 0))
+                .put("sourcesFound", researchReport.optInt("sourcesFound", 0))
+                .put("sourcesReviewed", researchReport.optInt("sourcesReviewed", 0))
+                .put("sourcesSkippedOrRejected", researchReport.optInt("sourcesSkippedOrRejected", 0))
+                .put("reportPath", research.getString("latest_report_path", "")))
             .put("imageLearning", JSONObject()
                 .put("status", image.getString("status", "unknown"))
                 .put("imagesProcessed", image.getInt("images_processed", 0))
                 .put("imagesSkipped", image.getInt("images_skipped", 0))
                 .put("imagesFailed", image.getInt("images_failed", 0))
+                .put("trainingSteps", imageReport.optLong("trainingSteps", 0L))
+                .put("checkpointReloadVerified", imageReport.optJSONArray("items")?.optJSONObject(0)?.optJSONObject("training")?.optBoolean("checkpoint_reload_verified", false) ?: false)
                 .put("reportPath", image.getString("latest_report_path", "")))
             .put("videoLearning", JSONObject()
                 .put("status", video.getString("status", "unknown"))
                 .put("progressPercent", video.getInt("progress", 0))
-                .put("trainingSteps", video.getLong("training_steps", 0L)))
+                .put("trainingSteps", videoCheckpoint.optLong("training_steps", 0L))
+                .put("checkpointSaved", videoCheckpointFile.isFile)
+                .put("modelSha256", videoCheckpoint.optString("model_sha256", ""))
+                .put("checkpointReloadVerified", videoCheckpoint.optBoolean("model_persistence_verified", false)))
             .put("imageGeneration", "BLOCKED")
             .put("videoGeneration", "BLOCKED")
             .put("semanticPromptQuality", "NOT_MEASURED")
