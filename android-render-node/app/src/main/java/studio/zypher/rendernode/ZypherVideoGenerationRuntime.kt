@@ -117,6 +117,9 @@ internal object ZypherVideoGenerationRuntime {
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
+        if (level < 0 && !charging) {
+            return "Akkustand konnte nicht zuverlässig gelesen werden. Lokale Videogenerierung bleibt vorsichtshalber gesperrt."
+        }
         if (level in 0 until MIN_BATTERY_PERCENT && !charging) {
             return "Akkustand unter 15 %. Bitte laden, bevor lokal gerendert wird."
         }
