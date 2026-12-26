@@ -22,6 +22,14 @@
 - The v0.1 architecture currently described in Python is a 3D latent diffusion denoiser. The end-to-end trainable Android path, owned conditioner/decoder training, latent preparation, optimizer, gradient execution, and real trained bundle are still missing.
 - CI success and metadata such as `trained_from_scratch=true` are not proof of training provenance or useful generation quality.
 
+## Implemented in this update branch (first executable training slice)
+
+- Added `OnDeviceImageTrainingEngine` to the existing Android app. It imports a user-selected image, extracts a compact 8×8 luminance target in memory, executes a 64-feature tanh reconstruction model, computes analytic gradients, applies SGD updates, measures the actual before/after parameter delta, and atomically saves a local checkpoint. A fresh engine instance reloads the checkpoint and verifies the model hash and step count.
+- Added a Training-page image picker and a device-local report containing input/checkpoint SHA-256, loss before/after, gradient norm/finite check, optimizer update count, changed parameter count, and reload verification.
+- Extended the existing temporal video learner to record gradient norm, finite-gradient/weight checks, and optimizer-update count. The video training checkpoint/report now records those fields alongside the existing parameter-delta and reload evidence.
+- Added a CI contract test for these code paths and wired it into the Android workflow.
+- The image prototype is a small reconstruction learner, not a generative image model. The temporal video learner remains a small frame-to-frame predictor, not the 3D diffusion model. Both currently execute training on Android CPU. Neither is GPU training proof, and neither unlocks image/video generation.
+
 ## Workstream A — Native on-device video model
 
 1. Define and version a complete Android-native training contract for the Zypher-owned conditioner, denoiser and decoder. Specify tensor layouts, dtypes, shapes, losses, optimizer state, gradient clipping, deterministic seeds and checkpoint schema.
