@@ -84,19 +84,21 @@ internal class ZypherVideoInferenceEngine(private val context: Context) {
 
         val decoded = decoder.forward(EValue.from(Tensor.fromBlob(latent, shape)))[0].toTensor()
         val rgb = decoded.dataAsFloatArray
-        val expected = 3 * frameCount * latentHeight * 8 * latentWidth * 8
-        require(rgb.size == expected && rgb.all { it.isFinite() }) {
-            "Decoder-Ausgabe entspricht nicht dem erwarteten RGB-Layout [1,3,T,H*8,W*8]."
-        }
-        val width = latentWidth * 8
-        val height = latentHeight * 8
+        // v0.1 decoder upsamples time by 2 and each spatial axis by 4.
+        val decodedFrameCount = frameCount * 2
+        val width = latentWidth * 4
+        val height = latentHeight * 4
         val plane = width * height
-        val frames = (0 until frameCount).map { frame ->
+        val expected = 3 * decodedFrameCount * plane
+        require(rgb.size == expected && rgb.all { it.isFinite() }) {
+            "Decoder-Ausgabe entspricht nicht dem erwarteten RGB-Layout [1,3,2T,H*4,W*4]."
+        }
+        val frames = (0 until decodedFrameCount).map { frame ->
             val pixels = IntArray(plane)
             for (pixel in 0 until plane) {
                 val r = ((rgb[frame * plane + pixel].coerceIn(-1f, 1f) + 1f) * 127.5f).toInt()
-                val g = ((rgb[(frameCount + frame) * plane + pixel].coerceIn(-1f, 1f) + 1f) * 127.5f).toInt()
-                val b = ((rgb[(2 * frameCount + frame) * plane + pixel].coerceIn(-1f, 1f) + 1f) * 127.5f).toInt()
+                val g = ((rgb[(decodedFrameCount + frame) * plane + pixel].coerceIn(-1f, 1f) + 1f) * 127.5f).toInt()
+                val b = ((rgb[(2 * decodedFrameCount + frame) * plane + pixel].coerceIn(-1f, 1f) + 1f) * 127.5f).toInt()
                 pixels[pixel] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
             }
             Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
