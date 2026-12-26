@@ -709,6 +709,13 @@ class MainActivity : Activity() {
         videoGenerationCard.addView(text("LOKALE ZYPHER-VIDEOGENERIERUNG", 11f, 0xFF9BAAC0.toInt()))
         videoGenerationCard.addView(text("Eigene Modellgewichte · Android-Gerät · kein Cloud-Fallback", 16f, 0xFFF4F7FB.toInt()))
         val videoGenerationStatus = text("Modellstatus wird geprüft …", 12f, 0xFF9BAAC0.toInt())
+        val videoPromptInput = EditText(this).apply {
+            hint = "Beschreibe deine Szene für Zypher …"
+            minLines = 2
+            maxLines = 4
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        lateinit var generateVideoButton: Button
         fun refreshVideoGenerationStatus() {
             val bundle = ZypherVideoGenerationRuntime.inspect(this)
             val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
@@ -720,13 +727,66 @@ class MainActivity : Activity() {
                 if (safety != null) append("\nGeräteschutz: ").append(safety)
                 append("\nRemote-Fallback: dauerhaft deaktiviert")
             }
+            if (::generateVideoButton.isInitialized) generateVideoButton.isEnabled = bundle.ready && safety == null
         }
         videoGenerationCard.addView(videoGenerationStatus)
         videoGenerationCard.addView(action("EIGENES VIDEO-MODELL PRÜFEN") {
             refreshVideoGenerationStatus()
             Toast.makeText(this, "Lokale Modellprüfung abgeschlossen.", Toast.LENGTH_SHORT).show()
         })
-        videoGenerationCard.addView(text("Die Android-Laufzeit prüft Modellherkunft, echte Trainingsschritte, Qualitätsfreigabe, SHA-256 aller Modellkomponenten sowie RAM-, Akku- und Temperaturgrenzen. Ohne verifiziertes Modellpaket wird keine Ausgabe simuliert.", 12f))
+        videoGenerationCard.addView(videoPromptInput)
+        generateVideoButton = action("LOKALES ZYPHER-VIDEO GENERIEREN") {
+            val prompt = videoPromptInput.text.toString().trim()
+            if (prompt.isBlank()) {
+                Toast.makeText(this, "Bitte zuerst einen Szenen-Prompt eingeben.", Toast.LENGTH_SHORT).show()
+                return@action
+            }
+            val bundle = ZypherVideoGenerationRuntime.inspect(this)
+            val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
+            if (!bundle.ready || safety != null) {
+                refreshVideoGenerationStatus()
+                return@action
+            }
+            generateVideoButton.isEnabled = false
+            videoGenerationStatus.text = "Lokale ExecuTorch-Inferenz läuft …"
+            worker.execute {
+                var generatedFrames: List<android.graphics.Bitmap> = emptyList()
+                try {
+                    val generated = ZypherVideoInferenceEngine(this).generate(
+                        prompt = prompt,
+                        frameCount = 4,
+                        latentHeight = 18,
+                        latentWidth = 32,
+                        seed = System.currentTimeMillis(),
+                        diffusionSteps = 20
+                    )
+                    generatedFrames = generated.frames
+                    val outputDirectory = File(filesDir, "zypher-generated").apply { mkdirs() }
+                    val outputFile = File(outputDirectory, "zypher-${System.currentTimeMillis()}.mp4")
+                    val exported = ZypherVideoMp4Exporter.export(generatedFrames, outputFile, fps = 12)
+                    runOnUiThread {
+                        videoGenerationStatus.text = "LOKALE GENERIERUNG ABGESCHLOSSEN\n${exported.width}×${exported.height} · ${exported.frames} Frames · ${exported.fps} FPS\nDatei: ${exported.file.absolutePath}\nInferenz: ${generated.elapsedMs} ms · Seed: ${generated.seed}"
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", exported.file)
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "video/mp4"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(share, "Zypher-Video teilen"))
+                    }
+                } catch (error: Throwable) {
+                    runOnUiThread {
+                        videoGenerationStatus.text = "LOKALE GENERIERUNG FEHLGESCHLAGEN\n${error.message ?: error.javaClass.simpleName}\nKein Ersatzvideo wurde erzeugt."
+                    }
+                } finally {
+                    generatedFrames.forEach { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+                    runOnUiThread { refreshVideoGenerationStatus() }
+                }
+            }
+        }
+        generateVideoButton.isEnabled = false
+        videoGenerationCard.addView(generateVideoButton)
+        videoGenerationCard.addView(text("Der erste echte lokale Test ist auf 128×72 Pixel, 8 Frames und 12 FPS begrenzt. Die App prüft Modellherkunft, Trainingsschritte, Qualitätsfreigabe, SHA-256, RAM, Akku und Temperatur. Ohne trainiertes Modellpaket bleibt die Generierung gesperrt; es wird kein Ersatzvideo simuliert.", 12f))
         refreshVideoGenerationStatus()
         studioContent.addView(videoGenerationCard)
 
