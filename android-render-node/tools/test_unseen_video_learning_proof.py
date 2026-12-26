@@ -20,6 +20,8 @@ def main():
         ".after.json",
         "Vorher-Baseline fehlt",
         "Modellhash ist unverändert",
+        "assertTrainingAllowed",
+        "darf nicht als Trainingsmaterial verwendet werden",
         "improvedVsBefore",
         "StandardCopyOption.ATOMIC_MOVE",
     ):
