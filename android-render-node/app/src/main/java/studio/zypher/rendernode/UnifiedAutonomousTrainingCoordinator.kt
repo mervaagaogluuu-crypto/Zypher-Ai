@@ -192,7 +192,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         if (video.getString("run_id", "") != runId || research.getString("run_id", "") != runId ||
             image.getString("run_id", "") != runId) return
-        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "failed", "failed_partial", "budget_exhausted")
+        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted")
         val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
         if (states.any { it !in terminal }) return
         val successful = video.getString("status", "") == "completed" &&
