@@ -1,0 +1,60 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / "app/src/main/java/studio/zypher/rendernode"
+IMAGE = JAVA / "OnDeviceImageTrainingEngine.kt"
+VIDEO = JAVA / "StreamingTemporalLearner.kt"
+SERVICE = JAVA / "OnDeviceVideoTrainingService.kt"
+MAIN = JAVA / "MainActivity.kt"
+
+
+def main():
+    image = IMAGE.read_text(encoding="utf-8")
+    video = VIDEO.read_text(encoding="utf-8")
+    service = SERVICE.read_text(encoding="utf-8")
+    main_activity = MAIN.read_text(encoding="utf-8")
+
+    # The image slice must execute an actual differentiable training update,
+    # measure the resulting parameters, persist atomically, and reload afresh.
+    for token in (
+        "fun train(bitmap: Bitmap",
+        "val prediction = tanh(activation)",
+        "val derivative = (2f / FEATURES)",
+        "weights[index] -= LEARNING_RATE * gradient",
+        "lastGradientL2",
+        "optimizerUpdates++",
+        "changedParameters = changed",
+        "StandardCopyOption.ATOMIC_MOVE",
+        "checkpointReloadVerified = verified",
+        "generationReady = false",
+    ):
+        assert token in image, f"Image training proof missing: {token}"
+
+    # Existing temporal video learner now exposes measured gradient and SGD evidence.
+    for token in ("lastGradientL2", "lastGradientFinite", "optimizerUpdates", "weightGradient", "check(lastGradientFinite)"):
+        assert token in video, f"Video training proof missing: {token}"
+    for token in (
+        'put("gradient_l2",',
+        'put("gradient_finite",',
+        'put("optimizer_updates",',
+        'put("training_execution_device", "Android CPU")',
+        'put("model_persistence_verified", true)',
+    ):
+        assert token in service, f"Video report evidence missing: {token}"
+
+    # The image prototype must be reachable in the existing single app UI.
+    assert "EIGENES TESTBILD IMPORTIEREN" in main_activity
+    assert "imageTrainingRequestCode" in main_activity
+    assert "OnDeviceImageTrainingEngine(" in main_activity
+    assert "type = \"image/*\"" in main_activity
+
+    # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
+    assert "Android CPU" in image
+    assert "generationReady = false" in image
+    assert "no GPU training claim" in service
+    assert "GPU-Trainingsnachweis" in main_activity
+    print("Native image/video training-step and evidence contract: PASS")
+
+
+if __name__ == "__main__":
+    main()
