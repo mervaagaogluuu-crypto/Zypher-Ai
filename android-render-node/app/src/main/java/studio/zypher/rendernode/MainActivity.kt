@@ -1096,13 +1096,16 @@ class MainActivity : Activity() {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Trainingsdatensatz kennzeichnen")
                 .setItems(arrayOf(
-                    "Qualitätsvergleich · wird trainiert",
-                    "Normales Testvideo · wird trainiert"
+                    "Trainingsvideo · wird trainiert",
+                    "Normales Testvideo · wird trainiert",
+                    "Unbekanntes Prüfvideo · Vorher-Baseline (nicht trainieren)",
+                    "Dasselbe Prüfvideo · Nachher-Vergleich (nicht trainieren)"
                 )) { _, selected ->
-                    pendingLocalDatasetRole = if (selected == 0) {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
-                    } else {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
+                    pendingLocalDatasetRole = when (selected) {
+                        2 -> OnDeviceVideoTrainingService.DATASET_ROLE_HOLDOUT_BEFORE
+                        3 -> OnDeviceVideoTrainingService.DATASET_ROLE_HOLDOUT_AFTER
+                        0 -> OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
+                        else -> OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
                     }
                     val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -1140,7 +1143,7 @@ class MainActivity : Activity() {
             11f, 0xFF9BAAC0.toInt()
         ))
         onDeviceCard.addView(text(
-            "Qualitätsvergleich speichert eine eigene Kohortenkennung. Die unabhängigen Frame-Paare werden separat zurückgehalten und vor/nach dem Training verglichen.",
+            "Echte Lernprüfung: Zuerst ein unbekanntes Prüfvideo als Vorher-Baseline messen. Danach ausschließlich mit anderen Videos trainieren. Anschließend exakt dieselbe Prüfdatei erneut als Nachher-Vergleich messen. Das Prüfvideo wird in beiden Phasen vollständig vom Training ausgeschlossen; Video-SHA-256, Modell-SHA-256, MSE und Verbesserung werden unveränderlich protokolliert.",
             11f, 0xFF9BAAC0.toInt()
         ))
 
