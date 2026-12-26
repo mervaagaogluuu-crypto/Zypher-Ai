@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,6 +27,7 @@ internal class AutonomousImageTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
     private var thread: Thread? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -35,6 +37,11 @@ internal class AutonomousImageTrainingService : Service() {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Zypher Bildlernen", NotificationManager.IMPORTANCE_LOW))
         }
         startForeground(NOTIFICATION_ID, notification("Autonomes Bildlernen wird vorbereitet"))
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:AutonomousImageLearning").apply {
+            setReferenceCounted(false)
+            acquire(6L * 60L * 60L * 1000L + 60_000L)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,6 +81,13 @@ internal class AutonomousImageTrainingService : Service() {
             val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             check(battery < 0 || battery >= 20) { "Bildtraining pausiert: Akku unter 20 %." }
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+                throw IllegalStateException("Bildtraining pausiert: Gerät ist zu heiß.")
+            }
+            check(filesDir.usableSpace >= 84L * 1024L * 1024L) {
+                "Bildtraining pausiert: weniger als 64 MB Speicherreserve plus 20 MB Downloadplatz."
+            }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
@@ -164,6 +178,8 @@ internal class AutonomousImageTrainingService : Service() {
             tempDir.listFiles()?.forEach { it.delete() }
             active = false
             if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
@@ -196,6 +212,9 @@ internal class AutonomousImageTrainingService : Service() {
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet 20 MB.")
+                        if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
+                            throw IllegalStateException("Bilddownload pausiert: 64-MB-Speicherreserve bleibt geschützt.")
+                        }
                         if (!UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, count.toLong())) {
                             throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit erreicht.")
                         }
@@ -268,6 +287,14 @@ internal class AutonomousImageTrainingService : Service() {
             else Notification.Builder(this)
         return builder.setContentTitle("Zypher AI · Bildtraining").setContentText(message)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
+    }
+
+    override fun onDestroy() {
+        cancelled.set(true)
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
