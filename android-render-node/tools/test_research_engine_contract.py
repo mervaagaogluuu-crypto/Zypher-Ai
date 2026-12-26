@@ -14,7 +14,7 @@ checks = {
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
     "repository/model source URLs are retained": 'url = item.optString("html_url")' in source and 'url = "https://huggingface.co/$id"' in source,
     "research metadata is persisted atomically on device": "AtomicFile(destination)" in source and '"research-catalog.json"' in source,
-    "engine never downloads weights or executes candidate code": "metadata_only" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
+    "engine never downloads weights or executes candidate code": "No candidate code or model weights are executed or downloaded." in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source and "model.safetensors" not in source,
     "provider results are deduplicated": "distinctBy" in source,
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
@@ -23,10 +23,10 @@ checks = {
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
-    "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
-    "fresh discoveries are compared against a catalog snapshot from run start": "knownAtRunStart = knownSourceIds.toSet()" in source and "knownAtRunStart.contains(key)" in source,
-    "repeated discoveries within one run are deduplicated instead of counted as rejected": "skippedKnownIds += key" in source and "skippedKnownIds.size" in source and "skippedKnown++" not in source,
-    "report distinguishes previously known sources from rejected sources": '"sourcesPreviouslyKnown"' in source and '"sourcesSkippedOrRejected", skippedKnownIds.size' in source,
+    "known catalog sources remain eligible until a verified training checkpoint exists": "pendingCandidates.values.forEach" in source and "learnedSourceIds.contains(key)" in source and "knownAtRunStart.contains" not in source,
+    "fresh discoveries are merged into the persistent backlog": "knownAtRunStart = pendingCandidates.keys.toSet()" in source and "pendingCandidates[key] = candidate" in source,
+    "repeated discoveries and training attempts are deduplicated": "observed.putIfAbsent(key, candidate)" in source and "contentIngestion.containsKey(key)" in source and "learnedSourceIds.contains(key)" in source,
+    "report distinguishes catalog history from rejected sources": '"sourcesPreviouslyKnown", knownAtRunStart.size' in source and '"sourcesSkippedOrRejected", contentIngestion.values.count' in source,
     "catalog preserves prior source records across scans": "mergedCatalog" in source and "mergedCatalog.values" in source and "research-catalog.json" in source,
     "GitHub discovery rotates through result pages instead of fetching page one repeatedly": "page = (discoveryCycle % 10) + 1" in source and "&page=$page" in source,
     "Hugging Face discovery alternates supported metadata sort orders": 'sort = if (discoveryCycle % 2 == 0) "lastModified" else "likes"' in source,
