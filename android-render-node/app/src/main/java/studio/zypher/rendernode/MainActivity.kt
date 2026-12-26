@@ -800,9 +800,53 @@ class MainActivity : Activity() {
             val reports = File(filesDir, "zypher-research/reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
                 ?.sortedByDescending { it.lastModified() }.orEmpty()
-            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Bericht konnte nicht gelesen werden: ${error.message}" } }
-                ?: "Noch kein Abschluss- oder Teilbericht vorhanden."
-            AlertDialog.Builder(this).setTitle("Letzter KI-Forschungsbericht").setMessage(details)
+            val source = reports.firstOrNull()
+            val details = source?.let { file ->
+                runCatching {
+                    val report = JSONObject(file.readText())
+                    val model = report.optJSONObject("textModel") ?: JSONObject()
+                    val technical = report.optJSONArray("technicalAnalysis") ?: JSONArray()
+                    val ingestion = report.optJSONArray("contentIngestion") ?: JSONArray()
+                    val errors = report.optJSONArray("errors") ?: JSONArray()
+                    val skippedReasons = linkedSetOf<String>()
+                    for (index in 0 until ingestion.length()) {
+                        val item = ingestion.optJSONObject(index) ?: continue
+                        if (item.optString("state") in setOf("BLOCKED", "SKIPPED", "FAILED")) {
+                            val reason = item.optString("reason").ifBlank { item.optString("message") }
+                            if (reason.isNotBlank()) skippedReasons += reason
+                        }
+                    }
+                    val errorSummary = (0 until minOf(errors.length(), 2)).map { errors.optString(it) }
+                        .filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "Keine" }
+                    val elapsed = report.optLong("actualElapsedMs", 0L)
+                    val requested = report.optLong("requestedDurationMs", 0L)
+                    fun duration(ms: Long): String {
+                        val seconds = ms.coerceAtLeast(0L) / 1000L
+                        return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600L, (seconds % 3600L) / 60L, seconds % 60L)
+                    }
+                    buildString {
+                        append("KI-FORSCHUNGSBERICHT · ").append(report.optString("status", "unbekannt")).append("\n")
+                        append("1. Quellen gefunden: ").append(report.optInt("sourcesFound")).append("\n")
+                        append("2. Quellen geprüft: ").append(report.optInt("sourcesReviewed")).append("\n")
+                        append("3. Bereits bekannte Quellen: ").append(report.optInt("sourcesPreviouslyKnown")).append("\n")
+                        append("4. Übersprungen / abgelehnt: ").append(report.optInt("sourcesSkippedOrRejected"))
+                        if (skippedReasons.isNotEmpty()) append(" · ").append(skippedReasons.take(2).joinToString("; "))
+                        append("\n")
+                        append("5. Technische Analysen: ").append(technical.length()).append(" · öffentliche Metadaten-Heuristik").append("\n")
+                        append("6. Extrahierte Trainingsbeispiele: ").append(report.optInt("validatedLearningExamples")).append("\n")
+                        append("7. Trainingsschritte: ").append(model.optLong("trainingSteps", 0L)).append("\n")
+                        append("8. Checkpoint gespeichert und verifiziert: ")
+                            .append(if (report.optBoolean("textModelCheckpointVerified", false)) "JA" else "NEIN / NICHT NACHGEWIESEN")
+                        append("\n")
+                        append("9. Fehler: ").append(errors.length()).append(" · ").append(errorSummary).append("\n")
+                        append("10. Laufzeit: ").append(duration(elapsed))
+                        if (requested > 0L) append(" / geplant ").append(duration(requested))
+                        append("\n")
+                        append("Modell: kleiner Themenklassifikator, kein Sprachmodell oder Videogenerator.")
+                    }
+                }.getOrElse { error -> "Bericht konnte nicht gelesen werden: ${error.message}" }
+            } ?: "Noch kein Abschluss- oder Teilbericht vorhanden."
+            AlertDialog.Builder(this).setTitle("KI-Forschungsbericht · Kurzfassung").setMessage(details)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
