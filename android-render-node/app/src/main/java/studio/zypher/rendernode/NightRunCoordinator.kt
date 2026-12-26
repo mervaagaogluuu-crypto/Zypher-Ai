@@ -27,7 +27,7 @@ object NightRunCoordinator {
 
     fun schedule(context: Context, startIfInWindow: Boolean = false) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("enabled", false)) {
+        if (!prefs.getBoolean("enabled", true)) {
             cancelAlarm(context, ACTION_START, START_REQUEST)
             cancelAlarm(context, ACTION_FINISH, FINISH_REQUEST)
             return

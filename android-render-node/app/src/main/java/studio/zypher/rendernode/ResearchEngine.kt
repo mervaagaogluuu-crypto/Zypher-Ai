@@ -16,8 +16,8 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 /**
- * Metadata-only research discovery. It never downloads model weights or executes source code.
- * Call discover() from a worker thread; all network responses are size- and time-bounded.
+ * Public-source research and bounded on-device text learning. It never downloads model
+ * weights or executes source code. Call discover()/runTimed() from a worker thread.
  */
 object ResearchEngine {
     private const val MAX_RESPONSE_BYTES = 1_500_000
@@ -59,7 +59,7 @@ object ResearchEngine {
         fun toJson(): JSONObject = JSONObject()
             .put("schemaVersion", 1)
             .put("engine", "Zypher Research Engine")
-            .put("mode", "metadata_only")
+            .put("mode", "public_source_discovery")
             .put("candidateCount", candidates.size)
             .put("approvedCount", candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" })
             .put("reviewRequiredCount", candidates.count { it.licenseStatus == "REVIEW_REQUIRED" })
@@ -100,7 +100,7 @@ object ResearchEngine {
         val bytes = JSONObject()
             .put("schemaVersion", 2)
             .put("createdAtEpochMs", System.currentTimeMillis())
-            .put("mode", "metadata_only")
+            .put("mode", "catalog_with_content_ingestion")
             .put("candidateCount", mergedCatalog.size)
             .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
             .put("lastScanErrors", JSONArray(errors))
@@ -161,9 +161,8 @@ object ResearchEngine {
     }
 
     /**
-     * Runs bounded, resumable metadata research on-device. This deliberately does not
-     * download model weights, archives, or execute third-party code. Technical signals
-     * are extracted from public descriptions/model metadata and are labelled preliminary.
+     * Runs bounded, resumable public-source research and weakly-supervised text-model
+     * training on-device. It never downloads model weights or executes third-party code.
      * A durable report is written after every discovery cycle and on interruption.
      */
     fun runTimed(
@@ -182,25 +181,82 @@ object ResearchEngine {
         val deadline = startedElapsed + durationMs
         val reviewed = linkedMapOf<String, Candidate>()
         val observed = linkedMapOf<String, Candidate>()
+        val contentIngestion = linkedMapOf<String, JSONObject>()
+        val textLearner = ResearchTextLearner(File(filesDir, "zypher-research/model"))
         var discoveryResultsReceived = 0
         var repeatedObservations = 0
         val errors = linkedSetOf<String>()
-        val knownSourceIds = linkedSetOf<String>()
         val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
+        val pendingCandidates = linkedMapOf<String, Candidate>()
         if (catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
             for (index in 0 until previous.length()) {
                 val item = previous.optJSONObject(index) ?: continue
-                val provider = item.optString("provider")
-                val id = item.optString("id")
-                if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
+                val candidate = candidateFromJson(item) ?: continue
+                pendingCandidates["${candidate.provider}:${candidate.id}"] = candidate
             }
         }
-        // Snapshot the catalog before the first discovery call. discover() merges newly
-        // fetched candidates into the catalog, so consulting the live set afterwards
-        // incorrectly classifies every fresh result as already known.
-        val knownAtRunStart = knownSourceIds.toSet()
-        val skippedKnownIds = linkedSetOf<String>()
+        // A catalog entry is not proof of learning. Keep a separate durable ledger
+        // and migrate verified source IDs from existing reports before processing the
+        // catalog backlog, so old discoveries are neither lost nor trained twice.
+        val knownAtRunStart = pendingCandidates.keys.toSet()
+        val learnedSourceIds = linkedSetOf<String>()
+        val ledgerFile = File(filesDir, "zypher-research/source-learning-ledger.json")
+        if (ledgerFile.isFile) runCatching {
+            val ledger = JSONObject(ledgerFile.readText(StandardCharsets.UTF_8)).optJSONArray("learnedSources") ?: JSONArray()
+            for (index in 0 until ledger.length()) {
+                val item = ledger.optJSONObject(index) ?: continue
+                if (item.optString("state") == "CHECKPOINT_VERIFIED") learnedSourceIds += item.optString("sourceId")
+            }
+        }
+        listOf("reports", "night-internal").forEach { folder ->
+            File(filesDir, "zypher-research/$folder").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.forEach { reportFile ->
+                    runCatching {
+                        val entries = JSONObject(reportFile.readText(StandardCharsets.UTF_8)).optJSONArray("contentIngestion") ?: JSONArray()
+                        for (index in 0 until entries.length()) {
+                            val item = entries.optJSONObject(index) ?: continue
+                            val sourceId = item.optString("sourceId")
+                            if (sourceId.isNotBlank() && item.optString("trainingState") == "TRAINED" &&
+                                item.optString("checkpointState") == "CHECKPOINT_VERIFIED" && item.optBoolean("checkpointVerified")) {
+                                learnedSourceIds += sourceId
+                            }
+                        }
+                    }
+                }
+        }
+        fun persistLearningLedger(sourceId: String, result: ResearchTextLearner.Result) {
+            val existing = runCatching {
+                JSONObject(ledgerFile.readText(StandardCharsets.UTF_8)).optJSONArray("learnedSources") ?: JSONArray()
+            }.getOrDefault(JSONArray())
+            val byId = linkedMapOf<String, JSONObject>()
+            for (index in 0 until existing.length()) {
+                val item = existing.optJSONObject(index) ?: continue
+                val id = item.optString("sourceId")
+                if (id.isNotBlank()) byId[id] = item
+            }
+            byId[sourceId] = JSONObject()
+                .put("sourceId", sourceId)
+                .put("state", "CHECKPOINT_VERIFIED")
+                .put("verifiedAtEpochMs", System.currentTimeMillis())
+                .put("checkpointReloadHash", result.reloadHash)
+                .put("examplesAccepted", result.acceptedExamples)
+                .put("trainingStepsAdded", result.stepsAdded)
+            val atomic = AtomicFile(ledgerFile)
+            var stream: java.io.FileOutputStream? = null
+            try {
+                stream = atomic.startWrite()
+                stream.write(JSONObject()
+                    .put("schemaVersion", 1)
+                    .put("learnedSources", JSONArray().apply { byId.values.forEach { put(it) } })
+                    .toString(2).toByteArray(StandardCharsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (failure: Throwable) {
+                if (stream != null) atomic.failWrite(stream)
+                throw failure
+            }
+        }
         var cycles = 0
         var interrupted = false
         var status = "completed"
@@ -241,19 +297,28 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", observedCandidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sourcesSkippedOrRejected", skippedKnownIds.size)
-                .put("sourcesPreviouslyKnown", skippedKnownIds.size)
+                .put("sourcesSkippedOrRejected", contentIngestion.values.count { it.optString("state") in setOf("BLOCKED", "SKIPPED", "FAILED") })
+                .put("sourcesPreviouslyKnown", knownAtRunStart.size)
+                .put("verifiedLearnedSourceIds", JSONArray(learnedSourceIds.sorted()))
+                .put("learningLedgerPath", ledgerFile.absolutePath)
                 .put("discoveryResultsReceived", discoveryResultsReceived)
                 .put("sourcesRepeatedWithinRun", repeatedObservations)
                 .put("sourcesRequiringLicenseReview", observedCandidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
                 .put("licenseAndProvenance", JSONArray().apply { observedCandidates.forEach { put(it.toJson()) } })
                 .put("technicalAnalysis", technical)
+                .put("contentIngestion", JSONArray().apply { contentIngestion.values.forEach { put(it) } })
+                .put("sourcesContentExtracted", contentIngestion.values.count { it.optString("contentState") == "CONTENT_EXTRACTED" })
+                .put("validatedLearningExamples", contentIngestion.values.sumOf { it.optInt("exampleCount", 0) })
+                .put("sourcesTrainingBlocked", contentIngestion.values.count { it.optString("trainingState") == "BLOCKED" })
+                .put("sourcesLearned", contentIngestion.values.count { it.optString("trainingState") == "TRAINED" && it.optString("checkpointState") == "CHECKPOINT_VERIFIED" && it.optBoolean("checkpointVerified") })
+                .put("textModel", JSONObject(textLearner.status()))
+                .put("textModelCheckpointVerified", contentIngestion.values.any { it.optString("trainingState") == "TRAINED" } && contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optString("checkpointState") == "CHECKPOINT_VERIFIED" && it.optBoolean("checkpointVerified") })
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Metadata-first research only. Technical signals are heuristic, not verified architecture claims. Model weights and executable source code are never downloaded or run.")
+                .put("scopeNote", "Public README/Model-Card content is fetched with strict HTTPS host, timeout and byte limits. Source-attributed weakly-labelled examples train a small on-device multi-label text classifier; its atomic checkpoint is reloaded and SHA-256 verified before a source is counted as learned. This is not a language model or a text-to-video generator. No candidate code or model weights are executed or downloaded.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -300,14 +365,44 @@ object ResearchEngine {
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (observed.putIfAbsent(key, candidate) != null) repeatedObservations++
-                        if (knownAtRunStart.contains(key)) {
-                            skippedKnownIds += key
-                        } else {
-                            // A source discovered in this run is reviewed once. Repeated
-                            // appearances in later cycles are deduplicated, not rejected.
-                            reviewed.putIfAbsent(key, candidate)
-                            knownSourceIds += key
+                        pendingCandidates[key] = candidate
+                    }
+                    // Drain the persistent catalog backlog, not only this cycle's
+                    // fresh search results. A source is skipped only after a verified
+                    // training checkpoint exists, never merely because it was catalogued.
+                    pendingCandidates.values.forEach { candidate ->
+                        val key = "${candidate.provider}:${candidate.id}"
+                        if (learnedSourceIds.contains(key) || contentIngestion.containsKey(key) ||
+                            candidate.licenseStatus != "APPROVED_FOR_REVIEW" || contentIngestion.size >= 12) return@forEach
+                        reviewed[key] = candidate
+                        val ingestion = ResearchContentPipeline.extract(candidate.provider, candidate.id, candidate.licenseStatus)
+                        if (ingestion.optString("state") == "DATASET_CREATED") {
+                            val examples = ingestion.optJSONArray("examples") ?: JSONArray()
+                            val training = textLearner.trainSource(key, examples)
+                            val stages = ingestion.optJSONArray("stages") ?: JSONArray()
+                            stages.put(if (training.verified) "TRAINED" else "FAILED")
+                            if (training.verified) stages.put("CHECKPOINT_VERIFIED")
+                            ingestion
+                                .put("stages", stages)
+                                .put("trainingState", if (training.verified) "TRAINED" else "FAILED")
+                                .put("checkpointState", if (training.verified) "CHECKPOINT_VERIFIED" else "FAILED")
+                                .put("trainingExamplesAccepted", training.acceptedExamples)
+                                .put("trainingStepsAdded", training.stepsAdded)
+                                .put("changedParameters", training.changedParameters)
+                                .put("parameterCount", training.parameterCount)
+                                .put("modelHashBefore", training.beforeHash)
+                                .put("modelHashAfter", training.afterHash)
+                                .put("checkpointReloadHash", training.reloadHash)
+                                .put("checkpointBytes", training.checkpointBytes)
+                                .put("checkpointVerified", training.verified)
+                                .put("trainingReason", if (training.verified) "Validierte Beispiele haben Modellparameter verändert; atomarer Checkpoint wurde neu geladen und SHA-256 stimmt überein." else "Keine verifizierte Parameteränderung oder Checkpoint-Wiederladung; Quelle wird nicht als gelernt gezählt.")
+                            ingestion.put("state", if (training.verified) "CHECKPOINT_VERIFIED" else "FAILED")
+                            if (training.verified) {
+                                learnedSourceIds += key
+                                persistLearningLedger(key, training)
+                            }
                         }
+                        contentIngestion[key] = ingestion
                     }
                     errors.addAll(report.errors)
                 }.onFailure { errors += safeError(it) }
@@ -337,6 +432,23 @@ object ResearchEngine {
             onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
         }
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
+    }
+
+    private fun candidateFromJson(item: JSONObject): Candidate? {
+        val provider = item.optString("provider")
+        val id = item.optString("id")
+        if (provider !in setOf("github", "huggingface") || id.isBlank()) return null
+        return Candidate(
+            provider = provider,
+            id = id,
+            title = item.optString("title"),
+            url = item.optString("url"),
+            license = item.optString("license"),
+            licenseStatus = item.optString("licenseStatus", "REVIEW_REQUIRED"),
+            updatedAt = item.optString("updatedAt"),
+            stars = item.optInt("stars"),
+            summary = item.optString("summary")
+        )
     }
 
     private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {

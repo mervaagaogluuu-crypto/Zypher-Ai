@@ -51,20 +51,53 @@ internal object Core040AdvancedExperimentRunner {
         val learner = StreamingTemporalLearner(root)
         val initial = learner.captureSnapshot()
         val previousState = runCatching { if (runner.isFile) JSONObject(runner.readText()) else JSONObject() }.getOrDefault(JSONObject())
-        val completed = previousState.optJSONArray("completed") ?: JSONArray()
-        val completedIds = (0 until completed.length()).map { completed.optInt(it) }.toSet()
+        val completedIds = mutableSetOf<Int>()
+        val executedIds = mutableSetOf<Int>()
+        val passedIds = mutableSetOf<Int>()
+        val failedIds = mutableSetOf<Int>()
+        val partialIds = mutableSetOf<Int>()
         val reports = JSONArray()
+
+        // Recover persisted results first. Existing FAIL/PARTIAL reports are
+        // evidence from the prior run, not permission to repeat the experiment.
+        for (stage in stages) {
+            val reportFile = File(root, "experiment-${stage.id}.json")
+            if (!reportFile.isFile) continue
+            val priorReport = runCatching { JSONObject(reportFile.readText()) }.getOrNull() ?: continue
+            if (priorReport.optInt("experiment", -1) != stage.id) continue
+            reports.put(priorReport)
+            executedIds.add(stage.id)
+            when (priorReport.optString("status")) {
+                "PASS" -> { completedIds.add(stage.id); passedIds.add(stage.id) }
+                "FAIL" -> { completedIds.add(stage.id); failedIds.add(stage.id) }
+                "PARTIAL" -> partialIds.add(stage.id)
+            }
+        }
+        // Migrate old state files whose completed list contained PASS stages only.
+        val legacyCompleted = previousState.optJSONArray("completed")
+        if (legacyCompleted != null) {
+            for (index in 0 until legacyCompleted.length()) {
+                val id = legacyCompleted.optInt(index, -1)
+                if (id in stages.map { it.id } && id !in executedIds) completedIds.add(id)
+            }
+        }
         var suiteStatus = "PASS"
         val battery = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (battery in 1..14 || power.isPowerSaveMode) {
             return JSONObject().put("status", "PARTIAL").put("reason", "Battery unter 15 % oder Energiesparmodus aktiv.")
-                .put("completed", completed).put("sourceCheckpointSha256", sourceHash)
+                .put("completedExperimentIds", JSONArray(completedIds.sorted()))
+                .put("executedExperimentIds", JSONArray(executedIds.sorted()))
+                .put("passedExperimentIds", JSONArray(passedIds.sorted()))
+                .put("failedExperimentIds", JSONArray(failedIds.sorted()))
+                .put("partialExperimentIds", JSONArray(partialIds.sorted()))
+                .put("sourceCheckpointSha256", sourceHash)
         }
 
         for (stage in stages) {
-            if (stage.id in completedIds) continue
+            if (stage.id in executedIds) continue
+            if (failedIds.isNotEmpty()) break
             if (cancelled.get()) { suiteStatus = "PARTIAL"; break }
             val thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
             if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) {
@@ -162,18 +195,43 @@ internal object Core040AdvancedExperimentRunner {
                 .put("sourceCheckpointSha256", sourceHash).put("status", status)
                 .put("capabilityScope", "synthetic 64x64 frame prediction only; not video generation or semantic understanding")
             reports.put(stageReport)
-            if (status == "PASS") completed.put(stage.id)
-            runner.writeText(JSONObject().put("completed", completed).put("lastExperiment", stage.id).toString())
+            executedIds.add(stage.id)
+            when (status) {
+                "PASS" -> { completedIds.add(stage.id); passedIds.add(stage.id) }
+                "FAIL" -> { completedIds.add(stage.id); failedIds.add(stage.id) }
+                "PARTIAL" -> partialIds.add(stage.id)
+            }
+            runner.writeText(
+                JSONObject()
+                    .put("completed", JSONArray(completedIds.sorted()))
+                    .put("executed", JSONArray(executedIds.sorted()))
+                    .put("passed", JSONArray(passedIds.sorted()))
+                    .put("failed", JSONArray(failedIds.sorted()))
+                    .put("partial", JSONArray(partialIds.sorted()))
+                    .put("lastExperiment", stage.id)
+                    .toString()
+            )
             File(root, "experiment-${stage.id}.json").writeText(stageReport.toString(2))
             // PARTIAL is recorded but does not suppress later stage diagnostics.
             // A hard FAIL still stops the dependent curriculum.
             if (status == "FAIL") break
         }
         val finalSnapshot = learner.captureSnapshot()
+        suiteStatus = when {
+            failedIds.isNotEmpty() -> "FAIL"
+            partialIds.isNotEmpty() || completedIds.size < stages.size -> "PARTIAL"
+            passedIds.size == stages.size -> "PASS"
+            else -> "PARTIAL"
+        }
         val suite = JSONObject()
             .put("suite", "zypher-core-040-experiments-106-115")
             .put("status", suiteStatus).put("experiments", reports)
-            .put("completedExperimentIds", completed).put("sourceCheckpointSha256", sourceHash)
+            .put("completedExperimentIds", JSONArray(completedIds.sorted()))
+            .put("executedExperimentIds", JSONArray(executedIds.sorted()))
+            .put("passedExperimentIds", JSONArray(passedIds.sorted()))
+            .put("failedExperimentIds", JSONArray(failedIds.sorted()))
+            .put("partialExperimentIds", JSONArray(partialIds.sorted()))
+            .put("sourceCheckpointSha256", sourceHash)
             .put("initialIsolatedCheckpointSha256", initial.sha256)
             .put("finalCheckpointSha256", finalSnapshot.sha256)
             .put("finalReloadVerified", StreamingTemporalLearner(root).captureSnapshot().sha256 == finalSnapshot.sha256)

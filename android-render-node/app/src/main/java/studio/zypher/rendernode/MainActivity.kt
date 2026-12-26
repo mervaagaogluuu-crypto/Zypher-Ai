@@ -837,6 +837,7 @@ class MainActivity : Activity() {
             }.getOrElse { JSONObject() }
             val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
             val currentSnapshot = learner.captureSnapshot()
+            val researchTextStatus = runCatching { ResearchTextLearner(File(filesDir, "zypher-research/model")).status() }.getOrElse { mapOf("loadError" to (it.message ?: "Checkpoint konnte nicht geladen werden")) }
             val savedHash = checkpoint.optString("model_sha256", "")
             val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
             val experimentDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
@@ -856,6 +857,14 @@ class MainActivity : Activity() {
                 append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n\n")
+                append("FORSCHUNGS-TEXTMODELL · CORE 0.42\n")
+                append("Modell: ").append(researchTextStatus["model"] ?: "nicht verfügbar").append("\n")
+                append("Parameter: ").append(researchTextStatus["parameterCount"] ?: "–").append("\n")
+                append("Trainingsschritte: ").append(researchTextStatus["trainingSteps"] ?: "–").append("\n")
+                append("Verarbeitete Beispiele: ").append(researchTextStatus["examplesSeen"] ?: "–").append("\n")
+                append("Checkpointgröße: ").append(researchTextStatus["checkpointBytes"] ?: "–").append(" Bytes\n")
+                append("Checkpoint-SHA-256: ").append(researchTextStatus["checkpointSha256"] ?: researchTextStatus["loadError"] ?: "nicht verfügbar").append("\n")
+                append("Einordnung: schwach überwachter Themenklassifikator, kein Sprachmodell und kein Text-zu-Video-Generator.\n\n")
                 append("PRIMÄRES MODELL · EXECUTORCH / VULKAN\n")
                 append("Modelltyp: 64×64 temporaler Luminanz-Prädiktor (Kotlin-On-Device-Learner)\n")
                 append("ExecuTorch-PTE für diesen Checkpoint: NICHT VORHANDEN\n")
@@ -880,34 +889,10 @@ class MainActivity : Activity() {
                 }.show()
         })
         val nightRunPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-        val nightRunEnabled = nightRunPrefs.getBoolean("enabled", false)
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · GEMEINSAME AKTIVIERUNG", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Ein Schalter aktiviert Videolernen und öffentliche KI-Forschung gemeinsam. Danach laufen beide Aufgaben täglich von 00:00 bis 06:00 Uhr (Europe/Berlin). WLAN wird standardmäßig verwendet; Android-Energiesparregeln können den Start verzögern.", 12f))
-        onDeviceCard.addView(action(if (nightRunEnabled) "NACHTLAUF AKTIV · DEAKTIVIEREN" else "NACHTLAUF AKTIVIEREN") {
-            val prefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-            val enabled = prefs.getBoolean("enabled", false)
-            if (!enabled) {
-                AlertDialog.Builder(this)
-                    .setTitle("Autonomen Nachtlauf aktivieren?")
-                    .setMessage("Ich bestätige, dass Zypher AI täglich von 00:00 bis 06:00 Uhr (Europe/Berlin) beide Aufgaben parallel ausführen darf:\n\n• Autonomes Videolernen auf diesem Gerät\n• Recherche öffentlich verfügbarer KI-Modelle und technischer Informationen\n\nDie Aktivierung bleibt über App-Neustarts und Updates gespeichert. Beide Ergebnisse werden morgens in einem gemeinsamen Abschlussbericht zusammengeführt. WLAN wird standardmäßig verwendet; mobile Daten werden nicht freigegeben.")
-                    .setNegativeButton("Abbrechen", null)
-                    .setPositiveButton("Beide Aufgaben aktivieren") { _, _ ->
-                        prefs.edit().putBoolean("enabled", true).putLong("consent_at", System.currentTimeMillis()).apply()
-                        NightRunCoordinator.schedule(this, startIfInWindow = true)
-                        recreate()
-                    }.show()
-            } else {
-                AlertDialog.Builder(this)
-                    .setTitle("Nachtlauf deaktivieren?")
-                    .setMessage("Der tägliche gemeinsame Start wird deaktiviert. Bereits laufende Aufgaben werden nicht automatisch durch diese Einstellung beendet.")
-                    .setNegativeButton("Abbrechen", null)
-                    .setPositiveButton("Deaktivieren") { _, _ ->
-                        prefs.edit().putBoolean("enabled", false).apply()
-                        NightRunCoordinator.schedule(this)
-                        recreate()
-                    }.show()
-            }
-        })
+        // The shared 00:00–06:00 run is enabled by default; no extra activation switch.
+        nightRunPrefs.edit().putBoolean("enabled", true).apply()
+        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("Videolernen und öffentliche KI-Forschung sind täglich für 00:00 bis 06:00 Uhr (Europe/Berlin) gemeinsam eingeplant. WLAN wird standardmäßig verwendet; mobile Daten bleiben gesperrt. Android-Energiesparregeln oder fehlende Systemberechtigungen können den Start verzögern. Der gemeinsame Abschlussbericht erscheint nach dem Nachtlauf.", 12f))
         onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
@@ -1389,13 +1374,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        projectsContent.addView(title("Meine Projekte"))
+        projectsContent.addView(title("Rendern"))
         val projectsCard = card()
-        projectsCard.addView(text("Erster Video-Prototyp", 18f, 0xFFF4F7FB.toInt()))
-        projectsCard.addView(text("Erzeugt lokal auf diesem Smartphone einen kurzen, prompt-gesteuerten MP4-Motionclip. Dies ist der erste ausführbare Render-Prototyp, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
+        projectsCard.addView(text("Prompt-gesteuerte Szenenkomposition", 18f, 0xFFF4F7FB.toInt()))
+        projectsCard.addView(text("Erzeugt lokal einen kurzen MP4-Clip. Motiv, Handlung, Umgebung, Kameraperspektive und Stil werden aus dem Prompt in eine Szenenstruktur übersetzt. Dies ist prozedurale Szenenkomposition, noch kein trainierter neuronaler Text-zu-Video-Generator.", 13f))
         val prototypeStatus = text("Bereit für den ersten lokalen Test.", 12f)
         projectsCard.addView(prototypeStatus)
-        projectsCard.addView(action("ERSTES PROTOTYP-VIDEO GENERIEREN") {
+        projectsCard.addView(action("SZENENVIDEO GENERIEREN") {
             val promptInput = EditText(this).apply {
                 hint = "Beschreibe deine Szene, z. B. ein leuchtender Energieball im Weltraum"
                 minLines = 2
@@ -1403,8 +1388,8 @@ class MainActivity : Activity() {
                 setText("Ein leuchtender Energieball fliegt durch eine futuristische Weltraumszene")
             }
             val dialog = AlertDialog.Builder(this)
-                .setTitle("Zypher · Video-Prototyp")
-                .setMessage("Der erste lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Die Szene wird prozedural aus deinem Prompt gestaltet.")
+                .setTitle("Zypher · Szenenkomposition")
+                .setMessage("Der lokale Render erzeugt 4 Sekunden in 320×180 bei 12 FPS. Motiv, Handlung und Umgebung werden aus deinem Prompt abgeleitet.")
                 .setView(promptInput)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Generieren", null)
@@ -1428,8 +1413,8 @@ class MainActivity : Activity() {
                                 .putString("last_prompt", prompt)
                                 .apply()
                             mainHandler.post {
-                                prototypeStatus.text = "FERTIG · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
-                                Toast.makeText(this, "Erstes Zypher-Prototypvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
+                                prototypeStatus.text = "FERTIG · ${result.sceneGraph.subject} / ${result.sceneGraph.action} / ${result.sceneGraph.setting} · ${result.frames} Frames · ${result.width}×${result.height} · ${result.fps} FPS\n${result.file.absolutePath}"
+                                Toast.makeText(this, "Zypher-Szenenvideo wurde lokal erstellt.", Toast.LENGTH_LONG).show()
                             }
                         } catch (failure: Throwable) {
                             mainHandler.post {
@@ -1532,13 +1517,16 @@ class MainActivity : Activity() {
         diagnosticsContent.addView(profileShareButton)
         diagnosticsContent.addView(text("Tests können jederzeit hier oder über die Android-Benachrichtigung abgebrochen werden.", 12f))
         diagnosticsContent.addView(action("APP SCHLIESSEN") { closeApp() })
-        val diagnosticsPage = scrollPage(diagnosticsContent)
+        while (diagnosticsContent.childCount > 0) {
+            val child = diagnosticsContent.getChildAt(0)
+            diagnosticsContent.removeViewAt(0)
+            trainingContent.addView(child)
+        }
 
-        pages["Studio"] = studioPage
+        pages["Startseite"] = studioPage
         pages["Training"] = trainingPage
-        pages["Render"] = diagnosticsPage
-        pages["Projekte"] = projectsPage
-        val navLabels = listOf("Studio", "Training", "Render", "Projekte")
+        pages["Rendern"] = projectsPage
+        val navLabels = listOf("Startseite", "Training", "Rendern")
         fun showPage(name: String) {
             pages.forEach { (key, view) -> view.visibility = if (key == name) View.VISIBLE else View.GONE }
             navButtons.forEach { (key, button) ->
@@ -1570,7 +1558,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
-        showPage("Studio")
+        showPage("Startseite")
         refreshJobViews()
     }
 

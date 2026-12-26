@@ -10,9 +10,17 @@ ACTIVITY = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 SPEC = (ROOT / "docs/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
 META = (ROOT / "release.properties").read_text(encoding="utf-8")
 
-assert "APP_VERSION=1.34.0" in META
-assert "VERSION_CODE=93" in META
-assert "CORE_VERSION=0.41" in META
+# This contract protects the Core 0.40 experiment runner, not a particular app
+# release. Parse metadata for validity without pinning it to the old 1.34.0 build.
+metadata = dict(
+    line.split("=", 1)
+    for line in META.splitlines()
+    if "=" in line and not line.lstrip().startswith("#")
+)
+assert re.fullmatch(r"\d+\.\d+\.\d+", metadata.get("APP_VERSION", ""))
+assert int(metadata.get("VERSION_CODE", "0")) > 0
+assert re.fullmatch(r"\d+\.\d+", metadata.get("CORE_VERSION", ""))
+
 assert 'continuous-learning-106-115' in RUNNER
 assert 'continuous-learning-007-100' in RUNNER
 assert 'independentHoldoutSeed' in RUNNER
@@ -29,13 +37,29 @@ assert '.put("requestedFrames", requestedFrames)' in RUNNER
 assert 'N transitions require N+1 frames' in RUNNER
 assert '12000' not in RUNNER
 assert 'partialStopReason' in RUNNER
-assert 'NACHTLAUF AKTIVIEREN' in ACTIVITY
-assert 'Beide Aufgaben aktivieren' in ACTIVITY
+# Prior stage reports are recovered and not executed again. Execution, completion,
+# pass, fail and partial are separate facts in the cumulative suite report.
+assert 'experiment-${stage.id}.json' in RUNNER
+assert 'executedIds.add(stage.id)' in RUNNER
+assert 'if (stage.id in executedIds) continue' in RUNNER
+assert 'passedExperimentIds' in RUNNER
+assert 'failedExperimentIds' in RUNNER
+assert 'partialExperimentIds' in RUNNER
+assert 'executedExperimentIds' in RUNNER
+assert 'failedIds.isNotEmpty() -> "FAIL"' in RUNNER
+assert 'completedIds.size < stages.size -> "PARTIAL"' in RUNNER
+assert 'reports.put(priorReport)' in RUNNER
+
+# The shared nightly run is default-on; it no longer has a separate activation
+# switch. Keep the experiment contract aligned with the current navigation/UI.
 assert 'putBoolean("enabled", true)' in ACTIVITY
+assert 'NACHTLAUF AKTIVIEREN' not in ACTIVITY
+assert 'Beide Aufgaben aktivieren' not in ACTIVITY
 COORDINATOR = (APP / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 assert 'resumeExisting = true' in COORDINATOR
 assert 'putLong("resume_attempt_at", nowMillis)' in COORDINATOR
 assert 'NightRunCoordinator.schedule(context, startIfInWindow = true)' in COORDINATOR
+
 # PARTIAL stages must not prevent diagnostics for later stages 107–115.
 assert 'if (status == "FAIL") break' in RUNNER
 assert 'if (status != "PASS") break' not in RUNNER
