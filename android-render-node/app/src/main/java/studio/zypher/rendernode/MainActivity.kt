@@ -402,7 +402,10 @@ class MainActivity : Activity() {
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
-        if (state in setOf("starting", "running", "cancelling") || unifiedState in setOf("starting", "running", "stopping")) {
+        val imageState = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE).getString("status", "idle") ?: "idle"
+        val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE).getString("status", "idle") ?: "idle"
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        if (state in activeStates || unifiedState in activeStates || imageState in activeStates || researchState in activeStates) {
             startTrainingStatusPolling()
         }
     }
