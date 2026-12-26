@@ -116,37 +116,6 @@ class OnDeviceVideoTrainingService : Service() {
             }
             update("Streaming-Quelle wird geprüft", "Prüfe Netzwerk, freien Speicher und die offizielle Datensatzlizenz.", 1, "running")
             checkStreamingStorage()
-            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
-            if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE || datasetRole == DATASET_ROLE_HOLDOUT_AFTER) {
-                val loss = validationAfterLoss ?: throw IllegalStateException("Holdout-Messung lieferte keinen gültigen Fehlerwert.")
-                val phase = if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE) {
-                    ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING
-                } else {
-                    ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING
-                }
-                val report = ZypherTemporalHoldoutProof.record(
-                    File(filesDir, "zypher-training"),
-                    phase,
-                    digest,
-                    activeLearner.captureSnapshot().sha256,
-                    activeLearner.trainingSteps,
-                    validationSamples.size,
-                    loss
-                )
-                val deltaText = if (phase == ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING) {
-                    " · MSE vorher ${report.optDouble("temporalPredictionMse") - report.optDouble("deltaMseVsBefore")} → nachher ${report.optDouble("temporalPredictionMse")} · Verbesserung ${if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN"}"
-                } else {
-                    " · Baseline gespeichert; jetzt auf anderen Videos trainieren und anschließend exakt dieselbe Datei erneut prüfen."
-                }
-                update(
-                    if (phase == ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING) "Unbekanntes Prüfvideo als Baseline gespeichert" else "Unabhängige Lernprüfung abgeschlossen",
-                    "${validationSamples.size} nicht trainierte Frame-Paare · Video-SHA-256 $digest · Modell-SHA-256 ${activeLearner.captureSnapshot().sha256} · zeitlicher Vorhersage-MSE $loss$deltaText · Video wurde nicht zum Training verwendet.",
-                    100,
-                    "completed"
-                )
-                return
-            }
-
             val checkpoint = loadStreamingCheckpoint()
             val completed = checkpoint.optJSONArray("completed") ?: JSONArray()
             val completedIds = (0 until completed.length()).map { completed.getString(it) }.toMutableSet()
@@ -1591,6 +1560,37 @@ class OnDeviceVideoTrainingService : Service() {
             } finally {
                 try { retriever?.release() } catch (_: Exception) {}
                 theoraFrames.forEach { if (!it.bitmap.isRecycled) runCatching { it.bitmap.recycle() } }
+            }
+
+            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
+            if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE || datasetRole == DATASET_ROLE_HOLDOUT_AFTER) {
+                val loss = validationAfterLoss ?: throw IllegalStateException("Holdout-Messung lieferte keinen gültigen Fehlerwert.")
+                val phase = if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE) {
+                    ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING
+                } else {
+                    ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING
+                }
+                val report = ZypherTemporalHoldoutProof.record(
+                    File(filesDir, "zypher-training"),
+                    phase,
+                    digest,
+                    activeLearner.captureSnapshot().sha256,
+                    activeLearner.trainingSteps,
+                    validationSamples.size,
+                    loss
+                )
+                val deltaText = if (phase == ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING) {
+                    " · MSE vorher ${report.optDouble("temporalPredictionMse") - report.optDouble("deltaMseVsBefore")} → nachher ${report.optDouble("temporalPredictionMse")} · Verbesserung ${if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN"}"
+                } else {
+                    " · Baseline gespeichert; jetzt auf anderen Videos trainieren und anschließend exakt dieselbe Datei erneut prüfen."
+                }
+                update(
+                    if (phase == ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING) "Unbekanntes Prüfvideo als Baseline gespeichert" else "Unabhängige Lernprüfung abgeschlossen",
+                    "${validationSamples.size} nicht trainierte Frame-Paare · Video-SHA-256 $digest · Modell-SHA-256 ${activeLearner.captureSnapshot().sha256} · zeitlicher Vorhersage-MSE $loss$deltaText · Video wurde nicht zum Training verwendet.",
+                    100,
+                    "completed"
+                )
+                return
             }
 
             val checkpoint = loadStreamingCheckpoint()
