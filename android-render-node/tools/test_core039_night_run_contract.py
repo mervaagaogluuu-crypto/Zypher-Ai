@@ -35,6 +35,9 @@ checks = {
     "boot recovery schedules a deferred start instead of launching a foreground service directly": "System.currentTimeMillis() + 60_000L" in coordinator and "if (startIfInWindow) start(context)" in coordinator,
 
 
+    "manual paired start exists and launches both services": "fun startManual(context: Context)" in coordinator and "startForegroundService(videoIntent)" in coordinator and "startForegroundService(researchIntent)" in coordinator,
+    "manual paired start is bounded to six hours and does not mark reports as nightly": "6L * 60L * 60L * 1000L" in coordinator and "manual-pair-" in coordinator and "EXTRA_NIGHT_RUN, true" not in coordinator[coordinator.index("fun startManual(context: Context)"):coordinator.index("private fun scheduleAlarm")],
+    "Android UI exposes a confirmed manual paired start": "NACHTLAUF MANUELL STARTEN" in main and "Jetzt starten" in main and "NightRunCoordinator.startManual(this)" in main,
     "manual and nightly report separation is documented": "Manual runs keep their own reports" in coordinator and "night-internal" in coordinator and "night-internal" in research_service,
 }
 failed = [name for name, passed in checks.items() if not passed]
