@@ -75,7 +75,7 @@ class OnDeviceVideoTrainingService : Service() {
             val allowMobileData = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
             val intentDurationMs = intent.getLongExtra(EXTRA_RUN_DURATION_MS, DEFAULT_AUTONOMOUS_DURATION_MS)
             val testMode = intent.getBooleanExtra(EXTRA_TEST_MODE, false)
-            val datasetRole = intent.getStringExtra(EXTRA_DATASET_ROLE)?.takeIf { it == DATASET_ROLE_QUALITY } ?: DATASET_ROLE_STANDARD
+            val datasetRole = intent.getStringExtra(EXTRA_DATASET_ROLE)?.takeIf { it in setOf(DATASET_ROLE_QUALITY, DATASET_ROLE_HOLDOUT_BEFORE, DATASET_ROLE_HOLDOUT_AFTER) } ?: DATASET_ROLE_STANDARD
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
             prefs.edit()
@@ -255,6 +255,10 @@ class OnDeviceVideoTrainingService : Service() {
                 checkpoint.put("model_changed_parameters_last_clip", modelDelta.changedParameters)
                 checkpoint.put("model_parameter_count", modelDelta.parameterCount)
                 checkpoint.put("model_delta_l2_last_clip", modelDelta.l2Delta)
+                checkpoint.put("gradient_l2_last_clip", learner.lastGradientL2)
+                checkpoint.put("gradient_finite_last_clip", learner.lastGradientFinite)
+                checkpoint.put("optimizer_updates_last_clip", learner.optimizerUpdates)
+                checkpoint.put("training_execution_device", "Android CPU · no GPU training claim")
                 checkpoint.put("model_persistence_verified", true)
                 checkpoint.put("validation_samples_last_clip", validationSamples.size)
                 checkpoint.put("validation_loss_before_last_clip", validationBeforeLoss ?: JSONObject.NULL)
@@ -286,6 +290,10 @@ class OnDeviceVideoTrainingService : Service() {
                     .put("model_changed_parameters", modelDelta.changedParameters)
                     .put("model_parameter_count", modelDelta.parameterCount)
                     .put("model_delta_l2", modelDelta.l2Delta)
+                    .put("gradient_l2", learner.lastGradientL2)
+                    .put("gradient_finite", learner.lastGradientFinite)
+                    .put("optimizer_updates", learner.optimizerUpdates)
+                    .put("training_execution_device", "Android CPU")
                     .put("model_persistence_verified", true)
                     .put("validation_samples", validationSamples.size)
                     .put("validation_loss_before", validationBeforeLoss ?: JSONObject.NULL)
@@ -1418,6 +1426,9 @@ class OnDeviceVideoTrainingService : Service() {
             val fileBytes = videoFile.length()
             if (fileBytes < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig ($fileBytes Bytes).")
             digest = sha256(videoFile)
+            if (datasetRole != DATASET_ROLE_HOLDOUT_BEFORE && datasetRole != DATASET_ROLE_HOLDOUT_AFTER) {
+                ZypherTemporalHoldoutProof.assertTrainingAllowed(File(filesDir, "zypher-training"), digest)
+            }
             update("Eigenes Video lokal gespeichert", "${fileBytes / 1024} KB · SHA-256 berechnet · Video wird analysiert.", 12, "running")
 
             val isOgg = detectVideoContainer(videoFile) == "Ogg"
@@ -1479,6 +1490,7 @@ class OnDeviceVideoTrainingService : Service() {
                 )
                 val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
                 learner = activeLearner
+                val holdoutEvaluation = datasetRole == DATASET_ROLE_HOLDOUT_BEFORE || datasetRole == DATASET_ROLE_HOLDOUT_AFTER
                 val beforeModel = activeLearner.captureSnapshot()
                 validationSamples = ArrayList()
                 var hasPreviousFrame = false
@@ -1511,7 +1523,9 @@ class OnDeviceVideoTrainingService : Service() {
                             ).also { if (it !== original) original.recycle() }
                         } else original
                         try {
-                            val trainPair = !hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0
+                            // A true unseen-video holdout is evaluation-only: every temporal pair
+                            // is withheld from SGD. It is never mixed into the training split.
+                            val trainPair = !holdoutEvaluation && (!hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0)
                             val holdout = activeLearner.observeWithHoldout(scaled, trainPair)
                             if (hasPreviousFrame) {
                                 if (holdout != null) validationSamples.add(holdout)
@@ -1524,7 +1538,12 @@ class OnDeviceVideoTrainingService : Service() {
                             scaled.recycle()
                         }
                         val frameProgress = 15 + ((i + 1) * 70 / count)
-                        update(if (isOgg) "Ogg/Theora wird gelernt" else "Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
+                        update(
+                            if (holdoutEvaluation) "Unbekanntes Prüfvideo wird ausgewertet" else if (isOgg) "Ogg/Theora wird gelernt" else "Eigenes Video wird gelernt",
+                            if (holdoutEvaluation) "$extracted von $count Frames geprüft · kein Trainingsupdate ausgeführt." else "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.",
+                            frameProgress,
+                            "running"
+                        )
                     }
                 } finally {
                     activeLearner.endClip()
@@ -1532,18 +1551,54 @@ class OnDeviceVideoTrainingService : Service() {
                 if (extracted < 2) {
                     throw IllegalStateException("Zu wenige Frames aus dem eigenen Video extrahiert: $extracted/$count · Dauer=${durationMs}ms · MIME=$mime · Auflösung=${width}x$height · Bytes=$fileBytes · SHA-256=$digest")
                 }
+                if (validationSamples.size < 2) {
+                    throw IllegalStateException("Zu wenige unabhängige zeitliche Prüfpaare: ${validationSamples.size}. Mindestens zwei werden benötigt.")
+                }
                 validationBeforeLoss = activeLearner.evaluate(beforeModel, validationSamples)
                 val delta = activeLearner.measureChange(beforeModel)
-                activeLearner.save()
+                if (!holdoutEvaluation) activeLearner.save()
                 validationAfterLoss = activeLearner.evaluate(activeLearner.captureSnapshot(), validationSamples)
-                val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
-                if (persistedHash != delta.afterSha256) {
-                    throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
+                if (!holdoutEvaluation) {
+                    val persistedHash = StreamingTemporalLearner(File(filesDir, "zypher-training")).captureSnapshot().sha256
+                    if (persistedHash != delta.afterSha256) {
+                        throw IllegalStateException("Gespeicherte Modellgewichte stimmen nicht mit dem trainierten Zustand überein.")
+                    }
                 }
                 modelDelta = delta
             } finally {
                 try { retriever?.release() } catch (_: Exception) {}
                 theoraFrames.forEach { if (!it.bitmap.isRecycled) runCatching { it.bitmap.recycle() } }
+            }
+
+            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
+            if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE || datasetRole == DATASET_ROLE_HOLDOUT_AFTER) {
+                val loss = validationAfterLoss ?: throw IllegalStateException("Holdout-Messung lieferte keinen gültigen Fehlerwert.")
+                val phase = if (datasetRole == DATASET_ROLE_HOLDOUT_BEFORE) {
+                    ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING
+                } else {
+                    ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING
+                }
+                val report = ZypherTemporalHoldoutProof.record(
+                    File(filesDir, "zypher-training"),
+                    phase,
+                    digest,
+                    activeLearner.captureSnapshot().sha256,
+                    activeLearner.trainingSteps,
+                    validationSamples.size,
+                    loss
+                )
+                val deltaText = if (phase == ZypherTemporalHoldoutProof.Phase.AFTER_TRAINING) {
+                    " · MSE vorher ${report.optDouble("temporalPredictionMse") - report.optDouble("deltaMseVsBefore")} → nachher ${report.optDouble("temporalPredictionMse")} · Verbesserung ${if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN"}"
+                } else {
+                    " · Baseline gespeichert; jetzt auf anderen Videos trainieren und anschließend exakt dieselbe Datei erneut prüfen."
+                }
+                update(
+                    if (phase == ZypherTemporalHoldoutProof.Phase.BEFORE_TRAINING) "Unbekanntes Prüfvideo als Baseline gespeichert" else "Unabhängige Lernprüfung abgeschlossen",
+                    "${validationSamples.size} nicht trainierte Frame-Paare · Video-SHA-256 $digest · Modell-SHA-256 ${activeLearner.captureSnapshot().sha256} · zeitlicher Vorhersage-MSE $loss$deltaText · Video wurde nicht zum Training verwendet.",
+                    100,
+                    "completed"
+                )
+                return
             }
 
             val checkpoint = loadStreamingCheckpoint()
@@ -1552,7 +1607,6 @@ class OnDeviceVideoTrainingService : Service() {
             checkpoint.put("completed", completed)
             checkpoint.put("source", "mixed_local_and_anim2code")
             checkpoint.put("pipeline", "zypher-streaming-learning-v0.17")
-            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
             val delta = modelDelta ?: throw IllegalStateException("Modelländerung wurde nicht gemessen.")
             checkpoint.put("training_steps", activeLearner.trainingSteps)
             checkpoint.put("model_sha256", delta.afterSha256)
@@ -1560,6 +1614,10 @@ class OnDeviceVideoTrainingService : Service() {
             checkpoint.put("model_changed_parameters_last_clip", delta.changedParameters)
             checkpoint.put("model_parameter_count", delta.parameterCount)
             checkpoint.put("model_delta_l2_last_clip", delta.l2Delta)
+            checkpoint.put("gradient_l2_last_clip", activeLearner.lastGradientL2)
+            checkpoint.put("gradient_finite_last_clip", activeLearner.lastGradientFinite)
+            checkpoint.put("optimizer_updates_last_clip", activeLearner.optimizerUpdates)
+            checkpoint.put("training_execution_device", "Android CPU · no GPU training claim")
             checkpoint.put("model_persistence_verified", true)
             checkpoint.put("validation_samples_last_clip", validationSamples.size)
             checkpoint.put("validation_loss_before_last_clip", validationBeforeLoss ?: JSONObject.NULL)
@@ -1605,6 +1663,10 @@ class OnDeviceVideoTrainingService : Service() {
                 .put("model_changed_parameters", delta.changedParameters)
                 .put("model_parameter_count", delta.parameterCount)
                 .put("model_delta_l2", delta.l2Delta)
+                .put("gradient_l2", activeLearner.lastGradientL2)
+                .put("gradient_finite", activeLearner.lastGradientFinite)
+                .put("optimizer_updates", activeLearner.optimizerUpdates)
+                .put("training_execution_device", "Android CPU")
                 .put("model_persistence_verified", true)
                 .put("validation_samples", validationSamples.size)
                 .put("validation_loss_before", validationBeforeLoss ?: JSONObject.NULL)
@@ -1877,6 +1939,8 @@ class OnDeviceVideoTrainingService : Service() {
         const val EXTRA_DATASET_ROLE = "studio.zypher.rendernode.extra.DATASET_ROLE"
         const val DATASET_ROLE_STANDARD = "standard_test"
         const val DATASET_ROLE_QUALITY = "quality_test"
+        const val DATASET_ROLE_HOLDOUT_BEFORE = "holdout_baseline"
+        const val DATASET_ROLE_HOLDOUT_AFTER = "holdout_after"
         private const val QUALITY_GROUP_ID = "high_quality_ai_01"
         private const val SOURCE_ID = "anim2code/dataset"
         private const val MAX_CLIPS_PER_RUN = 25

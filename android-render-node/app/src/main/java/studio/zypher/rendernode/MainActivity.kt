@@ -9,6 +9,7 @@ import android.os.BatteryManager
 import android.content.Intent
 import androidx.core.content.FileProvider
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
@@ -334,6 +335,7 @@ class MainActivity : Activity() {
     }
     private val permissionCode = 47008
     private val trainingVideoRequestCode = 47009
+    private val imageTrainingRequestCode = 47010
     private var pendingLocalDatasetRole = OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -512,6 +514,45 @@ class MainActivity : Activity() {
     @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == imageTrainingRequestCode) {
+            if (resultCode != RESULT_OK) return
+            val imageUri = data?.data ?: run {
+                Toast.makeText(this, "Kein Bild ausgewählt.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+                return
+            }
+            worker.execute {
+                val report = runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        ?: error("Bildquelle konnte nicht geöffnet werden.")
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bitmap = contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                        ?: error("Bild konnte nicht dekodiert werden.")
+                    try {
+                        OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model")).train(bitmap).toJson()
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }.getOrElse { error ->
+                    org.json.JSONObject().put("status", "failed").put("error", error.message ?: error.javaClass.simpleName)
+                }
+                mainHandler.post {
+                    if (!isFinishing) AlertDialog.Builder(this)
+                        .setTitle("On-Device-Bildtraining · Nachweis")
+                        .setMessage(report.toString(2))
+                        .setPositiveButton("Schließen", null)
+                        .show()
+                }
+            }
+            return
+        }
         if (requestCode != trainingVideoRequestCode || resultCode != RESULT_OK) return
         val uri = data?.data ?: run {
             Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
@@ -1056,12 +1097,15 @@ class MainActivity : Activity() {
                 .setTitle("Trainingsdatensatz kennzeichnen")
                 .setItems(arrayOf(
                     "Qualitätsvergleich · wird trainiert",
-                    "Normales Testvideo · wird trainiert"
+                    "Normales Testvideo · wird trainiert",
+                    "Unbekanntes Prüfvideo · Vorher-Baseline (nicht trainieren)",
+                    "Dasselbe Prüfvideo · Nachher-Vergleich (nicht trainieren)"
                 )) { _, selected ->
-                    pendingLocalDatasetRole = if (selected == 0) {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
-                    } else {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
+                    pendingLocalDatasetRole = when (selected) {
+                        2 -> OnDeviceVideoTrainingService.DATASET_ROLE_HOLDOUT_BEFORE
+                        3 -> OnDeviceVideoTrainingService.DATASET_ROLE_HOLDOUT_AFTER
+                        0 -> OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
+                        else -> OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
                     }
                     val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -1077,10 +1121,72 @@ class MainActivity : Activity() {
                 .setNegativeButton("Abbrechen", null)
                 .show()
         })
+        onDeviceCard.addView(action("EIGENES TESTBILD IMPORTIEREN · ON-DEVICE-TRAINING") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
+            } else {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try {
+                    startActivityForResult(picker, imageTrainingRequestCode)
+                } catch (error: Exception) {
+                    Toast.makeText(this, "Bildauswahl konnte nicht geöffnet werden: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
         onDeviceCard.addView(text(
-            "Qualitätsvergleich speichert eine eigene Kohortenkennung. Die unabhängigen Frame-Paare werden separat zurückgehalten und vor/nach dem Training verglichen.",
+            "Bildtraining-Prototyp: Ein kleines eigenes 64-Feature-Rekonstruktionsmodell wird lokal auf dem Gerät mit Forward, Gradienten und SGD trainiert. Der Bericht weist Gewichtsänderung und Checkpoint-Wiederherstellung nach. Dies ist noch kein Bildgenerator und kein GPU-Trainingsnachweis.",
             11f, 0xFF9BAAC0.toInt()
         ))
+        onDeviceCard.addView(text(
+            "Echte Lernprüfung: Zuerst ein unbekanntes Prüfvideo als Vorher-Baseline messen. Danach ausschließlich mit anderen Videos trainieren. Anschließend exakt dieselbe Prüfdatei erneut als Nachher-Vergleich messen. Das Prüfvideo wird in beiden Phasen vollständig vom Training ausgeschlossen; Video-SHA-256, Modell-SHA-256, MSE und Verbesserung werden unveränderlich protokolliert.",
+            11f, 0xFF9BAAC0.toInt()
+        ))
+
+        onDeviceCard.addView(action("LETZTE UNABHÄNGIGE LERNPRÜFUNG ANZEIGEN") {
+            val proofDirectory = File(filesDir, "zypher-training/independent-holdout-proof")
+            val latest = proofDirectory.listFiles()
+                ?.filter { it.isFile && (it.name.endsWith(".before.json") || it.name.endsWith(".after.json")) }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest == null) {
+                Toast.makeText(this, "Noch keine unabhängige Lernprüfung gespeichert.", Toast.LENGTH_LONG).show()
+            } else {
+                runCatching {
+                    val report = JSONObject(latest.readText())
+                    val details = buildString {
+                        append("Phase: ").append(report.optString("phase")).append("\n")
+                        append("Split: ").append(report.optString("split")).append("\n")
+                        append("Prüfvideo SHA-256: ").append(report.optString("videoSha256")).append("\n")
+                        append("Modell SHA-256: ").append(report.optString("modelSha256")).append("\n")
+                        append("Trainingsschritte: ").append(report.optLong("trainingSteps")).append("\n")
+                        append("Untrainierte Frame-Paare: ").append(report.optInt("sampleCount")).append("\n")
+                        append("Zeitlicher Vorhersage-MSE: ").append(report.optDouble("temporalPredictionMse"))
+                        if (report.has("deltaMseVsBefore") && !report.isNull("deltaMseVsBefore")) {
+                            append("\nMSE-Änderung: ").append(report.optDouble("deltaMseVsBefore"))
+                            append("\nVerbessert: ").append(if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN")
+                        } else {
+                            append("\nBaseline gespeichert. Nach Training auf anderen Videos dieselbe Datei erneut prüfen.")
+                        }
+                        append("\nSemantische Promptqualität: NICHT GEMESSEN")
+                    }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Unabhängige Lernprüfung")
+                        .setMessage(details)
+                        .setPositiveButton("Schließen", null)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Holdout Proof", report.toString(2)))
+                        }
+                        .show()
+                }.onFailure {
+                    Toast.makeText(this, "Holdout-Bericht ist beschädigt: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
 
         onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
