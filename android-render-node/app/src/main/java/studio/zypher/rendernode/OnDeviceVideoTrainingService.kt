@@ -440,6 +440,11 @@ class OnDeviceVideoTrainingService : Service() {
         }?.forEach { file ->
             if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
         }
+        File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
+            file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
+        }?.forEach { file ->
+            if (!file.delete()) throw IllegalStateException("Zurückgelassener Webvideo-Download konnte nicht gelöscht werden: ${file.name}")
+        }
     }
 
     private fun loadStreamingCheckpoint(): JSONObject {
