@@ -1426,6 +1426,9 @@ class OnDeviceVideoTrainingService : Service() {
             val fileBytes = videoFile.length()
             if (fileBytes < 1024L) throw IllegalStateException("Ausgewähltes Video ist leer oder unvollständig ($fileBytes Bytes).")
             digest = sha256(videoFile)
+            if (datasetRole != DATASET_ROLE_HOLDOUT_BEFORE && datasetRole != DATASET_ROLE_HOLDOUT_AFTER) {
+                ZypherTemporalHoldoutProof.assertTrainingAllowed(File(filesDir, "zypher-training"), digest)
+            }
             update("Eigenes Video lokal gespeichert", "${fileBytes / 1024} KB · SHA-256 berechnet · Video wird analysiert.", 12, "running")
 
             val isOgg = detectVideoContainer(videoFile) == "Ogg"
