@@ -23,7 +23,10 @@ assert 'val transitions = (learner.trainingSteps - stepsBefore)' in RUNNER
 assert 'if (sample != null) { transitions++' not in RUNNER
 assert 'framesPresented' in RUNNER
 assert 'transitionCountBasis' in RUNNER
-assert 'for (index in 0 until requestedTransitions)' in RUNNER
+assert 'val requestedFrames = requestedTransitions + 1' in RUNNER
+assert 'for (index in 0 until requestedFrames)' in RUNNER
+assert '.put("requestedFrames", requestedFrames)' in RUNNER
+assert 'N transitions require N+1 frames' in RUNNER
 assert '12000' not in RUNNER
 assert 'partialStopReason' in RUNNER
 assert 'NACHTLAUF AKTIVIEREN' in ACTIVITY
