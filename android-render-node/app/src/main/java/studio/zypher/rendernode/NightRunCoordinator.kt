@@ -178,8 +178,8 @@ object NightRunCoordinator {
         val videoState = latestVideo.optString("status", runtimeVideoState)
         val researchState = latestResearch.optString("status", "unknown")
         val imageState = imagePrefs.getString("status", "unknown") ?: "unknown"
-        val complete = videoState in listOf("completed", "completed_without_training") &&
-            researchState == "completed" && imageState in listOf("completed", "completed_without_learning")
+        val complete = videoState == "completed" && researchState == "completed" &&
+            imageState == "completed" && imagePrefs.getInt("images_processed", 0) > 0
         val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val batteryLevel = (context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
             .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
