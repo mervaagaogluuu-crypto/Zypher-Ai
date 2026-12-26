@@ -40,6 +40,9 @@ def main():
     assert "Unbekanntes Prüfvideo · Vorher-Baseline (nicht trainieren)" in activity
     assert "Dasselbe Prüfvideo · Nachher-Vergleich (nicht trainieren)" in activity
     assert "ausschließlich mit anderen Videos trainieren" in activity
+    assert "LETZTE UNABHÄNGIGE LERNPRÜFUNG ANZEIGEN" in activity
+    assert "temporalPredictionMse" in activity
+    assert "Semantische Promptqualität: NICHT GEMESSEN" in activity
     print("Independent unseen-video baseline/train/after proof contract: PASS")
 
 
