@@ -1314,7 +1314,7 @@ class MainActivity : Activity() {
                     }
                 }
                 .show()
-        })
+        }.apply { visibility = View.GONE })
 
         val advancedTrainingOptions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
