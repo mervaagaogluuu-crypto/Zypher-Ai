@@ -28,6 +28,7 @@
 - Added a Training-page image picker and a device-local report containing input/checkpoint SHA-256, loss before/after, gradient norm/finite check, optimizer update count, changed parameter count, and reload verification.
 - Extended the existing temporal video learner to record gradient norm, finite-gradient/weight checks, and optimizer-update count. The video training checkpoint/report now records those fields alongside the existing parameter-delta and reload evidence.
 - Added a CI contract test for these code paths and wired it into the Android workflow.
+- Added a separate CI job that attempts an ARM64 ExecuTorch 1.5.1 Training Extension ON + Vulkan AAR build and uploads the AAR plus a symbol inventory. This is deliberately isolated from the production inference AAR, which remains Training Extension OFF. The ON build and its operator/runtime compatibility are still pending CI results.
 - The image prototype is a small reconstruction learner, not a generative image model. The temporal video learner remains a small frame-to-frame predictor, not the 3D diffusion model. Both currently execute training on Android CPU. Neither is GPU training proof, and neither unlocks image/video generation.
 
 ## Workstream A — Native on-device video model
