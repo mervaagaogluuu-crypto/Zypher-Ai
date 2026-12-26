@@ -68,7 +68,8 @@ internal object ZypherVideoMp4Exporter {
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
-            muxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outputMuxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = outputMuxer
 
             while (!outputEos) {
                 if (!inputEos) {
@@ -94,8 +95,8 @@ internal object ZypherVideoMp4Exporter {
                 when {
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         check(!muxerStarted) { "Encoder hat das Ausgabeformat mehrfach geändert." }
-                        trackIndex = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
+                        trackIndex = outputMuxer.addTrack(codec.outputFormat)
+                        outputMuxer.start()
                         muxerStarted = true
                     }
                     outputIndex >= 0 -> {
@@ -105,7 +106,7 @@ internal object ZypherVideoMp4Exporter {
                             check(muxerStarted) { "MP4-Muxer wurde vor dem ersten Datenpaket nicht gestartet." }
                             output.position(info.offset)
                             output.limit(info.offset + info.size)
-                            muxer.writeSampleData(trackIndex, output, info)
+                            outputMuxer.writeSampleData(trackIndex, output, info)
                         }
                         outputEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         codec.releaseOutputBuffer(outputIndex, false)
@@ -113,9 +114,9 @@ internal object ZypherVideoMp4Exporter {
                 }
             }
             check(muxerStarted) { "MediaMuxer hat keine Videospur angelegt." }
-            muxer.stop()
+            outputMuxer.stop()
             muxerStarted = false
-            muxer.release()
+            outputMuxer.release()
             muxer = null
             validateMp4(destination, width, height, frames.size)
             return Result(destination, width, height, fps, frames.size)
