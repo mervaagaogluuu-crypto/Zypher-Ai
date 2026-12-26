@@ -1,4 +1,4 @@
-# Zypher AI 1.33.0 · Next-update implementation scope
+# Zypher AI 1.34.0 · Next-update implementation scope
 
 ## Delivery rule
 
@@ -42,14 +42,17 @@ All compute, training, inference, video processing, and checkpoint handling must
 - Do not silently downgrade requested backends or model capabilities; expose CPU fallback and partial results honestly.
 - Preserve all historical experiment reports and checkpoints 001–105.
 
-## Workstream 5 — Build the foundation for original video generation
+## Workstream 5 — First executable video-generation prototype
 
-- Design and implement a separately versioned temporal video-model path rather than presenting the existing 64→64 next-frame learner as a generator.
-- Define explicit stages for frame/image encoder, temporal representation, motion/conditioning inputs, decoder/render path, and Android export/inference.
-- Prioritize temporal consistency, stable original character identity, motion continuity, camera controls, scene composition, and bounded memory/thermal use.
-- Create a technical prototype that can be validated independently; do not promise a finished 45-second 720p generator in this update.
+- Keep the 64→64 next-frame learner separate; it is not a video generator and must never be presented as one.
+- Ship a first end-to-end on-device MP4 render path in the Projects page. The first bounded proof clip is 4 seconds, 320×180, 12 FPS, encoded as H.264 with Android MediaCodec/MediaMuxer.
+- Accept a text prompt and use it to seed an original procedural motion-graphics scene. Render frames locally, encode them on-device, save the MP4 in app-owned Movies storage, show progress, persist the latest output path, and allow sharing through FileProvider.
+- Label this honestly as a procedural render prototype, not neural text-to-video. It proves prompt-to-frame-to-MP4 execution and the device render/export path only; it does not prove semantic prompt understanding, trained diffusion, or generative-model quality.
+- Separately design and implement the learned video-model path: Zypher-owned frame/video encoder, temporal representation, prompt-conditioning encoder, motion model, decoder, and Android inference/export.
+- The diffusion model and encoder definitions currently in tools are untrained research code; they are not yet a packaged Android generator. Do not silently use synthetic random weights or claim model inference.
+- Prioritize temporal consistency, stable original character identity, motion continuity, camera controls, scene composition, and bounded memory/thermal use in the learned-model roadmap.
 - Use the user's selected 45.333-second 1280×720/24-fps action clip only as a high-level reference for visual energy, action rhythm, camera movement, and effects. Generate original characters, choreography, staging, and shot design; do not reproduce protected characters or exact frames.
-- The first milestone should be a short original proof clip with measurable frame-to-frame consistency and an on-device execution profile. Scale duration and resolution only after that milestone passes.
+- The first executable milestone is the short procedural proof clip. A later learned-model milestone must pass holdout, prompt-adherence, temporal-consistency, device-runtime, and export tests before it is called AI video generation.
 
 ## Experiments 106–115 integration
 
