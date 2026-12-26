@@ -39,3 +39,19 @@ Zunächst ein kurzer, niedrig aufgelöster Testclip mit wenigen Frames, um den v
 - Keine CPU-/Vulkan-/GPU-Ausführung ohne Messnachweis behaupten.
 - Keine identischen oder promptfremden Videos als erfolgreiche Generierung werten.
 - Keine Aktivierung der Studio-Schaltfläche vor bestandenen End-to-End-Tests.
+
+
+## Android-Integrationsstand im Update PR #34
+
+Die Android-App enthält jetzt `ZypherVideoGenerationRuntime` als fail-closed Laufzeit-Gate und zeigt den Modellstatus direkt im Studio an.
+
+- Erwartetes Bundle-Verzeichnis: `filesDir/zypher_video_v001/`
+- Manifest: `manifest.json`, Formatkennung `zypher-video-bundle-v1`
+- Pflichtkomponenten: `denoiser.pte`, `conditioner.pte`, `decoder.pte`
+- Jede Komponente muss im Manifest einen SHA-256-Wert besitzen und beim Laden bytegenau verifiziert werden.
+- Manifest muss `trained_from_scratch=true`, `smoke_test_only=false`, `quality_gate_passed=true` und `training_steps>0` ausweisen.
+- Das Modellpaket wird bei fehlender Komponente, Hashabweichung, falscher Herkunft oder fehlender Qualitätsfreigabe gesperrt.
+- Vor einem Lauf werden freier RAM, Akkustand/Ladezustand und Android-Thermalstatus geprüft.
+- Remote-Fallback bleibt explizit deaktiviert.
+
+**Wichtige Grenze:** Diese Integration ist ein Modellpaket- und Geräteschutz-Gate, noch kein ausführbarer Prompt-zu-MP4-Generator. Die tatsächliche ExecuTorch-Modellkonvertierung, der getestete Diffusions-Sampler, das Tensor-/Operator-Mapping, die lokale Decoder-Ausführung und der MediaCodec/MediaMuxer-Export bleiben Release-Blocker. Es wird keine Generierung simuliert, solange diese Komponenten und ein echtes trainiertes Modell fehlen.
