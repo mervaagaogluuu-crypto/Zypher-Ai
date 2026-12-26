@@ -705,6 +705,95 @@ class MainActivity : Activity() {
         studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
 
+        val videoGenerationCard = card()
+        videoGenerationCard.addView(text("LOKALE ZYPHER-VIDEOGENERIERUNG", 11f, 0xFF9BAAC0.toInt()))
+        videoGenerationCard.addView(text("Eigene Modellgewichte · Android-Gerät · kein Cloud-Fallback", 16f, 0xFFF4F7FB.toInt()))
+        val videoGenerationStatus = text("Modellstatus wird geprüft …", 12f, 0xFF9BAAC0.toInt())
+        val videoPromptInput = EditText(this).apply {
+            hint = "Beschreibe deine Szene für Zypher …"
+            minLines = 2
+            maxLines = 4
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        lateinit var generateVideoButton: Button
+        fun refreshVideoGenerationStatus() {
+            val bundle = ZypherVideoGenerationRuntime.inspect(this)
+            val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
+            videoGenerationStatus.text = buildString {
+                append(if (bundle.ready) "MODELLPAKET VERIFIZIERT" else "GENERATOR GESPERRT")
+                append("\n").append(bundle.message)
+                append("\nTrainingsschritte: ").append(bundle.trainingSteps)
+                append("\nSHA-256: ").append(bundle.checkpointSha256.ifBlank { "noch kein Checkpoint" })
+                if (safety != null) append("\nGeräteschutz: ").append(safety)
+                append("\nRemote-Fallback: dauerhaft deaktiviert")
+            }
+            generateVideoButton.isEnabled = bundle.ready && safety == null
+        }
+        videoGenerationCard.addView(videoGenerationStatus)
+        videoGenerationCard.addView(action("EIGENES VIDEO-MODELL PRÜFEN") {
+            refreshVideoGenerationStatus()
+            Toast.makeText(this, "Lokale Modellprüfung abgeschlossen.", Toast.LENGTH_SHORT).show()
+        })
+        videoGenerationCard.addView(videoPromptInput)
+        generateVideoButton = action("LOKALES ZYPHER-VIDEO GENERIEREN") {
+            val prompt = videoPromptInput.text.toString().trim()
+            if (prompt.isBlank()) {
+                Toast.makeText(this, "Bitte zuerst einen Szenen-Prompt eingeben.", Toast.LENGTH_SHORT).show()
+                return@action
+            }
+            val bundle = ZypherVideoGenerationRuntime.inspect(this)
+            val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
+            if (!bundle.ready || safety != null) {
+                refreshVideoGenerationStatus()
+                return@action
+            }
+            generateVideoButton.isEnabled = false
+            videoGenerationStatus.text = "Lokale ExecuTorch-Inferenz läuft …"
+            worker.execute {
+                var generatedFrames: List<android.graphics.Bitmap> = emptyList()
+                try {
+                    val generated = ZypherVideoInferenceEngine(this).generate(
+                        prompt = prompt,
+                        frameCount = 4,
+                        latentHeight = 18,
+                        latentWidth = 32,
+                        seed = System.currentTimeMillis(),
+                        diffusionSteps = 20
+                    )
+                    generatedFrames = generated.frames
+                    val outputDirectory = File(filesDir, "zypher-generated").apply { mkdirs() }
+                    val outputFile = File(outputDirectory, "zypher-${System.currentTimeMillis()}.mp4")
+                    val exported = ZypherVideoMp4Exporter.export(generatedFrames, outputFile, fps = 12)
+                    runOnUiThread {
+                        videoGenerationStatus.text = "LOKALE GENERIERUNG ABGESCHLOSSEN\n${exported.width}×${exported.height} · ${exported.frames} Frames · ${exported.fps} FPS\nDatei: ${exported.file.absolutePath}\nInferenz: ${generated.elapsedMs} ms · Seed: ${generated.seed}"
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", exported.file)
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "video/mp4"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(share, "Zypher-Video teilen"))
+                    }
+                } catch (error: Throwable) {
+                    runOnUiThread {
+                        videoGenerationStatus.text = "LOKALE GENERIERUNG FEHLGESCHLAGEN\n${error.message ?: error.javaClass.simpleName}\nKein Ersatzvideo wurde erzeugt."
+                    }
+                } finally {
+                    generatedFrames.forEach { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+                    runOnUiThread {
+                        val stillReady = ZypherVideoGenerationRuntime.inspect(this).ready &&
+                            ZypherVideoGenerationRuntime.checkDeviceSafety(this) == null
+                        generateVideoButton.isEnabled = stillReady
+                    }
+                }
+            }
+        }
+        generateVideoButton.isEnabled = false
+        videoGenerationCard.addView(generateVideoButton)
+        videoGenerationCard.addView(text("Der erste echte lokale Test ist auf 128×72 Pixel, 8 Frames und 12 FPS begrenzt. Die App prüft Modellherkunft, Trainingsschritte, Qualitätsfreigabe, SHA-256, RAM, Akku und Temperatur. Ohne trainiertes Modellpaket bleibt die Generierung gesperrt; es wird kein Ersatzvideo simuliert.", 12f))
+        refreshVideoGenerationStatus()
+        studioContent.addView(videoGenerationCard)
+
         val researchCard = card()
         researchCard.addView(text("ZYPHER RESEARCH ENGINE", 11f, 0xFF9BAAC0.toInt()))
         researchCard.addView(text("Öffentliche Video-KI-Forschung finden und technisch einordnen.", 17f, 0xFFF4F7FB.toInt()))
@@ -875,6 +964,22 @@ class MainActivity : Activity() {
         })
         onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
+        onDeviceCard.addView(text("MANUELLER SOFORTSTART · beide Aufgaben parallel · maximal 6 Stunden, spätestens bis 00:00 Uhr · nur WLAN. Während 00:00–06:00 Uhr bleibt der automatische Nachtlauf zuständig. Manuelle Läufe erhalten getrennte Video- und Forschungsberichte.", 12f))
+        onDeviceCard.addView(action("NACHTLAUF MANUELL STARTEN") {
+            AlertDialog.Builder(this)
+                .setTitle("Beide autonomen Aufgaben jetzt starten?")
+                .setMessage("Video-Lernen und öffentliche KI-Forschung starten parallel für maximal 6 Stunden, spätestens bis 00:00 Uhr. Es wird nur WLAN verwendet. Während 00:00–06:00 Uhr ist der automatische Nachtlauf zuständig. Bereits laufende Aufgaben werden nicht doppelt gestartet. Dieser manuelle Lauf erhält getrennte Berichte und wird nicht als geplanter Nachtlauf protokolliert.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Jetzt starten") { _, _ ->
+                    val error = NightRunCoordinator.startManual(this)
+                    if (error == null) {
+                        Toast.makeText(this, "Video-Lernen und KI-Forschung wurden gestartet.", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    }
+                }
+                .show()
+        })
         onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-night-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }

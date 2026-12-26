@@ -68,7 +68,7 @@ def main():
         for clean, condition in loader:
             clean, condition = clean.to(device), condition.to(device)
             batch = clean.shape[0]
-            timestep = torch.randint(0, 1000, (batch,), device=device)
+            timestep = torch.randint(0, 1000, (batch,), device=device).float()
             noise = torch.randn_like(clean)
             alpha = torch.cos((timestep.float() / 1000.0) * (torch.pi / 2)).square()
             alpha = alpha.clamp(1e-5, 1.0)[:, None, None, None, None]
