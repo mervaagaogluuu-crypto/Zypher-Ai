@@ -435,8 +435,14 @@ class MainActivity : Activity() {
     }
 
     private fun refreshOnDeviceStatus() {
-        val state = trainingPrefs.getString("status", "idle") ?: "idle"
-        val titleText = trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
+        val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+        val unifiedRunId = unified.getString("run_id", "").orEmpty()
+        val unifiedState = unified.getString("status", "idle") ?: "idle"
+        val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        val isUnifiedRun = unifiedRunId.isNotBlank()
+        val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
+        val titleText = if (isUnifiedRun) "Autonomes Gesamttraining" else trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
         val stateLabel = when (state) {
             "idle" -> "Bereit"
             "starting" -> "Wird gestartet"
@@ -449,9 +455,9 @@ class MainActivity : Activity() {
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
-        val startedAt = trainingPrefs.getLong("run_started_elapsed_ms", 0L)
-        val finishedAt = trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
-        val isActive = state == "starting" || state == "running" || state == "cancelling"
+        val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
+        val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
+        val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
         val elapsedMs = when {
             startedAt <= 0L -> null
             isActive -> (SystemClock.elapsedRealtime() - startedAt).takeIf { it >= 0L }
@@ -463,9 +469,34 @@ class MainActivity : Activity() {
             state == "starting" -> "Laufzeit: wird gestartet …"
             else -> "Laufzeit: --:--:--"
         }
-        trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
-        trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
-        trainingStorageView?.text = temporaryTrainingStorageSummary()
+        if (isUnifiedRun) {
+            val videoProgress = trainingPrefs.getInt("progress", 0).coerceIn(0, 100)
+            val imageProgress = imagePrefs.getInt("progress", 0).coerceIn(0, 100)
+            val researchProgress = researchPrefs.getInt("progress", 0).coerceIn(0, 100)
+            val measuredProgress = (videoProgress + imageProgress + researchProgress) / 3
+            trainingProgressView?.progress = measuredProgress
+            val budget = UnifiedAutonomousTrainingCoordinator.snapshot(this)
+            val usedMb = budget.downloadedBytes / (1024L * 1024L)
+            val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
+            trainingDetailView?.text = "$phase · KI-Forschung $researchProgress % · Bilder $imageProgress % · Videos $videoProgress %"
+            trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB"
+            val allStates = listOf(state, trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
+            val activeStates = setOf("starting", "running", "cancelling", "stopping")
+            if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
+                val successful = trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training") &&
+                    imagePrefs.getString("status", "") in setOf("completed", "completed_without_learning") &&
+                    researchPrefs.getString("status", "") == "completed"
+                unified.edit().putString("status", if (successful) "completed" else "partial")
+                    .putLong("finished_at_elapsed_ms", SystemClock.elapsedRealtime())
+                    .putLong("finished_at_epoch_ms", System.currentTimeMillis())
+                    .putString("phase", "Gesamttraining abgeschlossen").putString("finalized_run_id", unifiedRunId).apply()
+                runCatching { UnifiedAutonomousTrainingCoordinator.writeCompactReport(this, unifiedRunId, false) }
+            }
+        } else {
+            trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
+            trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
+            trainingStorageView?.text = temporaryTrainingStorageSummary()
+        }
     }
 
     private fun formatElapsedTime(elapsedMs: Long): String {
@@ -1003,18 +1034,18 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Video-Lernen und öffentliche KI-Forschung starten täglich automatisch im gemeinsamen Zeitfenster 00:00–06:00 Uhr (Europe/Berlin). Android-Energiespar- und Herstellerregeln können den Start verzögern. WLAN wird standardmäßig verwendet.", 12f))
-        onDeviceCard.addView(text("MANUELLER SOFORTSTART · beide Aufgaben parallel · maximal 6 Stunden, spätestens bis 00:00 Uhr · nur WLAN. Während 00:00–06:00 Uhr bleibt der automatische Nachtlauf zuständig. Manuelle Läufe erhalten getrennte Video- und Forschungsberichte.", 12f))
-        onDeviceCard.addView(action("NACHTLAUF MANUELL STARTEN") {
+        onDeviceCard.addView(text("EIN KOORDINIERTER GESAMTLAUF", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("KI-Forschung, autonomes Bildlernen und Videolernen laufen über denselben Koordinator. Der Nachtlauf nutzt täglich 00:00–06:00 Uhr dieselbe Steuerung. Bildlernen verwendet derzeit einen kleinen CPU-Rekonstruktionsprototyp, kein Bildgenerierungsmodell.", 12f))
+        onDeviceCard.addView(text("Ein Start aktiviert Forschung, Bildsuche und Videolernen parallel. Gemeinsames Downloadlimit: 2 GiB pro Lauf. Standardmäßig nur WLAN. Temporäre Bild- und Videodateien werden nach der Verarbeitung oder beim Abbruch gelöscht; Checkpoints und Provenienz bleiben erhalten.", 12f))
+        onDeviceCard.addView(action("AUTONOMES GESAMTTRAINING STARTEN") {
             AlertDialog.Builder(this)
-                .setTitle("Beide autonomen Aufgaben jetzt starten?")
-                .setMessage("Video-Lernen und öffentliche KI-Forschung starten parallel für maximal 6 Stunden, spätestens bis 00:00 Uhr. Es wird nur WLAN verwendet. Während 00:00–06:00 Uhr ist der automatische Nachtlauf zuständig. Bereits laufende Aufgaben werden nicht doppelt gestartet. Dieser manuelle Lauf erhält getrennte Berichte und wird nicht als geplanter Nachtlauf protokolliert.")
+                .setTitle("Autonomes Gesamttraining starten?")
+                .setMessage("KI-Forschung, Bildsuche und Videolernen starten parallel für maximal 6 Stunden, spätestens bis 00:00 Uhr. Standardmäßig wird nur WLAN verwendet. Alle Medien teilen sich ein hartes Downloadlimit von 2 GiB. Während 00:00–06:00 Uhr ist der automatische Nachtlauf zuständig. Bereits laufende Aufgaben werden nicht doppelt gestartet.")
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Jetzt starten") { _, _ ->
                     val error = NightRunCoordinator.startManual(this)
                     if (error == null) {
-                        Toast.makeText(this, "Video-Lernen und KI-Forschung wurden gestartet.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Gesamttraining gestartet: Forschung, Bildsuche und Videolernen.", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                     }
