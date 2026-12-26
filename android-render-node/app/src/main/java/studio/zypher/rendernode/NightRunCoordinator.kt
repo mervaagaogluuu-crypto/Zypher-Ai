@@ -47,11 +47,15 @@ object NightRunCoordinator {
      * Starts both autonomous tasks on demand for up to six hours. These are manual runs:
      * they deliberately do not carry the NIGHT_RUN flag, so each service writes its own report.
      */
-    fun startManual(context: Context): String? {
+    fun startManual(context: Context): String? =
+        startManual(context, 6L * 60L * 60L * 1000L, allowMobileData = false)
+
+    fun startManual(context: Context, requestedDurationMs: Long, allowMobileData: Boolean): String? {
         val now = ZonedDateTime.now(zone)
         if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch."
         val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis()
-        val duration = minOf(6L * 60L * 60L * 1000L, untilMidnight)
+        val requestedDuration = requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
+        val duration = minOf(requestedDuration, untilMidnight)
         if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig."
         val startedAt = System.currentTimeMillis()
         val runId = "manual-unified-$startedAt"
@@ -59,7 +63,7 @@ object NightRunCoordinator {
             context = context,
             durationMs = duration,
             nightRun = false,
-            allowMobileData = false,
+            allowMobileData = allowMobileData,
             requestedRunId = runId
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
