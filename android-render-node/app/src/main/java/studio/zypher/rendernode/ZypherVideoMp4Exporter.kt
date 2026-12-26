@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaExtractor
 import android.media.MediaCodecList
 import java.io.File
 import java.nio.ByteBuffer
@@ -111,9 +112,12 @@ internal object ZypherVideoMp4Exporter {
                     }
                 }
             }
-            check(muxerStarted && destination.isFile && destination.length() > 0L) {
-                "MediaCodec/MediaMuxer hat keine gültige MP4-Datei erzeugt."
-            }
+            check(muxerStarted) { "MediaMuxer hat keine Videospur angelegt." }
+            muxer.stop()
+            muxerStarted = false
+            muxer.release()
+            muxer = null
+            validateMp4(destination, width, height, frames.size)
             return Result(destination, width, height, fps, frames.size)
         } catch (error: Throwable) {
             destination.delete()
@@ -123,6 +127,33 @@ internal object ZypherVideoMp4Exporter {
             codec.release()
             if (muxerStarted) runCatching { muxer?.stop() }
             muxer?.release()
+        }
+    }
+
+    private fun validateMp4(file: File, width: Int, height: Int, expectedFrames: Int) {
+        check(file.isFile && file.length() > 0L) { "MP4-Datei fehlt oder ist leer." }
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: throw IllegalStateException("MP4 enthält keine Videospur.")
+            val track = extractor.getTrackFormat(videoTrack)
+            check(track.getInteger(MediaFormat.KEY_WIDTH) == width &&
+                track.getInteger(MediaFormat.KEY_HEIGHT) == height) {
+                "MP4-Auflösung stimmt nicht mit den exportierten Frames überein."
+            }
+            extractor.selectTrack(videoTrack)
+            var samples = 0
+            while (extractor.sampleTime >= 0L) {
+                samples++
+                if (!extractor.advance()) break
+            }
+            check(samples == expectedFrames) {
+                "MP4-Prüfung fehlgeschlagen: erwartet $expectedFrames Frames, gefunden $samples."
+            }
+        } finally {
+            extractor.release()
         }
     }
 
