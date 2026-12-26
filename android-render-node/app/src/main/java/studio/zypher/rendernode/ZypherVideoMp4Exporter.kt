@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaCodecList
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -34,8 +35,15 @@ internal object ZypherVideoMp4Exporter {
         require(!destination.exists() || destination.delete()) { "Vorhandene Zieldatei kann nicht ersetzt werden." }
 
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
+        val codecInfo = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
+            it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, ignoreCase = true) } &&
+                it.getCapabilitiesForType(mime).colorFormats.any { color ->
+                    color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ||
+                        color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                }
+        } ?: throw IllegalStateException("Kein lokaler H.264-Encoder mit kompatiblem YUV420-Format verfügbar.")
+        val supported = codecInfo.getCapabilitiesForType(mime).colorFormats
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
-            val supported = codec.codecInfo.getCapabilitiesForType(mime).colorFormats
             val planar = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
             val semiPlanar = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
             val selected = when {
@@ -48,7 +56,7 @@ internal object ZypherVideoMp4Exporter {
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
-        val codec = MediaCodec.createEncoderByType(mime)
+        val codec = MediaCodec.createByCodecName(codecInfo.name)
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         var trackIndex = -1
@@ -91,7 +99,8 @@ internal object ZypherVideoMp4Exporter {
                     }
                     outputIndex >= 0 -> {
                         val output = codec.getOutputBuffer(outputIndex)
-                        if (output != null && info.size > 0) {
+                        if (output != null && info.size > 0 &&
+                            (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             check(muxerStarted) { "MP4-Muxer wurde vor dem ersten Datenpaket nicht gestartet." }
                             output.position(info.offset)
                             output.limit(info.offset + info.size)
