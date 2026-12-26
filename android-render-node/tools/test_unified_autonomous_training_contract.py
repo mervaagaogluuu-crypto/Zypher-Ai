@@ -26,6 +26,7 @@ def main() -> None:
         "writeCompactReport",
         "tryFinalizeManual",
         "MAX_MEDIA_BYTES - used",
+        "EXTRA_ALLOW_MOBILE_DATA, allowMobileData",
         '"imageGeneration", "BLOCKED"',
         '"videoGeneration", "BLOCKED"',
     ), "unified coordinator")
@@ -39,6 +40,7 @@ def main() -> None:
         "temp.delete()",
         "tempDir.listFiles()?.forEach { it.delete() }",
         "generationReady",
+        "allowMobileData && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
@@ -50,6 +52,8 @@ def main() -> None:
         "EXTRA_RUN_ID",
         "runPrefs.edit().putString(\"run_id\", runId)",
         "UnifiedAutonomousTrainingCoordinator.tryFinalizeManual",
+        "networkAllowed(allowMobileData)",
+        "TRANSPORT_CELLULAR",
     ), "research worker lifecycle")
     require(NIGHT, (
         "UnifiedAutonomousTrainingCoordinator.start(",
