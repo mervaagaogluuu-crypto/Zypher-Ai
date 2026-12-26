@@ -225,10 +225,16 @@ object ResearchEngine {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedElapsed
             val approvedCount = candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
             val reviewCount = candidates.size - approvedCount
-            val technicalSignals = technical.flatMap { item ->
-                val signals = item.optJSONArray("technicalSignals") ?: JSONArray()
-                (0 until signals.length()).map { signals.optString(it) }
-            }.distinct().sorted()
+            val technicalSignalSet = linkedSetOf<String>()
+            for (technicalIndex in 0 until technical.length()) {
+                val technicalItem = technical.optJSONObject(technicalIndex) ?: continue
+                val signals = technicalItem.optJSONArray("technicalSignals") ?: JSONArray()
+                for (signalIndex in 0 until signals.length()) {
+                    val signal = signals.optString(signalIndex)
+                    if (signal.isNotBlank()) technicalSignalSet += signal
+                }
+            }
+            val technicalSignals = technicalSignalSet.toList().sorted()
             val summary = JSONArray().apply {
                 put(JSONObject().put("point", 1).put("label", "Laufstatus").put("value", finalStatus))
                 put(JSONObject().put("point", 2).put("label", "Laufzeit").put("requestedMs", durationMs).put("actualMs", elapsedMs))
