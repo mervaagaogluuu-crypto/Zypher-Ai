@@ -5,6 +5,7 @@ JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernod
 pipeline = (JAVA / "ResearchContentPipeline.kt").read_text(encoding="utf-8")
 engine = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 learner = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
+text_learner = (JAVA / "ResearchTextLearner.kt").read_text(encoding="utf-8")
 
 checks = {
     "content ingestion is native Kotlin on device": "object ResearchContentPipeline" in pipeline,
@@ -17,8 +18,15 @@ checks = {
     "unknown or unapproved licenses are blocked": 'licenseStatus != "APPROVED_FOR_REVIEW"' in pipeline and '"state", "BLOCKED"' in pipeline,
     "no code or model weights are executed or downloaded": "ProcessBuilder" not in pipeline and "Runtime.get()" not in pipeline and "model.safetensors" not in pipeline,
     "research reports persist extracted content and validated example counts": '"contentIngestion"' in engine and '"validatedLearningExamples"' in engine and '"sourcesContentExtracted"' in engine,
-    "training is explicitly blocked for the incompatible image-only learner": '"trainingState", "BLOCKED"' in pipeline and "Bitmap-Framepaare" in pipeline,
-    "sources are never counted as learned before actual model training": '.put("sourcesLearned", 0)' in engine,
+    "research text learner is a native on-device trainable classifier": "class ResearchTextLearner" in text_learner and "trainExample(features, targets)" in text_learner,
+    "text learner uses a deterministic token feature representation and supervised labels": "private fun encode(text: String)" in text_learner and "LABELS = listOf" in text_learner,
+    "text learner performs gradient updates to actual model parameters": "weights[index] -= RATE" in text_learner and "bias[label] -= RATE" in text_learner,
+    "text model checkpoint is atomically persisted": "AtomicFile(File(directory, \"research-text-model-v001.bin\"))" in text_learner and "checkpoint.finishWrite(stream)" in text_learner,
+    "text model reload validates checkpoint structure and finite parameters": "require(input.readInt() == MAGIC && input.readInt() == VERSION)" in text_learner and "require(it.isFinite())" in text_learner,
+    "research sources are trained immediately from validated examples": "textLearner.trainSource(key, examples)" in engine,
+    "a source is counted as learned only after parameter change and matching reload hash": 'trainingState", if (training.verified) "TRAINED" else "FAILED"' in engine and '"checkpointReloadHash"' in engine and '"sourcesLearned"' in engine,
+    "text learner checkpoint status is written to the research report": '.put("textModel", JSONObject(textLearner.status()))' in engine and '"checkpointVerified"' in engine,
+    "existing temporal learner remains separately scoped to Bitmap frames": "observeWithHoldout(bitmap: Bitmap" in learner and "toFeatures(bitmap)" in learner,
     "existing temporal learner only accepts Bitmap frames": "observeWithHoldout(bitmap: Bitmap" in learner and "toFeatures(bitmap)" in learner,
 }
 failed = [name for name, passed in checks.items() if not passed]
