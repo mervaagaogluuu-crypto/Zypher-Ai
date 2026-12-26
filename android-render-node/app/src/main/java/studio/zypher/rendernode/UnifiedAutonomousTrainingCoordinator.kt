@@ -43,6 +43,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .putString("video_generation_status", "BLOCKED")
                 .putString("last_error", "")
                 .apply()
+            context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE).edit()
+                .putString("run_id", runId).putString("status", "starting").putInt("progress", 0).apply()
+            context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE).edit()
+                .putString("run_id", runId).putString("status", "starting").putInt("progress", 0).apply()
+            context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).edit()
+                .putString("run_id", runId).putString("status", "starting").putInt("progress", 0).apply()
         }
     }
 
@@ -113,6 +119,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .setAction(ResearchRunService.ACTION_START)
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, safeDuration)
             .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, nightRun)
+            .putExtra(ResearchRunService.EXTRA_RUN_ID, runId)
         val imageIntent = Intent(context, AutonomousImageTrainingService::class.java)
             .setAction(AutonomousImageTrainingService.ACTION_START)
             .putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, runId)
@@ -135,6 +142,10 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 "Gesamttraining wurde nur teilweise gestartet. Video: ${videoError ?: "OK"} · Forschung: ${researchError ?: "OK"} · Bild: ${imageError ?: "OK"}"
             else -> null
         }
+        if (videoError != null) videoPrefs.edit().putString("status", "failed_partial").apply()
+        if (researchError != null) researchPrefs.edit().putString("status", "failed_partial").apply()
+        if (imageError != null) context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
+            .edit().putString("status", "failed_partial").apply()
         unifiedPrefs.edit()
             .putString("status", if (error == null) "running" else "partial")
             .putString("phase", if (error == null) "KI-Forschung und Videolernen laufen parallel" else "Teilstart")
@@ -152,6 +163,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 context.startService(Intent(context, AutonomousImageTrainingService::class.java).setAction(AutonomousImageTrainingService.ACTION_STOP))
             }
         }
+        if (!nightRun) tryFinalizeManual(context, runId)
         return error
     }
 
@@ -172,6 +184,29 @@ internal object UnifiedAutonomousTrainingCoordinator {
             context.startService(Intent(context, AutonomousImageTrainingService::class.java)
                 .setAction(AutonomousImageTrainingService.ACTION_STOP))
         }
+    }
+
+    fun tryFinalizeManual(context: Context, runId: String) {
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (unified.getString("run_id", "") != runId || unified.getString("mode", "") != "manual") return
+        if (unified.getString("finalized_run_id", "") == runId) return
+        val video = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val research = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
+        if (video.getString("run_id", "") != runId || research.getString("run_id", "") != runId ||
+            image.getString("run_id", "") != runId) return
+        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "failed", "failed_partial", "budget_exhausted")
+        val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
+        if (states.any { it !in terminal }) return
+        val successful = video.getString("status", "") in setOf("completed", "completed_without_training") &&
+            research.getString("status", "") == "completed" &&
+            image.getString("status", "") in setOf("completed", "completed_without_learning")
+        unified.edit().putString("status", if (successful) "completed" else "partial")
+            .putString("phase", "Gesamttraining abgeschlossen")
+            .putLong("finished_at_epoch_ms", System.currentTimeMillis())
+            .putLong("finished_at_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+            .putString("finalized_run_id", runId).apply()
+        runCatching { writeCompactReport(context, runId, false) }
     }
 
     fun writeCompactReport(context: Context, runId: String, nightRun: Boolean): File {
