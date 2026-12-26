@@ -41,6 +41,10 @@ internal class AutonomousImageTrainingService : Service() {
         if (intent?.action == ACTION_STOP) {
             cancelled.set(true)
             prefs.edit().putString("status", "stopping").apply()
+            if (!active) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_START && !active) {
