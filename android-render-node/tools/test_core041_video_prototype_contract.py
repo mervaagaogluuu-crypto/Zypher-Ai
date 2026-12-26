@@ -16,6 +16,7 @@ checks = {
     "projects page exposes generation and sharing actions": "ERSTES PROTOTYP-VIDEO GENERIEREN" in main and "LETZTES PROTOTYP-VIDEO TEILEN" in main,
     "generation runs off the UI thread and reports progress": "worker.execute" in main and "mainHandler.post" in main and "VideoGenerationPrototype.generate" in main,
     "last output is persisted for later sharing": "last_output_path" in main and "FileProvider.getUriForFile" in main,
+    "primary model GPU status is not conflated with Core 0.06 proof": "ExecuTorch-PTE für diesen Checkpoint: NICHT VORHANDEN" in main and "Vulkan-Delegate-Ausführung dieses Checkpoints: NICHT BESTÄTIGT" in main and "64×64 temporaler Luminanz-Prädiktor" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
