@@ -24,6 +24,9 @@ checks = {
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
+    "fresh discoveries are compared against a catalog snapshot from run start": "knownAtRunStart = knownSourceIds.toSet()" in source and "knownAtRunStart.contains(key)" in source,
+    "repeated discoveries within one run are deduplicated instead of counted as rejected": "skippedKnownIds += key" in source and "skippedKnownIds.size" in source and "skippedKnown++" not in source,
+    "report distinguishes previously known sources from rejected sources": '"sourcesPreviouslyKnown"' in source and '"sourcesSkippedOrRejected", skippedKnownIds.size' in source,
     "catalog preserves prior source records across scans": "mergedCatalog" in source and "mergedCatalog.values" in source and "research-catalog.json" in source,
 
     "manual and nightly reports use separate durable destinations": '"reports", "night-internal"' in source and 'File(filesDir, "zypher-research/$reportSubdirectory")' in source,
