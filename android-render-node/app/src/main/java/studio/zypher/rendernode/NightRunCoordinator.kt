@@ -43,6 +43,51 @@ object NightRunCoordinator {
         }
     }
 
+    /**
+     * Starts both autonomous tasks on demand for up to six hours. These are manual runs:
+     * they deliberately do not carry the NIGHT_RUN flag, so each service writes its own report.
+     */
+    fun startManual(context: Context): String? {
+        val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val nightPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val activeVideo = videoPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")
+        val activeResearch = researchPrefs.getString("status", "idle") in listOf("starting", "running", "stopping")
+        if (nightPrefs.getString("status", "") == "running" || activeVideo || activeResearch) {
+            return "Ein Video-Lernlauf, eine KI-Forschung oder der Nachtlauf ist bereits aktiv. Bitte erst den laufenden Auftrag beenden."
+        }
+        val startedAt = System.currentTimeMillis()
+        val runId = "manual-pair-$startedAt"
+        val duration = 6L * 60L * 60L * 1000L
+        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
+            .setAction(OnDeviceVideoTrainingService.ACTION_START)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, duration)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+        val researchIntent = Intent(context, ResearchRunService::class.java)
+            .setAction(ResearchRunService.ACTION_START)
+            .putExtra(ResearchRunService.EXTRA_DURATION_MS, duration)
+        var videoError: String? = null
+        var researchError: String? = null
+        runCatching { context.startForegroundService(videoIntent) }
+            .onFailure { videoError = it.message ?: it.javaClass.simpleName }
+        runCatching { context.startForegroundService(researchIntent) }
+            .onFailure { researchError = it.message ?: it.javaClass.simpleName }
+        nightPrefs.edit()
+            .putString("manual_pair_run_id", runId)
+            .putLong("manual_pair_started_at", startedAt)
+            .putString("manual_pair_video_start_error", videoError ?: "")
+            .putString("manual_pair_research_start_error", researchError ?: "")
+            .apply()
+        return when {
+            videoError != null && researchError != null -> "Beide Dienste konnten nicht gestartet werden. Video: $videoError · Forschung: $researchError"
+            videoError != null -> "KI-Forschung wurde gestartet, Video-Lernen jedoch nicht: $videoError"
+            researchError != null -> "Video-Lernen wurde gestartet, KI-Forschung jedoch nicht: $researchError"
+            else -> null
+        }
+    }
+
     private fun scheduleAlarm(context: Context, action: String, atMillis: Long, request: Int) {
         val pending = PendingIntent.getBroadcast(
             context, request, Intent(context, NightRunAlarmReceiver::class.java).setAction(action),
