@@ -16,6 +16,17 @@ internal object ZypherTemporalHoldoutProof {
         AFTER_TRAINING("after")
     }
 
+    fun assertTrainingAllowed(trainingDirectory: File, videoSha256: String) {
+        require(videoSha256.matches(Regex("(?i)[a-f0-9]{64}"))) { "Video-SHA-256 ist ungültig." }
+        val baseline = File(
+            File(trainingDirectory, "independent-holdout-proof"),
+            videoSha256.lowercase() + ".before.json"
+        )
+        check(!baseline.exists()) {
+            "Dieses Video ist als unabhängiges Holdout registriert und darf nicht als Trainingsmaterial verwendet werden."
+        }
+    }
+
     fun record(
         trainingDirectory: File,
         phase: Phase,
