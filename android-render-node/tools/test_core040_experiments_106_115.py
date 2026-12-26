@@ -37,6 +37,18 @@ assert '.put("requestedFrames", requestedFrames)' in RUNNER
 assert 'N transitions require N+1 frames' in RUNNER
 assert '12000' not in RUNNER
 assert 'partialStopReason' in RUNNER
+# Prior stage reports are recovered and not executed again. Execution, completion,
+# pass, fail and partial are separate facts in the cumulative suite report.
+assert 'experiment-${stage.id}.json' in RUNNER
+assert 'executedIds.add(stage.id)' in RUNNER
+assert 'if (stage.id in executedIds) continue' in RUNNER
+assert 'passedExperimentIds' in RUNNER
+assert 'failedExperimentIds' in RUNNER
+assert 'partialExperimentIds' in RUNNER
+assert 'executedExperimentIds' in RUNNER
+assert 'failedIds.isNotEmpty() -> "FAIL"' in RUNNER
+assert 'completedIds.size < stages.size -> "PARTIAL"' in RUNNER
+assert 'reports.put(priorReport)' in RUNNER
 
 # The shared nightly run is default-on; it no longer has a separate activation
 # switch. Keep the experiment contract aligned with the current navigation/UI.
