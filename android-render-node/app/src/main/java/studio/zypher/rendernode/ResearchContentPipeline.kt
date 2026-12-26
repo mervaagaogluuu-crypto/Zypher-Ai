@@ -31,6 +31,7 @@ internal object ResearchContentPipeline {
         val key = "$provider:$sourceId"
         if (licenseStatus != "APPROVED_FOR_REVIEW") {
             return JSONObject().put("sourceId", key).put("state", "BLOCKED")
+                .put("stages", JSONArray().put("FOUND").put("REVIEWED").put("BLOCKED"))
                 .put("reason", "Lizenz/Provenienz ist nicht für die Inhaltsübernahme freigegeben.")
         }
         return try {
@@ -40,6 +41,7 @@ internal object ResearchContentPipeline {
             val examples = buildExamples(normalized, key)
             if (normalized.length < 120 || examples.length() == 0) {
                 JSONObject().put("sourceId", key).put("state", "SKIPPED")
+                    .put("stages", JSONArray().put("FOUND").put("REVIEWED").put("CONTENT_EXTRACTED").put("SKIPPED"))
                     .put("reason", "Kein ausreichender, schema-validierbarer technischer Inhalt im README/Model-Card gefunden.")
                     .put("contentChars", normalized.length)
             } else {
@@ -49,6 +51,7 @@ internal object ResearchContentPipeline {
                 JSONObject()
                     .put("sourceId", key)
                     .put("state", "DATASET_CREATED")
+                    .put("stages", JSONArray().put("FOUND").put("REVIEWED").put("CONTENT_EXTRACTED").put("DATASET_CREATED"))
                     .put("contentState", "CONTENT_EXTRACTED")
                     .put("contentSha256", digest)
                     .put("contentChars", normalized.length)
@@ -59,6 +62,7 @@ internal object ResearchContentPipeline {
             }
         } catch (error: Throwable) {
             JSONObject().put("sourceId", key).put("state", "FAILED")
+                .put("stages", JSONArray().put("FOUND").put("REVIEWED").put("FAILED"))
                 .put("reason", (error.message ?: error.javaClass.simpleName).replace(Regex("[\\r\\n]+"), " ").take(180))
         }
     }
