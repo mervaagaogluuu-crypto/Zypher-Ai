@@ -1,0 +1,204 @@
+package studio.zypher.rendernode
+
+import android.content.Context
+import android.content.Intent
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/**
+ * Single entry point and persistent run ledger for autonomous research/video work.
+ *
+ * The current image learner is a local reconstruction prototype without an autonomous
+ * image catalog adapter. Reports therefore mark autonomous image ingestion as NOT_IMPLEMENTED
+ * rather than implying that the image pipeline ran.
+ */
+internal object UnifiedAutonomousTrainingCoordinator {
+    const val PREFS = "zypher_unified_training"
+    const val MAX_MEDIA_BYTES = 2L * 1024L * 1024L * 1024L
+    private val lock = Any()
+
+    data class Snapshot(
+        val runId: String,
+        val downloadedBytes: Long,
+        val remainingBytes: Long,
+        val maxBytes: Long
+    )
+
+    fun begin(context: Context, runId: String, mode: String) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("run_id", runId)
+                .putString("mode", mode)
+                .putString("status", "starting")
+                .putLong("started_at_epoch_ms", System.currentTimeMillis())
+                .putLong("started_at_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                .putLong("finished_at_epoch_ms", 0L)
+                .putLong("downloaded_media_bytes", 0L)
+                .putLong("max_media_bytes", MAX_MEDIA_BYTES)
+                .putString("phase", "Initialisierung")
+                .putString("image_learning_status", "NOT_IMPLEMENTED")
+                .putString("image_generation_status", "BLOCKED")
+                .putString("video_generation_status", "BLOCKED")
+                .putString("last_error", "")
+                .apply()
+        }
+    }
+
+    /** Called for every newly received media byte by all media workers. */
+    fun consumeMediaBytes(context: Context, runId: String, bytes: Long): Boolean {
+        if (bytes <= 0L) return true
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (prefs.getString("run_id", null) != runId) return false
+            val used = prefs.getLong("downloaded_media_bytes", 0L)
+            if (bytes > MAX_MEDIA_BYTES - used) {
+                prefs.edit().putString("status", "budget_exhausted")
+                    .putString("phase", "Gemeinsames 2-GiB-Datenlimit erreicht")
+                    .putString("last_error", "Der gemeinsame Downloadrahmen von 2 GiB wurde erreicht.")
+                    .apply()
+                return false
+            }
+            prefs.edit().putLong("downloaded_media_bytes", used + bytes).apply()
+            return true
+        }
+    }
+
+    fun snapshot(context: Context): Snapshot {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val used = prefs.getLong("downloaded_media_bytes", 0L).coerceIn(0L, MAX_MEDIA_BYTES)
+        return Snapshot(
+            prefs.getString("run_id", "") ?: "",
+            used,
+            MAX_MEDIA_BYTES - used,
+            MAX_MEDIA_BYTES
+        )
+    }
+
+    fun updatePhase(context: Context, phase: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("phase", phase).apply()
+    }
+
+    fun start(
+        context: Context,
+        durationMs: Long,
+        nightRun: Boolean,
+        allowMobileData: Boolean = false,
+        requestedRunId: String? = null
+    ): String? {
+        val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val unifiedPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        if (unifiedPrefs.getString("status", "") in activeStates ||
+            videoPrefs.getString("status", "idle") in activeStates ||
+            researchPrefs.getString("status", "idle") in activeStates) {
+            return "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv."
+        }
+
+        val safeDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+        val runId = requestedRunId?.takeIf { it.isNotBlank() } ?: "unified-${UUID.randomUUID()}"
+        begin(context, runId, if (nightRun) "night" else "manual")
+
+        val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
+            .setAction(OnDeviceVideoTrainingService.ACTION_START)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, safeDuration)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_NIGHT_RUN, nightRun)
+        val researchIntent = Intent(context, ResearchRunService::class.java)
+            .setAction(ResearchRunService.ACTION_START)
+            .putExtra(ResearchRunService.EXTRA_DURATION_MS, safeDuration)
+            .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, nightRun)
+
+        var videoError: String? = null
+        var researchError: String? = null
+        runCatching { context.startForegroundService(videoIntent) }
+            .onFailure { videoError = it.message ?: it.javaClass.simpleName }
+        runCatching { context.startForegroundService(researchIntent) }
+            .onFailure { researchError = it.message ?: it.javaClass.simpleName }
+
+        val error = when {
+            videoError != null && researchError != null -> "Video und KI-Forschung konnten nicht starten. Video: $videoError · Forschung: $researchError"
+            videoError != null -> "KI-Forschung gestartet, Videolernen fehlgeschlagen: $videoError"
+            researchError != null -> "Videolernen gestartet, KI-Forschung fehlgeschlagen: $researchError"
+            else -> null
+        }
+        unifiedPrefs.edit()
+            .putString("status", if (error == null) "running" else "partial")
+            .putString("phase", if (error == null) "KI-Forschung und Videolernen laufen parallel" else "Teilstart")
+            .putString("last_error", error ?: "")
+            .putLong("deadline_epoch_ms", System.currentTimeMillis() + safeDuration)
+            .apply()
+        if (error != null) {
+            if (videoError != null) runCatching {
+                context.startService(Intent(context, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+            }
+            if (researchError != null) runCatching {
+                context.startService(Intent(context, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+            }
+        }
+        return error
+    }
+
+    fun stop(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("status", "stopping")
+            .putString("phase", "Beide Arbeitsprozesse werden sicher beendet")
+            .apply()
+        runCatching {
+            context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
+                .setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+        }
+        runCatching {
+            context.startService(Intent(context, ResearchRunService::class.java)
+                .setAction(ResearchRunService.ACTION_STOP))
+        }
+    }
+
+    fun writeCompactReport(context: Context, runId: String, nightRun: Boolean): File {
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val video = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
+        val research = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val snapshot = snapshot(context)
+        val report = JSONObject()
+            .put("schemaVersion", 1)
+            .put("reportType", "unified_autonomous_training")
+            .put("runId", runId)
+            .put("mode", if (nightRun) "night" else "manual")
+            .put("startedAtEpochMs", unified.getLong("started_at_epoch_ms", 0L))
+            .put("endedAtEpochMs", System.currentTimeMillis())
+            .put("status", unified.getString("status", "partial"))
+            .put("downloadedMediaBytes", snapshot.downloadedBytes)
+            .put("downloadedMediaMb", snapshot.downloadedBytes / (1024.0 * 1024.0))
+            .put("downloadLimitBytes", MAX_MEDIA_BYTES)
+            .put("aiResearch", JSONObject()
+                .put("status", research.getString("status", "unknown"))
+                .put("progressPercent", research.getInt("progress", 0)))
+            .put("imageLearning", JSONObject()
+                .put("status", "NOT_IMPLEMENTED")
+                .put("detail", "Autonome Bildquellensuche und Bildkatalog-Worker sind noch nicht implementiert."))
+            .put("videoLearning", JSONObject()
+                .put("status", video.getString("status", "unknown"))
+                .put("progressPercent", video.getInt("progress", 0))
+                .put("trainingSteps", video.getLong("training_steps", 0L)))
+            .put("imageGeneration", "BLOCKED")
+            .put("videoGeneration", "BLOCKED")
+            .put("semanticPromptQuality", "NOT_MEASURED")
+            .put("temporaryMediaCleanup", "Per Video-Worker-Finally; image worker not implemented")
+            .put("limitations", "CPU-basierte Rekonstruktions-/Temporal-Prototypen sind keine generativen Modelle.")
+        val directory = File(context.filesDir, if (nightRun) "zypher-night-reports" else "zypher-unified-reports")
+            .apply { mkdirs() }
+        val target = File(directory, "unified-$runId.json")
+        val temp = File(directory, target.name + ".tmp")
+        temp.writeText(report.toString(2))
+        if (target.exists()) target.delete()
+        check(temp.renameTo(target)) { "Unified report could not be committed atomically." }
+        unified.edit().putString("latest_report_path", target.absolutePath)
+            .putString("latest_report", report.toString()).apply()
+        return target
+    }
+}
