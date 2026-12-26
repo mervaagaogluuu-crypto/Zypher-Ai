@@ -9,6 +9,9 @@
 - Keep the generator fail-closed until a locally trained Zypher-owned model bundle passes the release gates below.
 - Preserve all existing app-private checkpoints, experiment reports, source/license catalogues and run history during upgrades. Never reset a checkpoint silently.
 - Do not merge any pull request without the user's explicit approval.
+- **Ship one Android app only.** Image training, video training, rendering, chat and device management must be integrated as modules/features of the existing Zypher AI application and its single installable APK. Do not create a second public app, companion app, separate installer or user-facing training app.
+- Separate AARs, build variants, test APKs or experimental modules may be used temporarily inside CI to evaluate risky dependencies. They are engineering/test artifacts only and must not become a second product or require the user to install another app.
+- The production app must retain one application identity, package/install path, navigation shell, settings/data area and upgrade path. Integrate validated training components behind the existing app architecture and migrate existing app-private data safely.
 
 ## Current verified baseline and limitations
 
@@ -44,8 +47,10 @@ The existing Vulkan inference result is not sufficient. Run a separately reporte
 3. Capture ETDump or equivalent dispatch evidence for the actual model's training step, including forward, backward and parameter-update kernels. Bind the evidence to model/checkpoint hashes and device/runtime versions.
 4. Compare CPU and GPU losses, gradients and updated weights using fixed inputs and tolerances. Include finite-value checks and repeated runs.
 5. Measure throughput, peak memory, battery drain and thermal behaviour under sustained load. Add safe pause/resume and CPU fallback only where explicitly reported.
-6. If ExecuTorch Vulkan does not provide the required autograd/training operators, do not imply that its inference delegate can train. Evaluate a separately implemented native Vulkan compute training backend, including required gradient kernels, optimizer kernels and numerical validation.
-7. Report per-operation capability honestly: GPU, CPU fallback, unsupported, or not yet tested. The release report must never collapse inference support and training support into one GPU badge.
+6. **Controlled ExecuTorch Training Extension risk trial:** create a separate ARM64 experimental build of the ExecuTorch 1.5.1 Android AAR with `EXECUTORCH_BUILD_EXTENSION_TRAINING=ON`, without changing or replacing the existing known-good Vulkan inference AAR. Verify that the training extension actually builds, is packaged and exposes the required training/autograd/optimizer operators. Record exact build flags, symbols/operators, binary size and runtime compatibility. Keep this trial isolated in CI until it passes.
+7. Test whether the extension's required training operators can execute on the Vulkan backend. Enabling the extension is not proof of Vulkan backpropagation. Explicitly classify each operation as Vulkan, CPU fallback, unsupported or untested.
+8. If ExecuTorch Vulkan does not provide the required autograd/training operators, do not imply that its inference delegate can train. Evaluate a separately implemented native Vulkan compute training backend, including required gradient kernels, optimizer kernels and numerical validation.
+9. If the extension cannot be built or integrated safely, preserve the production inference path and document the precise failure; do not silently downgrade or break the existing app.
 
 **GPU training pass criterion:** a real optimizer step for the target image/video model is independently shown to execute its forward, backward/gradient and weight-update work on Vulkan, with numerical comparison, changed parameters, persisted checkpoint and device-bound dispatch evidence. If only some operations use GPU, report partial GPU acceleration, not GPU training fully confirmed.
 
@@ -82,25 +87,29 @@ The existing Vulkan inference result is not sufficient. Run a separately reporte
 - Remove only obsolete/duplicate controls after verifying their data and workflows are preserved. Do not remove active autonomous learning, diagnostics, consent, pause/resume or checkpoint visibility.
 - Keep the Training model-status action prominent and distinguish the primary model from experiment checkpoints and image/video model bundles.
 - Preserve Android-first delivery and ARM64 support. No PC workflow is a prerequisite for the user.
+- Integrate image/video training controls and model status into the existing Zypher app. The user must never need to install or switch to a second app to train, manage checkpoints or render.
 
 ## Required CI contract coverage
 
 - Native training step contract: forward/loss/backward/optimizer/parameter delta.
 - GPU training contract: distinct forward, gradient and optimizer dispatch proof; CPU/GPU numerical comparison; no inference-only false positive.
+- ExecuTorch Training Extension ON prototype build, operator/symbol inventory, packaging and runtime smoke test, isolated from the production Vulkan inference AAR.
 - Image and video checkpoint schema, atomic save, reload, resume and migration tests.
 - Dataset licence, provenance, deduplication, train/holdout isolation and failed-source accounting.
 - Night-run schedule, update/reboot recovery, consent, partial-run and combined-report contracts.
 - Prompt diversity, repeat-generation output comparison, output decode/playback and fail-closed generator gate.
 - APK package/version/signing/artifact integrity and no remote generation/training dependency in the public Android path.
+- Single-app packaging contract: one public Android application/package and one installable APK; experimental AARs/build artifacts must not introduce a second user-facing app or separate installation requirement.
 
 ## Delivery sequence
 
 1. Audit architecture and operator support; publish the exact gaps for image and video training.
-2. Implement and test a minimal native CPU training step to establish correct gradients and checkpoint semantics.
-3. Implement/validate Vulkan training kernels and prove actual optimizer-step dispatch on device.
-4. Integrate video model components and image model path independently.
-5. Integrate resilient training orchestration, reports and UI.
-6. Run CI, build APK, verify artifact and then perform required Galaxy S26 Ultra tests.
-7. Unlock generation only after every relevant gate passes.
+2. Build the isolated ExecuTorch Training Extension ON prototype while preserving the existing Vulkan inference AAR.
+3. Implement and test a minimal native CPU training step to establish correct gradients and checkpoint semantics.
+4. Implement/validate Vulkan training kernels and prove actual optimizer-step dispatch on device.
+5. Integrate video model components and image model path independently into the **same Zypher Android app**.
+6. Integrate resilient training orchestration, reports and UI without creating a second app.
+7. Run CI, build the single APK, verify artifact and then perform required Galaxy S26 Ultra tests.
+8. Unlock generation only after every relevant gate passes.
 
 **Release honesty rule:** a plan, interface, synthetic smoke test, model metadata flag, successful build, Vulkan inference test or changed hash alone is never sufficient evidence of a trained, useful, GPU-trained image/video generator.
