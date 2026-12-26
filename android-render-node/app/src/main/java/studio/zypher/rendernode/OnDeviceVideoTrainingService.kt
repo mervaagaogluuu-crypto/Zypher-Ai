@@ -37,6 +37,7 @@ class OnDeviceVideoTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var workerActive = false
     @Volatile private var currentNightRun = false
+    @Volatile private var activeRunId: String? = null
     @Volatile private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var autonomousMaxVideoBytes: Long = 100L * 1024L * 1024L
@@ -78,6 +79,7 @@ class OnDeviceVideoTrainingService : Service() {
             val datasetRole = intent.getStringExtra(EXTRA_DATASET_ROLE)?.takeIf { it in setOf(DATASET_ROLE_QUALITY, DATASET_ROLE_HOLDOUT_BEFORE, DATASET_ROLE_HOLDOUT_AFTER) } ?: DATASET_ROLE_STANDARD
             val runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
                 ?: java.util.UUID.randomUUID().toString()
+            activeRunId = runId
             prefs.edit()
                 .putString("run_id", runId)
                 .putString("title", when { autonomousCatalog -> "Autonomes Web-Training gestartet"; !webVideoUrl.isNullOrBlank() -> "Webvideo-Import gestartet"; !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport gestartet"; else -> "Streaming-Lernlauf gestartet" })
@@ -1319,6 +1321,12 @@ class OnDeviceVideoTrainingService : Service() {
                             if (filesDir.usableSpace < count.toLong() + MIN_FREE_STORAGE_RESERVE_BYTES) {
                                 throw IllegalStateException("Zu wenig freier Speicher. Eine Reserve von 64 MB bleibt geschützt.")
                             }
+                            val unifiedRunId = activeRunId
+                            if (catalogCandidate != null && !unifiedRunId.isNullOrBlank() &&
+                                UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == unifiedRunId &&
+                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, count.toLong())) {
+                                throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit des Gesamttrainings erreicht.")
+                            }
                             output.write(buffer, 0, count)
                             prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
                             val progress = if (declared > 0L) (5 + ((resumeOffset + total) * 65L / declared).toInt()).coerceIn(5, 70) else 5
@@ -1361,10 +1369,11 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("last_download_exception", error.javaClass.name)
                 .apply()
             if (error is LearningTimeExpiredException || error is InterruptedException || error is java.io.InterruptedIOException) {
-                val savedBytes = if (partial.isFile) partial.length() else 0L
-                prefs.edit().putLong("autonomous_partial_download_bytes", savedBytes).putLong("last_download_bytes", savedBytes)
-                    .putString("last_download_error", "Download für nächsten Lauf zwischengespeichert").apply()
-                update("Download wird fortgesetzt", "${savedBytes / (1024L * 1024L)} MB bleiben lokal erhalten; der nächste Lauf setzt fort.", prefs.getInt("progress", 5), "running")
+                val discardedBytes = if (partial.isFile) partial.length() else 0L
+                partial.delete()
+                prefs.edit().putLong("autonomous_partial_download_bytes", 0L).putLong("last_download_bytes", discardedBytes)
+                    .putString("last_download_error", "Temporärer Download wegen Abbruch/Zeitende gelöscht").apply()
+                update("Temporärer Download gelöscht", "${discardedBytes / (1024L * 1024L)} MB verworfen; nur Checkpoints und Provenienz bleiben erhalten.", prefs.getInt("progress", 5), "running")
                 throw error
             }
             val sourceName = catalogCandidate?.source ?: runCatching { java.net.URI(rawUrl).host }.getOrNull().orEmpty().ifBlank { "Direkter Webimport" }
@@ -1376,6 +1385,7 @@ class OnDeviceVideoTrainingService : Service() {
             throw IllegalStateException(detail, error)
         } finally {
             downloaded.delete()
+            partial.delete()
         }
     }
 
