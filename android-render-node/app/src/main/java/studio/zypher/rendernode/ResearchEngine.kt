@@ -253,9 +253,9 @@ object ResearchEngine {
                 .put("sourcesContentExtracted", contentIngestion.values.count { it.optString("contentState") == "CONTENT_EXTRACTED" })
                 .put("validatedLearningExamples", contentIngestion.values.sumOf { it.optInt("exampleCount", 0) })
                 .put("sourcesTrainingBlocked", contentIngestion.values.count { it.optString("trainingState") == "BLOCKED" })
-                .put("sourcesLearned", contentIngestion.values.count { it.optString("trainingState") == "TRAINED" && it.optBoolean("checkpointVerified") })
+                .put("sourcesLearned", contentIngestion.values.count { it.optString("trainingState") == "TRAINED" && it.optString("checkpointState") == "CHECKPOINT_VERIFIED" && it.optBoolean("checkpointVerified") })
                 .put("textModel", JSONObject(textLearner.status()))
-                .put("textModelCheckpointVerified", contentIngestion.values.any { it.optString("trainingState") == "TRAINED" } && contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optBoolean("checkpointVerified") })
+                .put("textModelCheckpointVerified", contentIngestion.values.any { it.optString("trainingState") == "TRAINED" } && contentIngestion.values.filter { it.optString("trainingState") == "TRAINED" }.all { it.optString("checkpointState") == "CHECKPOINT_VERIFIED" && it.optBoolean("checkpointVerified") })
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
@@ -323,8 +323,13 @@ object ResearchEngine {
                                 if (ingestion.optString("state") == "DATASET_CREATED") {
                                     val examples = ingestion.optJSONArray("examples") ?: JSONArray()
                                     val training = textLearner.trainSource(key, examples)
+                                    val stages = ingestion.optJSONArray("stages") ?: JSONArray()
+                                    stages.put(if (training.verified) "TRAINED" else "FAILED")
+                                    if (training.verified) stages.put("CHECKPOINT_VERIFIED")
                                     ingestion
+                                        .put("stages", stages)
                                         .put("trainingState", if (training.verified) "TRAINED" else "FAILED")
+                                        .put("checkpointState", if (training.verified) "CHECKPOINT_VERIFIED" else "FAILED")
                                         .put("trainingExamplesAccepted", training.acceptedExamples)
                                         .put("trainingStepsAdded", training.stepsAdded)
                                         .put("changedParameters", training.changedParameters)
@@ -335,7 +340,7 @@ object ResearchEngine {
                                         .put("checkpointBytes", training.checkpointBytes)
                                         .put("checkpointVerified", training.verified)
                                         .put("trainingReason", if (training.verified) "Validierte Beispiele haben Modellparameter verändert; atomarer Checkpoint wurde neu geladen und SHA-256 stimmt überein." else "Keine verifizierte Parameteränderung oder Checkpoint-Wiederladung; Quelle wird nicht als gelernt gezählt.")
-                                    ingestion.put("state", if (training.verified) "TRAINED" else "FAILED")
+                                    ingestion.put("state", if (training.verified) "CHECKPOINT_VERIFIED" else "FAILED")
                                 }
                                 contentIngestion[key] = ingestion
                             }
