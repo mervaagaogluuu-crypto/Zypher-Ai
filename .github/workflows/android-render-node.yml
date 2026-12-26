@@ -167,6 +167,7 @@ jobs:
           retention-days: 14
 
   build-android:
+    needs: training-extension-on-prototype
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -548,6 +549,21 @@ jobs:
           test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
           "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "cmake-out-android-so/arm64-v8a/libexecutorch.so" | grep -Fq "libc++_shared.so"
           echo "Verified ExecuTorch JNI uses the shared Android C++ runtime required by fbjni."
+      - name: Integrate the verified Training Extension AAR into the Android app
+        uses: actions/download-artifact@v4
+        with:
+          name: zypher-executorch-training-extension-on-arm64-vulkan
+          path: ${{ runner.temp }}/zypher-training-extension-on-arm64-vulkan
+      - name: Replace runtime AAR with the Training + Vulkan build
+        run: |
+          set -euo pipefail
+          SOURCE_AAR="${RUNNER_TEMP}/zypher-training-extension-on-arm64-vulkan/executorch.aar"
+          TARGET_AAR="android-render-node/app/libs/executorch.aar"
+          test -s "$SOURCE_AAR"
+          mkdir -p "$(dirname "$TARGET_AAR")"
+          cp "$SOURCE_AAR" "$TARGET_AAR"
+          cmp -s "$SOURCE_AAR" "$TARGET_AAR"
+          echo "The exact Training Extension ON + Vulkan AAR is now the Android app runtime dependency."
       - name: Verify ETDump API and Vulkan runtime are packaged
         run: |
           set -euo pipefail
@@ -560,12 +576,21 @@ jobs:
           unzip -p "$AAR" classes.jar > "$TMP_DIR/classes.jar"
           javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.Module > "$TMP_DIR/module-api.txt"
           javap -classpath "$TMP_DIR/classes.jar" org.pytorch.executorch.MethodMetadata > "$TMP_DIR/metadata-api.txt"
+          javap -classpath "$TMP_DIR/classes.jar" -p org.pytorch.executorch.training.TrainingModule > "$TMP_DIR/training-module-api.txt"
+          javap -classpath "$TMP_DIR/classes.jar" -p org.pytorch.executorch.training.SGD > "$TMP_DIR/training-sgd-api.txt"
+          grep -Fq "executeForwardBackward" "$TMP_DIR/training-module-api.txt"
+          grep -Fq "namedGradients" "$TMP_DIR/training-module-api.txt"
+          grep -Fq "step(" "$TMP_DIR/training-sgd-api.txt"
+          unzip -p "$AAR" jni/arm64-v8a/libexecutorch.so | strings > "$TMP_DIR/native-runtime-strings.txt"
+          grep -Fq "executeForwardBackwardNative" "$TMP_DIR/native-runtime-strings.txt"
+          grep -Fq "namedGradientsNative" "$TMP_DIR/native-runtime-strings.txt"
+          grep -Fq "SGD optimization step failed" "$TMP_DIR/native-runtime-strings.txt"
           grep -Fq 'etdump(java.lang.String)' "$TMP_DIR/module-api.txt"
           grep -Fq 'readLogBuffer()' "$TMP_DIR/module-api.txt"
           grep -Fq 'getMethodMetadata(java.lang.String)' "$TMP_DIR/module-api.txt"
           grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
-          echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend build output, and ETDump Java API."
+          echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend, ETDump API, TrainingModule, SGD, and native training JNI implementation."
       - name: Validate Core 0.37 independent learning validation
         run: |
           set -euo pipefail
@@ -616,7 +641,13 @@ jobs:
               exit 1
             fi
           done
-          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code is packaged."
+          for required in "org/pytorch/executorch/training/TrainingModule" "org/pytorch/executorch/training/SGD"; do
+            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
+              echo "::error::Training Extension API is missing from the final APK: $required"
+              exit 1
+            fi
+          done
+          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code plus ExecuTorch Training APIs are packaged."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
