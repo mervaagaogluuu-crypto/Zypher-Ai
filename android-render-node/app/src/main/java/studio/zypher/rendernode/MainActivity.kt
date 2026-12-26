@@ -1158,20 +1158,20 @@ class MainActivity : Activity() {
                 runCatching {
                     val report = JSONObject(latest.readText())
                     val details = buildString {
-                        append("Phase: ").append(report.optString("phase")).append("\\n")
-                        append("Split: ").append(report.optString("split")).append("\\n")
-                        append("Prüfvideo SHA-256: ").append(report.optString("videoSha256")).append("\\n")
-                        append("Modell SHA-256: ").append(report.optString("modelSha256")).append("\\n")
-                        append("Trainingsschritte: ").append(report.optLong("trainingSteps")).append("\\n")
-                        append("Untrainierte Frame-Paare: ").append(report.optInt("sampleCount")).append("\\n")
+                        append("Phase: ").append(report.optString("phase")).append("\n")
+                        append("Split: ").append(report.optString("split")).append("\n")
+                        append("Prüfvideo SHA-256: ").append(report.optString("videoSha256")).append("\n")
+                        append("Modell SHA-256: ").append(report.optString("modelSha256")).append("\n")
+                        append("Trainingsschritte: ").append(report.optLong("trainingSteps")).append("\n")
+                        append("Untrainierte Frame-Paare: ").append(report.optInt("sampleCount")).append("\n")
                         append("Zeitlicher Vorhersage-MSE: ").append(report.optDouble("temporalPredictionMse"))
                         if (report.has("deltaMseVsBefore") && !report.isNull("deltaMseVsBefore")) {
-                            append("\\nMSE-Änderung: ").append(report.optDouble("deltaMseVsBefore"))
-                            append("\\nVerbessert: ").append(if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN")
+                            append("\nMSE-Änderung: ").append(report.optDouble("deltaMseVsBefore"))
+                            append("\nVerbessert: ").append(if (report.optBoolean("improvedVsBefore")) "JA" else "NEIN")
                         } else {
-                            append("\\nBaseline gespeichert. Nach Training auf anderen Videos dieselbe Datei erneut prüfen.")
+                            append("\nBaseline gespeichert. Nach Training auf anderen Videos dieselbe Datei erneut prüfen.")
                         }
-                        append("\\nSemantische Promptqualität: NICHT GEMESSEN")
+                        append("\nSemantische Promptqualität: NICHT GEMESSEN")
                     }
                     android.app.AlertDialog.Builder(this)
                         .setTitle("Unabhängige Lernprüfung")
