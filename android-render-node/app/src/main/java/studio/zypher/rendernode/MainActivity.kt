@@ -837,6 +837,7 @@ class MainActivity : Activity() {
             }.getOrElse { JSONObject() }
             val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
             val currentSnapshot = learner.captureSnapshot()
+            val researchTextStatus = runCatching { ResearchTextLearner(File(filesDir, "zypher-research/model")).status() }.getOrElse { mapOf("loadError" to (it.message ?: "Checkpoint konnte nicht geladen werden")) }
             val savedHash = checkpoint.optString("model_sha256", "")
             val hashMatches = savedHash.isNotBlank() && savedHash == currentSnapshot.sha256
             val experimentDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-007-100")
@@ -856,6 +857,14 @@ class MainActivity : Activity() {
                 append("Hash nach erneutem Laden: ").append(currentSnapshot.sha256).append("\n")
                 append("Wiederherstellung geprüft: ").append(if (hashMatches) "JA" else "NEIN / kein passender Checkpoint").append("\n")
                 append("Speicherprüfung im letzten Lauf: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n\n")
+                append("FORSCHUNGS-TEXTMODELL · CORE 0.42\n")
+                append("Modell: ").append(researchTextStatus["model"] ?: "nicht verfügbar").append("\n")
+                append("Parameter: ").append(researchTextStatus["parameterCount"] ?: "–").append("\n")
+                append("Trainingsschritte: ").append(researchTextStatus["trainingSteps"] ?: "–").append("\n")
+                append("Verarbeitete Beispiele: ").append(researchTextStatus["examplesSeen"] ?: "–").append("\n")
+                append("Checkpointgröße: ").append(researchTextStatus["checkpointBytes"] ?: "–").append(" Bytes\n")
+                append("Checkpoint-SHA-256: ").append(researchTextStatus["checkpointSha256"] ?: researchTextStatus["loadError"] ?: "nicht verfügbar").append("\n")
+                append("Einordnung: schwach überwachter Themenklassifikator, kein Sprachmodell und kein Text-zu-Video-Generator.\n\n")
                 append("PRIMÄRES MODELL · EXECUTORCH / VULKAN\n")
                 append("Modelltyp: 64×64 temporaler Luminanz-Prädiktor (Kotlin-On-Device-Learner)\n")
                 append("ExecuTorch-PTE für diesen Checkpoint: NICHT VORHANDEN\n")
