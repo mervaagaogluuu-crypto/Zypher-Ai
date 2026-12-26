@@ -255,7 +255,6 @@ object ResearchEngine {
                 .put("sourcesSkippedOrRejected", skippedKnown)
                 .put("sourcesRequiringLicenseReview", reviewCount)
                 .put("tenPointSummary", summary)
-                .put("technicalAnalysis", technical)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
