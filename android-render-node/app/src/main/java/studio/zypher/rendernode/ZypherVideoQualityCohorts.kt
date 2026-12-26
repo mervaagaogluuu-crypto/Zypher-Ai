@@ -94,11 +94,11 @@ internal object ZypherVideoQualityCohorts {
 
         val destination = File(directory, phase.fileName)
         check(!destination.exists()) { "Diese Kohortenphase wurde bereits ausgewertet und ist unveränderlich." }
-        if (phase == Phase.AFTER_TRAINING) {
-            check(File(directory, Phase.BEFORE_TRAINING.fileName).isFile) {
-                "Vorher-Messung fehlt; Nachher-Vergleich ist gesperrt."
-            }
-        }
+        val beforeReport = if (phase == Phase.AFTER_TRAINING) {
+            val beforeFile = File(directory, Phase.BEFORE_TRAINING.fileName)
+            check(beforeFile.isFile) { "Vorher-Messung fehlt; Nachher-Vergleich ist gesperrt." }
+            JSONObject(beforeFile.readText())
+        } else null
 
         val pairArray = manifest.getJSONArray("pairs")
         val expectedIds = (0 until pairArray.length()).map { pairArray.getJSONObject(it).getString("pairId") }.toSet()
@@ -143,13 +143,15 @@ internal object ZypherVideoQualityCohorts {
         }
 
         val referenceDigest = referenceDigest(manifest)
-        if (phase == Phase.AFTER_TRAINING) {
-            val before = JSONObject(File(directory, Phase.BEFORE_TRAINING.fileName).readText())
-            check(before.optString("referenceDigest") == referenceDigest) {
+        if (beforeReport != null) {
+            check(beforeReport.optString("referenceDigest") == referenceDigest) {
                 "Referenzdaten haben sich seit der Vorher-Messung geändert."
             }
         }
         val count = inputs.size
+        val meanMae = maeTotal / count
+        val meanPsnr = psnrTotal / count
+        val meanTemporal = temporalTotal / count
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("cohortId", cohortId)
@@ -157,9 +159,12 @@ internal object ZypherVideoQualityCohorts {
             .put("checkpointSha256", checkpointSha256.lowercase())
             .put("referenceDigest", referenceDigest)
             .put("pairCount", count)
-            .put("meanMae", maeTotal / count)
-            .put("meanPsnrDb", psnrTotal / count)
-            .put("meanTemporalDifferenceMae", temporalTotal / count)
+            .put("meanMae", meanMae)
+            .put("meanPsnrDb", meanPsnr)
+            .put("meanTemporalDifferenceMae", meanTemporal)
+            .put("deltaMaeVsBefore", beforeReport?.let { meanMae - it.optDouble("meanMae") })
+            .put("deltaPsnrDbVsBefore", beforeReport?.let { meanPsnr - it.optDouble("meanPsnrDb") })
+            .put("deltaTemporalDifferenceMaeVsBefore", beforeReport?.let { meanTemporal - it.optDouble("meanTemporalDifferenceMae") })
             .put("metricsAreSemanticPromptScore", false)
             .put("createdAtEpochMs", System.currentTimeMillis())
             .put("pairs", results)
