@@ -8,6 +8,7 @@ VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+RESEARCH = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
 
 
 def require(source: str, tokens: tuple[str, ...], label: str) -> None:
@@ -23,6 +24,8 @@ def main() -> None:
         "ResearchRunService.ACTION_START",
         "AutonomousImageTrainingService.ACTION_START",
         "writeCompactReport",
+        "tryFinalizeManual",
+        "MAX_MEDIA_BYTES - used",
         '"imageGeneration", "BLOCKED"',
         '"videoGeneration", "BLOCKED"',
     ), "unified coordinator")
@@ -43,6 +46,11 @@ def main() -> None:
         "partial.delete()",
         "downloaded.delete()",
     ), "video worker budget and cleanup")
+    require(RESEARCH, (
+        "EXTRA_RUN_ID",
+        "runPrefs.edit().putString(\"run_id\", runId)",
+        "UnifiedAutonomousTrainingCoordinator.tryFinalizeManual",
+    ), "research worker lifecycle")
     require(NIGHT, (
         "UnifiedAutonomousTrainingCoordinator.start(",
         "UnifiedAutonomousTrainingCoordinator.writeCompactReport",
