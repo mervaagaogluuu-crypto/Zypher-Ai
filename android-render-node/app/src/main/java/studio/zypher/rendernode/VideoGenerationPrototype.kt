@@ -74,7 +74,7 @@ internal object VideoGenerationPrototype {
                 input.put(toNv12(bitmap))
                 bitmap.recycle()
                 codec.queueInputBuffer(inputIndex, 0, input.position(), frame * 1_000_000L / FPS, 0)
-                drain(codec, muxer, info, false) { index, outputFormat ->
+                drain(codec, muxer, info, false, { trackIndex }, { muxerStarted }) { _, outputFormat ->
                     if (!muxerStarted) {
                         trackIndex = muxer.addTrack(outputFormat)
                         muxer.start()
@@ -88,7 +88,7 @@ internal object VideoGenerationPrototype {
             codec.queueInputBuffer(eosIndex, 0, 0, FRAME_COUNT * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             var ended = false
             while (!ended) {
-                drain(codec, muxer, info, true) { _, outputFormat ->
+                drain(codec, muxer, info, true, { trackIndex }, { muxerStarted }) { _, outputFormat ->
                     if (!muxerStarted) {
                         trackIndex = muxer.addTrack(outputFormat)
                         muxer.start()
@@ -116,6 +116,8 @@ internal object VideoGenerationPrototype {
         muxer: MediaMuxer,
         info: MediaCodec.BufferInfo,
         waitForEos: Boolean,
+        trackIndex: () -> Int,
+        muxerStarted: () -> Boolean,
         onFormat: (Int, MediaFormat) -> Unit
     ) {
         while (true) {
@@ -126,13 +128,12 @@ internal object VideoGenerationPrototype {
                 else -> if (index >= 0) {
                     val encoded = codec.getOutputBuffer(index)
                     if (info.size > 0 && encoded != null) {
-                        if (!muxerStartedGuard(muxer)) {
-                            // Format-change callback starts the muxer before any sample is written.
+                        if (!muxerStarted() || trackIndex() < 0) {
                             error("MP4-Muxer wurde vor dem ersten Videoframe nicht gestartet.")
                         }
                         encoded.position(info.offset)
                         encoded.limit(info.offset + info.size)
-                        muxer.writeSampleData(0, encoded, info)
+                        muxer.writeSampleData(trackIndex(), encoded, info)
                     }
                     val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     codec.releaseOutputBuffer(index, false)
@@ -141,10 +142,6 @@ internal object VideoGenerationPrototype {
             }
         }
     }
-
-    // MediaMuxer exposes no started flag; track creation is validated by its
-    // output file lifecycle and the format-change callback ordering above.
-    private fun muxerStartedGuard(muxer: MediaMuxer): Boolean = true
 
     private fun renderFrame(prompt: String, frame: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
