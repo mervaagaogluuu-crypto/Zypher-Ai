@@ -372,7 +372,8 @@ object ResearchEngine {
                     // training checkpoint exists, never merely because it was catalogued.
                     pendingCandidates.values.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
-                        if (learnedSourceIds.contains(key) || contentIngestion.containsKey(key) || contentIngestion.size >= 12) return@forEach
+                        if (learnedSourceIds.contains(key) || contentIngestion.containsKey(key) ||
+                            candidate.licenseStatus != "APPROVED_FOR_REVIEW" || contentIngestion.size >= 12) return@forEach
                         reviewed[key] = candidate
                         val ingestion = ResearchContentPipeline.extract(candidate.provider, candidate.id, candidate.licenseStatus)
                         if (ingestion.optString("state") == "DATASET_CREATED") {
