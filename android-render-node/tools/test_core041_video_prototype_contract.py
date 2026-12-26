@@ -18,7 +18,7 @@ checks = {
     "style changes visual palette": all(x in prototype for x in ['"anime" ->', '"pixel" ->', '"neon" ->']),
     "legacy single-template prompt hash is removed": "prompt.hashCode()" not in prototype and "renderFrame(prompt, frame)" not in prototype,
     "prototype explicitly disclaims neural text-to-video capability": "NOT a trained neural" in prototype,
-    "projects page exposes generation and sharing actions": "ERSTES PROTOTYP-VIDEO GENERIEREN" in main and "LETZTES PROTOTYP-VIDEO TEILEN" in main,
+    "projects page exposes generation and sharing actions": "SZENENVIDEO GENERIEREN" in main and "LETZTES PROTOTYP-VIDEO TEILEN" in main,
     "generation runs off the UI thread and reports progress": "worker.execute" in main and "mainHandler.post" in main and "VideoGenerationPrototype.generate" in main,
     "last output is persisted for later sharing": "last_output_path" in main and "FileProvider.getUriForFile" in main,
     "primary model GPU status is not conflated with Core 0.06 proof": "ExecuTorch-PTE für diesen Checkpoint: NICHT VORHANDEN" in main and "Vulkan-Delegate-Ausführung dieses Checkpoints: NICHT BESTÄTIGT" in main,
