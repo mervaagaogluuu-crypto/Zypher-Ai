@@ -52,7 +52,7 @@ def main():
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
     assert "Android CPU" in image
-    assert "generationReady = false" in image
+    assert "val generationReady: Boolean = false" in image
     assert "no GPU training claim" in service
     assert "GPU-Trainingsnachweis" in main_activity
 
