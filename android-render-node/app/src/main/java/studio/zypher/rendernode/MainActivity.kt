@@ -727,7 +727,7 @@ class MainActivity : Activity() {
                 if (safety != null) append("\nGeräteschutz: ").append(safety)
                 append("\nRemote-Fallback: dauerhaft deaktiviert")
             }
-            if (::generateVideoButton.isInitialized) generateVideoButton.isEnabled = bundle.ready && safety == null
+            generateVideoButton.isEnabled = bundle.ready && safety == null
         }
         videoGenerationCard.addView(videoGenerationStatus)
         videoGenerationCard.addView(action("EIGENES VIDEO-MODELL PRÜFEN") {
@@ -780,7 +780,11 @@ class MainActivity : Activity() {
                     }
                 } finally {
                     generatedFrames.forEach { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
-                    runOnUiThread { refreshVideoGenerationStatus() }
+                    runOnUiThread {
+                        val stillReady = ZypherVideoGenerationRuntime.inspect(this).ready &&
+                            ZypherVideoGenerationRuntime.checkDeviceSafety(this) == null
+                        generateVideoButton.isEnabled = stillReady
+                    }
                 }
             }
         }
