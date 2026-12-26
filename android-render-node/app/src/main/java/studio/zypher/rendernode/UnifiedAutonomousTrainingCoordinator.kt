@@ -117,6 +117,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, safeDuration)
             .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, nightRun)
             .putExtra(ResearchRunService.EXTRA_RUN_ID, runId)
+            .putExtra(ResearchRunService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
         val imageIntent = Intent(context, AutonomousImageTrainingService::class.java)
             .setAction(AutonomousImageTrainingService.ACTION_START)
             .putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, runId)
