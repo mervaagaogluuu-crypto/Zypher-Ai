@@ -195,9 +195,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "failed", "failed_partial", "budget_exhausted")
         val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
         if (states.any { it !in terminal }) return
-        val successful = video.getString("status", "") in setOf("completed", "completed_without_training") &&
+        val successful = video.getString("status", "") == "completed" &&
             research.getString("status", "") == "completed" &&
-            image.getString("status", "") in setOf("completed", "completed_without_learning")
+            image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0
         unified.edit().putString("status", if (successful) "completed" else "partial")
             .putString("phase", "Gesamttraining abgeschlossen")
             .putLong("finished_at_epoch_ms", System.currentTimeMillis())
