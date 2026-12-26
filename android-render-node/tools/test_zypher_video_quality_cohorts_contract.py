@@ -14,7 +14,7 @@ checks = {
     "after phase requires before phase": 'Vorher-Messung fehlt' in SOURCE,
     "each phase is immutable": 'Diese Kohortenphase wurde bereits ausgewertet und ist unveränderlich.' in SOURCE,
     "exact same pair set required for evaluation": 'inputs.map { it.pairId }.toSet() == expectedIds' in SOURCE,
-    "reference digest is compared across phases": 'before.optString("referenceDigest") == referenceDigest' in SOURCE,
+    "reference digest is compared across phases": 'beforeReport.optString("referenceDigest") == referenceDigest' in SOURCE,
     "checkpoint hash is recorded": '"checkpointSha256", checkpointSha256.lowercase()' in SOURCE,
     "before-after metric deltas are recorded": '"deltaMaeVsBefore"' in SOURCE and '"deltaPsnrDbVsBefore"' in SOURCE and '"deltaTemporalDifferenceMaeVsBefore"' in SOURCE,
     "pixel and temporal metrics are recorded": '"meanMae"' in SOURCE and '"meanPsnrDb"' in SOURCE and '"meanTemporalDifferenceMae"' in SOURCE,
