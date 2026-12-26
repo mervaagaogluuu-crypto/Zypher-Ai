@@ -966,8 +966,8 @@ class MainActivity : Activity() {
                 if (researchActive && !isFinishing && !isDestroyed) mainHandler.postDelayed(this, 1000L)
             }
         }
-        researchCard.addView(researchButton)
-        researchCard.addView(researchStopButton)
+        researchButton.visibility = View.GONE
+        researchStopButton.visibility = View.GONE
         researchCard.addView(action("LETZTEN FORSCHUNGSBERICHT ANZEIGEN") {
             val reports = File(filesDir, "zypher-research/reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
@@ -983,7 +983,6 @@ class MainActivity : Activity() {
         })
         researchCard.addView(researchStatus)
         mainHandler.post(researchPoll)
-        studioContent.addView(researchCard)
         val studioPage = scrollPage(studioContent)
 
         // Core 0.20 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
@@ -994,6 +993,7 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Autonomes Gesamttraining"))
+        trainingContent.addView(researchCard)
         val core015Card = card()
         core015Card.addView(text("LOKALES VIDEO-LERNEN", 11f, 0xFF9BAAC0.toInt()))
         core015Card.addView(text("Videos finden. Lokal verarbeiten. Modell prüfen.", 17f, 0xFFF4F7FB.toInt()))
@@ -1056,6 +1056,8 @@ class MainActivity : Activity() {
                 .setPositiveButton("Jetzt starten") { _, _ ->
                     val error = NightRunCoordinator.startManual(this)
                     if (error == null) {
+                        startTrainingStatusPolling()
+                        refreshOnDeviceStatus()
                         Toast.makeText(this, "Gesamttraining gestartet: Forschung, Bildsuche und Videolernen.", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(this, error, Toast.LENGTH_LONG).show()
