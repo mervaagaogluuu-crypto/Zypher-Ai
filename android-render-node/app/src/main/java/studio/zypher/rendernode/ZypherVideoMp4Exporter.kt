@@ -35,7 +35,15 @@ internal object ZypherVideoMp4Exporter {
 
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            val supported = codec.codecInfo.getCapabilitiesForType(mime).colorFormats
+            val planar = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+            val semiPlanar = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+            val selected = when {
+                supported.contains(planar) -> planar
+                supported.contains(semiPlanar) -> semiPlanar
+                else -> throw IllegalStateException("Kein kompatibles YUV420-ByteBuffer-Format für den lokalen H.264-Encoder.")
+            }
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, selected)
             setInteger(MediaFormat.KEY_BIT_RATE, bitRate.coerceAtLeast(250_000))
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -61,7 +69,7 @@ internal object ZypherVideoMp4Exporter {
                             ?: throw IllegalStateException("Encoder-Eingabepuffer fehlt.")
                         if (frameIndex < frames.size) {
                             input.clear()
-                            writeI420(frames[frameIndex], width, height, input)
+                            writeYuv420(frames[frameIndex], width, height, input, format.getInteger(MediaFormat.KEY_COLOR_FORMAT))
                             val ptsUs = frameIndex * 1_000_000L / fps
                             codec.queueInputBuffer(inputIndex, 0, input.position(), ptsUs, 0)
                             frameIndex++
@@ -109,7 +117,7 @@ internal object ZypherVideoMp4Exporter {
         }
     }
 
-    private fun writeI420(bitmap: Bitmap, width: Int, height: Int, output: ByteBuffer) {
+    private fun writeYuv420(bitmap: Bitmap, width: Int, height: Int, output: ByteBuffer, colorFormat: Int) {
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         val ySize = width * height
@@ -138,7 +146,14 @@ internal object ZypherVideoMp4Exporter {
             }
         }
         output.put(yPlane)
-        output.put(uPlane)
-        output.put(vPlane)
+        if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) {
+            output.put(uPlane)
+            output.put(vPlane)
+        } else {
+            for (index in 0 until chromaSize) {
+                output.put(uPlane[index])
+                output.put(vPlane[index])
+            }
+        }
     }
 }
