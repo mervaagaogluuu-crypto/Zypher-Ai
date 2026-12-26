@@ -182,6 +182,7 @@ object ResearchEngine {
         val deadline = startedElapsed + durationMs
         val reviewed = linkedMapOf<String, Candidate>()
         val observed = linkedMapOf<String, Candidate>()
+        val contentIngestion = linkedMapOf<String, JSONObject>()
         var discoveryResultsReceived = 0
         var repeatedObservations = 0
         val errors = linkedSetOf<String>()
@@ -248,12 +249,17 @@ object ResearchEngine {
                 .put("sourcesRequiringLicenseReview", observedCandidates.count { it.licenseStatus != "APPROVED_FOR_REVIEW" })
                 .put("licenseAndProvenance", JSONArray().apply { observedCandidates.forEach { put(it.toJson()) } })
                 .put("technicalAnalysis", technical)
+                .put("contentIngestion", JSONArray().apply { contentIngestion.values.forEach { put(it) } })
+                .put("sourcesContentExtracted", contentIngestion.values.count { it.optString("contentState") == "CONTENT_EXTRACTED" })
+                .put("validatedLearningExamples", contentIngestion.values.sumOf { it.optInt("exampleCount", 0) })
+                .put("sourcesTrainingBlocked", contentIngestion.values.count { it.optString("trainingState") == "BLOCKED" })
+                .put("sourcesLearned", 0)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Metadata-first research only. Technical signals are heuristic, not verified architecture claims. Model weights and executable source code are never downloaded or run.")
+                .put("scopeNote", "Public README/Model-Card content is fetched with strict HTTPS host, timeout and byte limits; structured weakly-labelled examples are persisted. Model training remains BLOCKED because the current frame learner does not accept text. No candidate code or model weights are executed or downloaded.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -305,8 +311,16 @@ object ResearchEngine {
                         } else {
                             // A source discovered in this run is reviewed once. Repeated
                             // appearances in later cycles are deduplicated, not rejected.
-                            reviewed.putIfAbsent(key, candidate)
+                            val isNewSource = reviewed.putIfAbsent(key, candidate) == null
                             knownSourceIds += key
+                            // Fetch only a small bounded set of public documents per run.
+                            // Dataset creation is not counted as model learning: the current
+                            // temporal learner accepts image-frame pairs, not text examples.
+                            if (isNewSource && contentIngestion.size < 12) {
+                                contentIngestion[key] = ResearchContentPipeline.extract(
+                                    candidate.provider, candidate.id, candidate.licenseStatus
+                                )
+                            }
                         }
                     }
                     errors.addAll(report.errors)
