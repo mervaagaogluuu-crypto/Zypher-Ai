@@ -207,7 +207,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .put("imageGeneration", "BLOCKED")
             .put("videoGeneration", "BLOCKED")
             .put("semanticPromptQuality", "NOT_MEASURED")
-            .put("temporaryMediaCleanup", "Per Video-Worker-Finally; image worker not implemented")
+            .put("temporaryMediaCleanup", "Video- und Bild-Worker löschen temporäre Medien in finally-Blöcken.")
             .put("limitations", "CPU-basierte Rekonstruktions-/Temporal-Prototypen sind keine generativen Modelle.")
         val directory = File(context.filesDir, if (nightRun) "zypher-night-reports" else "zypher-unified-reports")
             .apply { mkdirs() }
