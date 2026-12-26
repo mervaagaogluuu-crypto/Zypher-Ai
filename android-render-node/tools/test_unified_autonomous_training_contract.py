@@ -47,7 +47,9 @@ def main() -> None:
         "Gemeinsames 2-GiB-Downloadlimit",
         "partial.delete()",
         "downloaded.delete()",
-    ), "video worker budget and cleanup")
+        "processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)",
+        "if (catalogCandidate != null) checkStreamingStorage(allowMobileData)",
+    ), "video worker budget, cleanup and mobile-data consent")
     require(RESEARCH, (
         "EXTRA_RUN_ID",
         "runPrefs.edit().putString(\"run_id\", runId)",
