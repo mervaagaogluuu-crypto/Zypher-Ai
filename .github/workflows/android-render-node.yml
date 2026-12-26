@@ -71,12 +71,12 @@ jobs:
       - name: Checkout isolated ExecuTorch 1.5.1 source
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v1.5.1 --recurse-submodules --shallow-submodules https://github.com/pytorch/executorch.git third_party/executorch-training-on
-          cd third_party/executorch-training-on
+          git clone --depth 1 --branch v1.5.1 --recurse-submodules --shallow-submodules https://github.com/pytorch/executorch.git third_party/executorch
+          cd third_party/executorch
           git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized submodule: " $0; bad=1 } END { exit bad }'
           test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
       - name: Enable Training Extension only in isolated prototype
-        working-directory: third_party/executorch-training-on
+        working-directory: third_party/executorch
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -128,7 +128,7 @@ jobs:
           EXECUTORCH_ANDROID_PROFILING: "ON"
           EXECUTORCH_BUILD_EXTENSION_LLM: "OFF"
           BUILD_AAR_DIR: ${{ runner.temp }}/zypher-training-extension-on
-        working-directory: third_party/executorch-training-on
+        working-directory: third_party/executorch
         run: |
           set -Eeuo pipefail
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
