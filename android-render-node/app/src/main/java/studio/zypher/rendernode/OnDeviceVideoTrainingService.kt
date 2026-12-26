@@ -1599,7 +1599,6 @@ class OnDeviceVideoTrainingService : Service() {
             checkpoint.put("completed", completed)
             checkpoint.put("source", "mixed_local_and_anim2code")
             checkpoint.put("pipeline", "zypher-streaming-learning-v0.17")
-            val activeLearner = learner ?: throw IllegalStateException("Lernmodell wurde nicht initialisiert.")
             val delta = modelDelta ?: throw IllegalStateException("Modelländerung wurde nicht gemessen.")
             checkpoint.put("training_steps", activeLearner.trainingSteps)
             checkpoint.put("model_sha256", delta.afterSha256)
