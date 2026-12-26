@@ -56,9 +56,13 @@ object NightRunCoordinator {
         if (nightPrefs.getString("status", "") == "running" || activeVideo || activeResearch) {
             return "Ein Video-Lernlauf, eine KI-Forschung oder der Nachtlauf ist bereits aktiv. Bitte erst den laufenden Auftrag beenden."
         }
+        val now = ZonedDateTime.now(zone)
+        if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch. Ein zusätzlicher manueller Start ist dann gesperrt."
+        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis()
+        val duration = minOf(6L * 60L * 60L * 1000L, untilMidnight)
+        if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig. Bitte den automatischen Lauf abwarten."
         val startedAt = System.currentTimeMillis()
         val runId = "manual-pair-$startedAt"
-        val duration = 6L * 60L * 60L * 1000L
         val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
             .setAction(OnDeviceVideoTrainingService.ACTION_START)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
