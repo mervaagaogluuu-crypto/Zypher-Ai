@@ -126,11 +126,13 @@ jobs:
           ANDROID_ABIS: arm64-v8a
           EXECUTORCH_BUILD_VULKAN: "ON"
           EXECUTORCH_ANDROID_PROFILING: "ON"
+          EXECUTORCH_BUILD_EXTENSION_LLM: "OFF"
           BUILD_AAR_DIR: ${{ runner.temp }}/zypher-training-extension-on
         working-directory: third_party/executorch-training-on
         run: |
           set -Eeuo pipefail
           export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
+          mkdir -p "$BUILD_AAR_DIR"
           FBJNI_VERSION=0.7.0
           FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/extension/android/third-party/fbjni"
           FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
