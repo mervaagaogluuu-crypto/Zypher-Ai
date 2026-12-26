@@ -97,6 +97,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
           python test_zypher_video_ingestion_v012.py
+      - name: Validate independent Zypher video quality cohorts
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_zypher_video_quality_cohorts_contract.py
+          python test_zypher_video_quality_cohorts_contract.py
       - name: Validate Core 0.30 verified learning, Core 0.29 Theora timing, Ogg diagnostics, model proof, and legacy contracts
         run: |
           set -euo pipefail
