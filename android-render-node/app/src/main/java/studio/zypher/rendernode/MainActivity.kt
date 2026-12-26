@@ -1096,7 +1096,7 @@ class MainActivity : Activity() {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Trainingsdatensatz kennzeichnen")
                 .setItems(arrayOf(
-                    "Trainingsvideo · wird trainiert",
+                    "Qualitätsvergleich · wird trainiert",
                     "Normales Testvideo · wird trainiert",
                     "Unbekanntes Prüfvideo · Vorher-Baseline (nicht trainieren)",
                     "Dasselbe Prüfvideo · Nachher-Vergleich (nicht trainieren)"
