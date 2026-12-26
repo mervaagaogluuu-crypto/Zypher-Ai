@@ -1535,7 +1535,12 @@ class OnDeviceVideoTrainingService : Service() {
                             scaled.recycle()
                         }
                         val frameProgress = 15 + ((i + 1) * 70 / count)
-                        update(if (isOgg) "Ogg/Theora wird gelernt" else "Eigenes Video wird gelernt", "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.", frameProgress, "running")
+                        update(
+                            if (holdoutEvaluation) "Unbekanntes Prüfvideo wird ausgewertet" else if (isOgg) "Ogg/Theora wird gelernt" else "Eigenes Video wird gelernt",
+                            if (holdoutEvaluation) "$extracted von $count Frames geprüft · kein Trainingsupdate ausgeführt." else "$extracted von $count Frames verarbeitet · ${activeLearner.trainingSteps} Lernschritte.",
+                            frameProgress,
+                            "running"
+                        )
                     }
                 } finally {
                     activeLearner.endClip()
