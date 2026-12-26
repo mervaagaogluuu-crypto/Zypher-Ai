@@ -12,7 +12,7 @@ import java.util.Locale
 /**
  * Bounded, read-only ingestion of public technical documentation.
  * This stage never executes code, installs packages, or downloads model weights.
- * Dataset examples are explicitly NOT counted as model training.
+ * Extracted examples remain pending until ResearchTextLearner updates and verifies its checkpoint.
  */
 internal object ResearchContentPipeline {
     private const val MAX_BYTES = 256 * 1024
@@ -54,8 +54,8 @@ internal object ResearchContentPipeline {
                     .put("contentChars", normalized.length)
                     .put("examples", examples)
                     .put("exampleCount", examples.length())
-                    .put("trainingState", "BLOCKED")
-                    .put("trainingReason", "Der vorhandene StreamingTemporalLearner trainiert Bitmap-Framepaare (64×64 Luminanz), keine Text-/Dokumentbeispiele. Diese Beispiele werden daher ausdrücklich nicht als gelernt gezählt.")
+                    .put("trainingState", "PENDING")
+                    .put("trainingReason", "Wartet auf das lokale Textmodell; noch nicht als gelernt gezählt.")
             }
         } catch (error: Throwable) {
             JSONObject().put("sourceId", key).put("state", "FAILED")
