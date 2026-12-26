@@ -229,6 +229,16 @@ object NightRunCoordinator {
                 .put("cyclesCompleted", latestResearch.optInt("cyclesCompleted", 0))
                 .put("technicalSignals", latestResearch.optJSONArray("tenPointSummary")?.optJSONObject(6)?.optJSONArray("signals") ?: JSONArray())
                 .put("reportPath", latestResearch.optJSONObject("persistence")?.optString("reportPath") ?: ""))
+            .put("imageLearning", JSONObject()
+                .put("status", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getString("status", "unknown"))
+                .put("imagesProcessed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_processed", 0))
+                .put("imagesSkipped", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_skipped", 0))
+                .put("imagesFailed", context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE).getInt("images_failed", 0)))
+            .put("mediaBudget", JSONObject()
+                .put("downloadedBytes", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes)
+                .put("downloadedMb", UnifiedAutonomousTrainingCoordinator.snapshot(context).downloadedBytes / (1024.0 * 1024.0))
+                .put("limitBytes", UnifiedAutonomousTrainingCoordinator.MAX_MEDIA_BYTES)
+                .put("limitMb", 2048))
             .put("summaryPoints", JSONArray().apply {
                 put(JSONObject().put("point", 1).put("label", "Gesamtstatus").put("value", if (complete) "completed" else "partial_or_interrupted"))
                 put(JSONObject().put("point", 2).put("label", "Laufzeit").put("scheduledWindow", "00:00-06:00").put("actualMs", end - started))
@@ -267,6 +277,11 @@ object NightRunCoordinator {
         runCatching { file.writeText(report.toString(2)) }
         prefs.edit().putString("status", report.optString("status"))
             .putLong("ended_at", end).putString("combined_report_path", file.absolutePath).apply()
+        context.getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, Context.MODE_PRIVATE).edit()
+            .putString("status", if (complete) "completed" else "partial")
+            .putString("phase", "Nachtlauf abgeschlossen")
+            .putLong("finished_at_epoch_ms", end).apply()
+        runCatching { UnifiedAutonomousTrainingCoordinator.writeCompactReport(context, runId, true) }
         schedule(context)
     }
 }
