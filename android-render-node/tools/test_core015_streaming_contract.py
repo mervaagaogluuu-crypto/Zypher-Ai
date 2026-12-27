@@ -49,7 +49,7 @@ checks.update({
     "local training compares before and after model parameters": "val beforeModel = activeLearner.captureSnapshot()" in local_import and "activeLearner.measureChange(beforeModel)" in local_import,
     "local training verifies persisted weights by reloading and hashing": "persistedHash != delta.afterSha256" in local_import and "model_persistence_verified" in local_import,
     "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
-    "local import uses the Core 0.17 verifiable temporal learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observeWithHoldout(scaled, trainPair)" in local_import,
+    "local import uses the persistent temporal learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observeWithHoldout(scaled, trainPair)" in local_import,
     "local import persists learned model weights": "activeLearner.save()" in local_import and "activeLearner.modelBytes()" in local_import,
     "local import enforces the 512 MiB file cap": "MAX_VIDEO_FILE_BYTES" in local_import,
     "local import protects a 64 MiB free-space reserve": "64L * 1024L * 1024L" in local_import,
