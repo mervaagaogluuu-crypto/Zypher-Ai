@@ -350,7 +350,7 @@ object ResearchEngine {
                                     .put("provider", candidate.provider)
                                     .put("abstract", candidate.summary)
                                     .put("capturedAtEpochMs", System.currentTimeMillis())
-                                corpus.appendText(record.toString() + "\\n", StandardCharsets.UTF_8)
+                                corpus.appendText(record.toString() + "\n", StandardCharsets.UTF_8)
                                 knowledgeRecordsSaved++
                             }
                         }
@@ -376,8 +376,12 @@ object ResearchEngine {
             else if (interrupted) status = "interrupted_partial"
             else if (android.os.SystemClock.elapsedRealtime() >= deadline) status = "completed"
         } catch (error: Throwable) {
-            status = "failed_partial"
-            errors += safeError(error)
+            if (shouldStop()) {
+                status = "stopped_partial"
+            } else {
+                status = "failed_partial"
+                errors += safeError(error)
+            }
         } finally {
             persist(status)
             onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
