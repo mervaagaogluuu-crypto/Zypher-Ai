@@ -44,11 +44,18 @@ def main():
     ):
         assert token in service, f"Video report evidence missing: {token}"
 
-    # The image prototype must be reachable in the existing single app UI.
-    assert "EIGENES TESTBILD IMPORTIEREN" in main_activity
-    assert "imageTrainingRequestCode" in main_activity
-    assert "OnDeviceImageTrainingEngine(" in main_activity
-    assert "type = \"image/*\"" in main_activity
+    # Manual test-image import was intentionally removed from the autonomous UI.
+    # Keep the native image/video training engines and the unified autonomous
+    # coordinator; do not reintroduce a user-picked test-image workflow.
+    for retired_ui_token in (
+        "EIGENES TESTBILD IMPORTIEREN",
+        "imageTrainingRequestCode",
+        'type = "image/*"',
+    ):
+        assert retired_ui_token not in main_activity, f"Retired manual image import UI returned: {retired_ui_token}"
+    assert "UnifiedAutonomousTrainingCoordinator" in main_activity
+    assert "NightRunCoordinator.startManual" in main_activity
+    assert "GESAMTTRAINING STOPPEN" in main_activity
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
     assert "Android CPU" in image
