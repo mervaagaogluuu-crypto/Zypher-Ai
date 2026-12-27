@@ -46,7 +46,7 @@ def main() -> None:
     ), "autonomous image worker")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
-        "Gemeinsames 2-GiB-Downloadlimit",
+        "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
         "partial.delete()",
         "downloaded.delete()",
         "processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)",
