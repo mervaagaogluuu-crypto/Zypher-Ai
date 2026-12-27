@@ -97,11 +97,13 @@ internal object UnifiedAutonomousTrainingCoordinator {
     ): String? {
         val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
+        val imagePrefs = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         val unifiedPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val activeStates = setOf("starting", "running", "cancelling", "stopping")
         if (unifiedPrefs.getString("status", "") in activeStates ||
             videoPrefs.getString("status", "idle") in activeStates ||
-            researchPrefs.getString("status", "idle") in activeStates) {
+            researchPrefs.getString("status", "idle") in activeStates ||
+            imagePrefs.getString("status", "idle") in activeStates) {
             return "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv."
         }
 
