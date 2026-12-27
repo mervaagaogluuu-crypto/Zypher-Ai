@@ -1338,6 +1338,63 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
                 }.show()
         })
+        onDeviceCard.addView(action("IMPORTIERTE VIDEOS & LERNERGEBNISSE ANZEIGEN") {
+            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
+            val checkpoint = runCatching {
+                if (checkpointFile.isFile) org.json.JSONObject(checkpointFile.readText()) else org.json.JSONObject()
+            }.getOrElse { org.json.JSONObject() }
+            val records = checkpoint.optJSONArray("records") ?: org.json.JSONArray()
+            val details = buildString {
+                append("Gespeicherte Video-Lernnachweise: ").append(records.length()).append("\n")
+                append("Quelle: lokaler Streaming-Checkpoint · zypher-training/streaming-checkpoint.json\n")
+                append("Angezeigt werden die letzten maximal 10 verarbeiteten Videos. Rohvideos und Frames werden nicht dauerhaft gespeichert.\n\n")
+                if (records.length() == 0) {
+                    append("Noch kein erfolgreich verarbeitetes Video im Checkpoint gefunden. Importiere ein Video und öffne diese Anzeige nach Abschluss erneut.")
+                } else {
+                    for (index in records.length() - 1 downTo maxOf(0, records.length() - 10)) {
+                        val record = records.optJSONObject(index) ?: continue
+                        val before = if (record.isNull("validation_loss_before")) "n. v." else "%.6f".format(java.util.Locale.US, record.optDouble("validation_loss_before"))
+                        val after = if (record.isNull("validation_loss_after")) "n. v." else "%.6f".format(java.util.Locale.US, record.optDouble("validation_loss_after"))
+                        val durationSeconds = record.optLong("video_duration_ms", 0L) / 1000.0
+                        append("VIDEO ").append(index + 1).append(" · ").append(record.optString("source_title", "Unbenanntes Video")).append("\n")
+                        append("Datei/Quelle: ").append(record.optString("source_display_name", record.optString("source_id", "unbekannt"))).append("\n")
+                        append("Clip-ID: ").append(record.optString("clip_id", "–")).append("\n")
+                        append("SHA-256 Video: ").append(record.optString("video_sha256", "nicht gespeichert")).append("\n")
+                        append("Format: ").append(record.optString("video_container", "unbekannt")).append(" · ").append(record.optString("video_mime", "unbekannt"))
+                            .append(" · ").append(record.optInt("video_width")).append("×").append(record.optInt("video_height"))
+                            .append(" · ").append("%.1f".format(java.util.Locale.GERMANY, durationSeconds)).append(" s\n")
+                        append("Verarbeitete Frames: ").append(record.optInt("frame_count_processed")).append(" · Trainingsschritte gesamt: ")
+                            .append(record.optLong("training_steps_after_clip")).append("\n")
+                        append("Geänderte Parameter: ").append(record.optInt("model_changed_parameters")).append("/")
+                            .append(record.optInt("model_parameter_count")).append(" · L2-Änderung: ")
+                            .append(record.optDouble("model_delta_l2")).append("\n")
+                        append("Validierung: ").append(record.optInt("validation_samples")).append(" Paare · ")
+                            .append(before).append(" → ").append(after).append(" · verbessert: ")
+                            .append(if (record.optBoolean("validation_improved")) "ja" else "nein / nicht nachgewiesen").append("\n")
+                        append("Modellhash vorher: ").append(record.optString("model_sha256_before", "–")).append("\n")
+                        append("Modellhash nachher: ").append(record.optString("model_sha256_after", "–")).append("\n")
+                        append("Checkpoint gespeichert: ").append(if (record.optBoolean("model_persistence_verified")) "ja" else "nicht bestätigt")
+                            .append(" · Split: ").append(record.optString("split", "–")).append("\n")
+                        append("Datensatzrolle: ").append(record.optString("dataset_role", "standard"))
+                            .append(" · Rohvideo dauerhaft gespeichert: ").append(if (record.optBoolean("raw_video_saved")) "ja" else "nein")
+                            .append(" · Frames dauerhaft gespeichert: ").append(if (record.optBoolean("frames_saved")) "ja" else "nein").append("\n")
+                        val sourceUrl = record.optString("source_url")
+                        if (sourceUrl.isNotBlank()) append("Fundseite: ").append(sourceUrl).append("\n")
+                        val formatSummary = record.optString("video_format_summary")
+                        if (formatSummary.isNotBlank()) append("Formatprüfung: ").append(formatSummary).append("\n")
+                        append("────────────────────────\n")
+                    }
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Importierte Videos · Lernnachweise · Core ${BuildConfig.CORE_VERSION}")
+                .setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Video-Lernnachweise", details))
+                    Toast.makeText(this, "Video-Lernnachweise kopiert", Toast.LENGTH_SHORT).show()
+                }.show()
+        })
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val history = runCatching {
                 org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
