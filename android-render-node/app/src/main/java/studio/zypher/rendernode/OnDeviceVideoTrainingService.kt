@@ -60,7 +60,9 @@ class OnDeviceVideoTrainingService : Service() {
                 cancelled.set(true)
                 update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
-                update("Import pausiert", "Kein aktiver Worker. Der nächste Start setzt am letzten Checkpoint fort.", prefs.getInt("progress", 0), "paused")
+                update("Gesamttraining gestoppt", "Kein aktiver Video-Worker. Checkpoints bleiben erhalten.", 0, "stopped_partial")
+                prefs.edit().putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime()).apply()
+                activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
