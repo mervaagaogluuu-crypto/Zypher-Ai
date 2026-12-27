@@ -104,6 +104,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val existingState = unifiedPrefs.getString("status", "idle") ?: "idle"
         val existingMode = unifiedPrefs.getString("mode", "").orEmpty()
 
+        val deadline = unifiedPrefs.getLong("deadline_epoch_ms", 0L)
+        val startedAt = unifiedPrefs.getLong("started_at_epoch_ms", 0L)
+        val now = System.currentTimeMillis()
         // Repair orphaned worker flags left behind after the unified run has already
         // reached a terminal state, or when a worker belongs to a different run.
         // Never touch checkpoints or model weights during state reconciliation.
@@ -122,9 +125,6 @@ internal object UnifiedAutonomousTrainingCoordinator {
                     .apply()
             }
         }
-        val deadline = unifiedPrefs.getLong("deadline_epoch_ms", 0L)
-        val startedAt = unifiedPrefs.getLong("started_at_epoch_ms", 0L)
-        val now = System.currentTimeMillis()
         val expiredOrphan = existingState in activeStates && (
             (deadline > 0L && now > deadline + 120_000L) ||
             (deadline <= 0L && startedAt > 0L && now - startedAt > 6L * 60L * 60L * 1000L + 5L * 60L * 1000L)
