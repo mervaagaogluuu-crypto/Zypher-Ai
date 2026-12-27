@@ -25,7 +25,9 @@ object ResearchEngine {
     private const val READ_TIMEOUT_MS = 18_000
     private val approvedLicenses = setOf(
         "apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause",
-        "cc-by-4.0", "cc-by-sa-4.0", "cc0-1.0", "unlicense", "public domain"
+        "cc-by", "cc-by-sa", "cc-by-2.0", "cc-by-3.0", "cc-by-4.0",
+        "cc-by-sa-2.0", "cc-by-sa-3.0", "cc-by-sa-4.0",
+        "cc0", "cc0-1.0", "unlicense", "public domain"
     )
 
     data class Candidate(
@@ -79,6 +81,9 @@ object ResearchEngine {
         runCatching { discoverHuggingFace(limit) }
             .onSuccess { candidates += it }
             .onFailure { errors += "Hugging Face: ${safeError(it)}" }
+        runCatching { discoverOpenAlex(limit) }
+            .onSuccess { candidates += it }
+            .onFailure { errors += "OpenAlex: ${safeError(it)}" }
 
         val unique = candidates.distinctBy { "${it.provider}:${it.id}" }
             .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
@@ -194,6 +199,7 @@ object ResearchEngine {
             }
         }
         var skippedKnown = 0
+        var knowledgeRecordsSaved = 0
         var cycles = 0
         var interrupted = false
         var status = "completed"
@@ -243,7 +249,11 @@ object ResearchEngine {
                 put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
                 put(JSONObject().put("point", 6).put("label", "Bekannte/übersprungene Quellen").put("count", skippedKnown))
                 put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
-                put(JSONObject().put("point", 8).put("label", "Trainingsdaten/Modellübernahme").put("trainingExamplesCreated", 0).put("weightsDownloaded", false).put("reason", "Metadatenforschung; keine Modellgewichte oder fremden Trainingsdaten übernommen"))
+                put(JSONObject().put("point", 8).put("label", "Wissensarchiv/Modellübernahme")
+                    .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
+                    .put("trainingExamplesCreated", 0)
+                    .put("weightsDownloaded", false)
+                    .put("reason", "Lizenzgeprüfte Open-Access-Abstracts werden mit Provenienz lokal archiviert; dies aktualisiert keine neuronalen Modellgewichte."))
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
@@ -260,6 +270,8 @@ object ResearchEngine {
                 .put("sourcesReviewed", candidates.size)
                 .put("sourcesSkippedOrRejected", skippedKnown)
                 .put("sourcesRequiringLicenseReview", reviewCount)
+                .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
+                .put("knowledgeCorpusPath", File(filesDir, "zypher-research/knowledge-corpus.jsonl").absolutePath)
                 .put("tenPointSummary", summary)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
@@ -316,6 +328,23 @@ object ResearchEngine {
                         } else {
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
+                            // Persist only clearly licensed, substantive abstracts as a local
+                            // retrieval corpus. This is knowledge archival, not model training.
+                            if (candidate.licenseStatus == "APPROVED_FOR_REVIEW" &&
+                                candidate.provider == "openalex" && candidate.summary.length >= 200) {
+                                val corpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
+                                corpus.parentFile?.mkdirs()
+                                val record = JSONObject()
+                                    .put("sourceId", candidate.id)
+                                    .put("title", candidate.title)
+                                    .put("sourceUrl", candidate.url)
+                                    .put("license", candidate.license)
+                                    .put("provider", candidate.provider)
+                                    .put("abstract", candidate.summary)
+                                    .put("capturedAtEpochMs", System.currentTimeMillis())
+                                corpus.appendText(record.toString() + "\\n", StandardCharsets.UTF_8)
+                                knowledgeRecordsSaved++
+                            }
                         }
                     }
                     errors.addAll(report.errors)
@@ -393,6 +422,112 @@ object ResearchEngine {
                 stars = item.optInt("likes"),
                 summary = card?.optString("description", "").orEmpty().take(500)
             ).takeIf { id.isNotBlank() }
+        }
+    }
+
+    /**
+     * Discover open-access research papers. Only abstracts carrying an explicit,
+     * recognized reuse license enter the local knowledge corpus.
+     */
+    private fun discoverOpenAlex(limit: Int): List<Candidate> {
+        val topics = listOf(
+            "generative video diffusion models",
+            "image generation diffusion transformer",
+            "temporal consistency video generation",
+            "multimodal representation learning"
+        )
+        val results = mutableListOf<Candidate>()
+        for (topic in topics) {
+            val query = URLEncoder.encode(topic, "UTF-8")
+            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,abstract_inverted_index"
+            val root = JSONObject(getOpenAlex(address))
+            val items = root.optJSONArray("results") ?: JSONArray()
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val title = item.optString("title")
+                val openAccess = item.optJSONObject("open_access")
+                val bestLocation = item.optJSONObject("best_oa_location")
+                val primaryLocation = item.optJSONObject("primary_location")
+                val licenseRaw = sequenceOf(
+                    bestLocation?.optString("license").orEmpty(),
+                    primaryLocation?.optString("license").orEmpty(),
+                    openAccess?.optString("license").orEmpty()
+                ).firstOrNull { it.isNotBlank() }.orEmpty().lowercase(Locale.ROOT)
+                val license = when (licenseRaw) {
+                    "cc-by" -> "CC BY"
+                    "cc-by-sa" -> "CC BY-SA"
+                    "cc0" -> "CC0"
+                    "cc-by-4.0" -> "CC BY 4.0"
+                    "cc-by-sa-4.0" -> "CC BY-SA 4.0"
+                    "cc-by-3.0" -> "CC BY 3.0"
+                    "cc-by-sa-3.0" -> "CC BY-SA 3.0"
+                    "cc-by-2.0" -> "CC BY 2.0"
+                    "cc-by-sa-2.0" -> "CC BY-SA 2.0"
+                    else -> licenseRaw
+                }
+                val abstractIndex = item.optJSONObject("abstract_inverted_index") ?: continue
+                val words = sortedMapOf<Int, String>()
+                val keys = abstractIndex.keys()
+                while (keys.hasNext()) {
+                    val word = keys.next()
+                    val positions = abstractIndex.optJSONArray(word) ?: continue
+                    for (positionIndex in 0 until positions.length()) {
+                        val position = positions.optInt(positionIndex, -1)
+                        if (position >= 0) words[position] = word
+                    }
+                }
+                val abstractText = words.values.joinToString(" ").replace(Regex("\\s+"), " ").trim().take(12_000)
+                val normalized = license.lowercase(Locale.ROOT)
+                val allowed = normalized in approvedLicenses &&
+                    !normalized.contains("nc") && !normalized.contains("nd") &&
+                    abstractText.length >= 200
+                val doi = item.optString("doi")
+                val url = doi.takeIf { it.startsWith("https://doi.org/") } ?: id
+                if (id.isBlank() || title.isBlank()) continue
+                results += Candidate(
+                    provider = "openalex",
+                    id = id,
+                    title = title.take(400),
+                    url = url,
+                    license = license,
+                    licenseStatus = if (allowed) "APPROVED_FOR_REVIEW" else "REVIEW_REQUIRED",
+                    updatedAt = item.optString("publication_year"),
+                    stars = 0,
+                    summary = abstractText
+                )
+            }
+        }
+        return results.distinctBy { it.id }
+    }
+
+    private fun getOpenAlex(address: String): String {
+        val url = URL(address)
+        require(url.protocol == "https" && url.host == "api.openalex.org") { "OpenAlex host is not allowlisted" }
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0 (mailto:research@zypher.ai)")
+            setRequestProperty("Accept", "application/json")
+            instanceFollowRedirects = false
+        }
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw IllegalStateException("OpenAlex HTTP $status")
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("OpenAlex response exceeds size limit")
+                    output.write(buffer, 0, count)
+                }
+            }
+            return output.toString("UTF-8")
+        } finally {
+            connection.disconnect()
         }
     }
 
