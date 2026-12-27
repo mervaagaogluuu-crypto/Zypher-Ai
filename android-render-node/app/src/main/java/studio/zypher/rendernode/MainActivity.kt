@@ -672,7 +672,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Video-Training"))
+        trainingContent.addView(title("Autonomes Training"))
         val onDeviceCard = card()
         val trainingStatus = text("Noch kein autonomer Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
