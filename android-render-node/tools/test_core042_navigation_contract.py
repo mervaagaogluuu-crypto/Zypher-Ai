@@ -22,6 +22,7 @@ checks = {
     "training page exposes one combined stop action for both workers": 'GESAMTTRAINING STOPPEN' in main and "OnDeviceVideoTrainingService.ACTION_STOP" in main and "ResearchRunService.ACTION_STOP" in main,
     "stop immediately freezes elapsed time and resets progress": 'putBoolean("stop_requested", true)' in main and 'putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())' in main and "val isActive = !stopRequested && (videoActive || researchActive)" in main,
     "video worker preserves the frozen stop timestamp while exiting": 'if (prefs.getBoolean("stop_requested", false)) 0 else progress' in video_service and '!prefs.getBoolean("stop_requested", false)' in video_service,
+    "new manual or nightly video run clears the previous stop latch": '.putBoolean("stop_requested", false)' in video_service,
     "training page exposes a compact copyable final report": "KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN" in main and "Bericht kopieren" in main,
     "final report distinguishes image learning from verified video and text learning": "BILDERTRAINING" in main and "nicht implementiert/nicht nachgewiesen" in main and "model_persistence_verified" in main,
     "video stop interrupts the worker and resets stopped progress": "workerThread?.interrupt()" in video_service and '0, "paused"' in video_service,
