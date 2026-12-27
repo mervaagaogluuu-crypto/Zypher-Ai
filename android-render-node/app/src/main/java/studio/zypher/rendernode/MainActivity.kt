@@ -880,6 +880,12 @@ class MainActivity : Activity() {
             val autonomousReport = runCatching {
                 JSONObject(trainingPrefs.getString("autonomous_training_latest_report", "{}") ?: "{}")
             }.getOrElse { JSONObject() }
+            val archivedExperimentReportFile = File(
+                filesDir, "zypher-training/experiments/continuous-learning-007-100/continuous-learning-101-105-report.json"
+            )
+            val archivedExperimentReport = runCatching {
+                if (archivedExperimentReportFile.isFile) JSONObject(archivedExperimentReportFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
             val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
             val researchReportFile = File(filesDir, "zypher-research/reports")
                 .listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
@@ -918,6 +924,9 @@ class MainActivity : Activity() {
                     .append(" · Verbesserung ").append(autonomousReport.opt("validation_improvement_percent")?.toString() ?: "n/a").append("%\n")
                 append("Video-Generierungs-Meilenstein: ").append(autonomousReport.optInt("generation_readiness_percent", 0))
                     .append("% · technischer Projektfortschritt, kein Intelligenzgrad\n")
+                append("Archivierte Experimente 101–105: ")
+                    .append(if (archivedExperimentReport.optBoolean("passed", false)) "PASS" else if (archivedExperimentReport.length() > 0) "Bericht vorhanden" else "kein lokaler Bericht")
+                    .append(" · Schritte ").append(archivedExperimentReport.optLong("totalTrainingSteps", 0L)).append("\\n")
                 if (trainedRecords.isNotEmpty()) {
                     append("Letzte gelernte Clips:\n")
                     trainedRecords.takeLast(4).forEach { item ->
