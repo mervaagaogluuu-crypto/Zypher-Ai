@@ -4,7 +4,7 @@ name: Zypher AI Android Build · Build Guard + Android
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
 # Release metadata is maintained only in android-render-node/release.properties.
-# Historical contracts validate archived experiments 001–005, 007–100 and 101–105; completed runners are excluded from the public APK.
+# Archived experiment contracts protect historical results/checkpoints; they are not app-version compatibility targets. Only current and immediately previous releases are compatibility targets.
 # Core 0.39 adds timed public research, a shared nightly run and explicit ExecuTorch GPU-delegate proof.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
@@ -281,47 +281,47 @@ jobs:
           python test_core027_native_theora_diagnostics.py
           python test_core030_verified_learning_quality.py
           python test_core031_video_format_report.py
-      - name: Validate Learning Experiment 001 holdout and UI contract
+      - name: Validate archived Experiment 001 holdout evidence
         run: |
           set -euo pipefail
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_001.py
           python test_learning_experiment_001.py
-      - name: Validate Learning Experiment 002 directional generalization contract
+      - name: Validate archived Experiment 002 directional generalization evidence
         run: |
           set -euo pipefail
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_002.py
           python test_learning_experiment_002.py
-      - name: Validate Learning Experiment 003 two-object compositional generalization contract
+      - name: Validate archived Experiment 003 compositional generalization evidence
         run: |
           set -euo pipefail
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_003.py
           python test_learning_experiment_003.py
-      - name: Validate Learning Experiment 004 three-object compositional generalization contract
+      - name: Validate archived Experiment 004 compositional generalization evidence
         run: |
           set -euo pipefail
           cd android-render-node/tools
           python -m py_compile test_learning_experiment_004.py
           python test_learning_experiment_004.py
-      - name: Validate Learning Experiment 005 occluded-motion generalization contract
+      - name: Validate archived Experiment 005 occluded-motion evidence
         working-directory: android-render-node/tools
         run: |
           python -m py_compile test_learning_experiment_005.py
           python test_learning_experiment_005.py
-      - name: Validate archived Continuous Learning Challenge 007-100 contract
+      - name: Validate archived Experiments 007–100 evidence and checkpoint lineage
         working-directory: android-render-node/tools
         run: |
           python -m py_compile test_learning_challenge_007_100.py
           python test_learning_challenge_007_100.py
-      - name: Validate Core 0.38 Experiments 101-105 progression and checkpoint continuation
+      - name: Validate archived Experiments 101–105 progression and checkpoint continuation
         working-directory: android-render-node/tools
         run: |
           python -m py_compile test_learning_experiments_101_105.py
           python test_learning_experiments_101_105.py
 
-      - name: Validate Core 0.40 on-device advanced Experiments 106–115
+      - name: Validate archived Experiments 106–115 evidence and checkpoint history
         working-directory: android-render-node/tools
         run: |
           python -m py_compile test_core040_experiments_106_115.py
