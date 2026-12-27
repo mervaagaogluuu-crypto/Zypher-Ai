@@ -1664,6 +1664,23 @@ class MainActivity : Activity() {
         }
         diagnosticsContent.addView(title("Render Node"))
         diagnosticsContent.addView(text("Gerätestatus, technische Validierung und lokal übergebene Studio-Aufträge."))
+        val trainingProbeStatus = text("ExecuTorch-On-Device-Training: noch nicht ausgeführt.", 12f)
+        diagnosticsContent.addView(title("EXECUTORCH TRAINING RUNTIME · DIAGNOSE"))
+        diagnosticsContent.addView(text("Dieser isolierte Test trainiert nur ein kleines Diagnosemodell. Er weist weder Video-Modelltraining noch GPU-/Vulkan-Backpropagation nach.", 12f))
+        diagnosticsContent.addView(trainingProbeStatus)
+        diagnosticsContent.addView(action("ON-DEVICE TRAINING PROBE AUSFÜHREN") {
+            trainingProbeStatus.text = "Diagnosemodell wird lokal trainiert …"
+            worker.execute {
+                try {
+                    val result = ZypherOnDeviceTrainingProbe.run(this)
+                    runOnUiThread {
+                        trainingProbeStatus.text = "PASS · " + result.steps + " SGD-Schritte · Loss " + result.lossBefore + " → " + result.lossAfter + " · geänderte Parameter " + result.changedParameters + "/" + result.totalParameters + " · PTE SHA-256 " + result.checkpointSha256 + "\nNur Runtime-Diagnose, kein Video-Modelltraining und kein GPU-Nachweis."
+                    }
+                } catch (error: Throwable) {
+                    runOnUiThread { trainingProbeStatus.text = "FEHLGESCHLAGEN · " + (error.message ?: error.javaClass.simpleName) }
+                }
+            }
+        })
         val renderJobsSummary = text("Lade Studio-Aufträge …", 12f)
         renderJobsView = renderJobsSummary
         diagnosticsContent.addView(renderJobsSummary)
