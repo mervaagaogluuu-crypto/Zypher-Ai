@@ -90,7 +90,10 @@ internal object UnifiedAutonomousTrainingCoordinator {
         durationMs: Long,
         nightRun: Boolean,
         allowMobileData: Boolean = false,
-        requestedRunId: String? = null
+        requestedRunId: String? = null,
+        runVideo: Boolean = true,
+        runResearch: Boolean = true,
+        runImages: Boolean = true
     ): String? {
         val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
@@ -102,9 +105,16 @@ internal object UnifiedAutonomousTrainingCoordinator {
             return "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv."
         }
 
+        if (!runVideo && !runResearch && !runImages) return "Bitte mindestens einen Lernbereich auswählen."
         val safeDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
         val runId = requestedRunId?.takeIf { it.isNotBlank() } ?: "unified-${UUID.randomUUID()}"
         begin(context, runId, if (nightRun) "night" else "manual")
+        unifiedPrefs.edit().putBoolean("selected_video", runVideo)
+            .putBoolean("selected_research", runResearch).putBoolean("selected_images", runImages).apply()
+        if (!runVideo) videoPrefs.edit().putString("status", "not_selected").putInt("progress", 0).apply()
+        if (!runResearch) researchPrefs.edit().putString("status", "not_selected").putInt("progress", 0).apply()
+        if (!runImages) context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
+            .edit().putString("status", "not_selected").putInt("progress", 0).apply()
 
         val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
             .setAction(OnDeviceVideoTrainingService.ACTION_START)
@@ -128,11 +138,11 @@ internal object UnifiedAutonomousTrainingCoordinator {
         var videoError: String? = null
         var researchError: String? = null
         var imageError: String? = null
-        runCatching { context.startForegroundService(videoIntent) }
+        if (runVideo) runCatching { context.startForegroundService(videoIntent) }
             .onFailure { videoError = it.message ?: it.javaClass.simpleName }
-        runCatching { context.startForegroundService(researchIntent) }
+        if (runResearch) runCatching { context.startForegroundService(researchIntent) }
             .onFailure { researchError = it.message ?: it.javaClass.simpleName }
-        runCatching { context.startForegroundService(imageIntent) }
+        if (runImages) runCatching { context.startForegroundService(imageIntent) }
             .onFailure { imageError = it.message ?: it.javaClass.simpleName }
 
         val error = when {
@@ -195,13 +205,16 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         if (video.getString("run_id", "") != runId || research.getString("run_id", "") != runId ||
             image.getString("run_id", "") != runId) return
-        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted")
+        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted", "not_selected")
         val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
         if (states.any { it !in terminal }) return
         val wasStopped = unified.getBoolean("stop_requested", false)
-        val successful = video.getString("status", "") == "completed" &&
-            research.getString("status", "") == "completed" &&
-            image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0
+        val runVideo = unified.getBoolean("selected_video", true)
+        val runResearch = unified.getBoolean("selected_research", true)
+        val runImages = unified.getBoolean("selected_images", true)
+        val successful = (!runVideo || video.getString("status", "") == "completed") &&
+            (!runResearch || research.getString("status", "") == "completed") &&
+            (!runImages || (image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0))
         if (wasStopped) {
             video.edit().putString("status", "stopped").putInt("progress", 0).apply()
             research.edit().putString("status", "stopped").putInt("progress", 0).apply()
