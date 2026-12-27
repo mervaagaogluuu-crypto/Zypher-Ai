@@ -58,7 +58,8 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_STOP) {
             if (workerActive) {
                 cancelled.set(true)
-                update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+                workerThread?.interrupt()
+                update("Stopp angefordert", "Der aktuelle Clip wird abgebrochen; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
                 runCatching { cleanupLegacyVideoArtifacts() }
                 update("Gesamttraining gestoppt", "Kein aktiver Video-Worker. Checkpoints bleiben erhalten.", 0, "stopped_partial")
