@@ -17,6 +17,7 @@ checks = {
         "EIGENES TESTVIDEO IMPORTIEREN",
         "WEITERE IMPORTOPTIONEN ANZEIGEN",
     )),
+    "duplicate standalone research and legacy model-status controls are removed": "ÖFFENTLICHE KI-FORSCHUNG STARTEN" not in main and "LETZTEN FORSCHUNGSBERICHT ANZEIGEN" not in main and "MODELLSTATUS ANZEIGEN" not in main,
     "old experiment 106-115 launch controls are absent from Training": "EXPERIMENTE 106–115 STARTEN" not in main and "EXPERIMENT-LAUF ABBRECHEN" not in main,
     "training page exposes one combined stop action for both workers": 'GESAMTTRAINING STOPPEN' in main and "OnDeviceVideoTrainingService.ACTION_STOP" in main and "ResearchRunService.ACTION_STOP" in main,
     "training page exposes a compact copyable final report": "KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN" in main and "Bericht kopieren" in main,
