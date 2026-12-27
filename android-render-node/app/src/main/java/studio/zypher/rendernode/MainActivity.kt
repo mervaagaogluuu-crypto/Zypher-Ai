@@ -1043,7 +1043,7 @@ class MainActivity : Activity() {
                     append("Ogg-Analyse:\n")
                     append("Vollständig: ").append(ogg.optBoolean("complete", false)).append("\n")
                     append("Gelesen: ").append(ogg.optLong("bytesScanned", 0L)).append(" / ")
-                        .append(ogg.optLong("fileBytes", probe.optLong("fileBytes", 0L))).append(" Bytes\n")
+                        .append(ogg.optLong("fileBytes", probe.optLong("fileBytes"))).append(" Bytes\n")
                     append("Scanlimit: 64 MiB · erreicht: ").append(ogg.optBoolean("scanLimitReached", false)).append("\n")
                     append("Lesevorgang: ").append(ogg.optInt("readCalls", 0)).append(" Aufrufe · ")
                         .append(ogg.optLong("requestedBytes", 0L)).append(" angefordert\n")
