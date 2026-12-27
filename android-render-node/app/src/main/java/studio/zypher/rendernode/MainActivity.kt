@@ -914,17 +914,31 @@ class MainActivity : Activity() {
                             .append(" → ").append(item.opt("validation_loss_after")?.toString() ?: "n/a").append("\n")
                     }
                 }
-                append("\nÖFFENTLICHE KI-FORSCHUNG\n")
-                append("Zyklen: ").append(researchReport.optInt("cyclesCompleted", 0))
-                    .append(" · Quellen gefunden: ").append(researchReport.optInt("sourcesFound", 0))
-                    .append(" · geprüft: ").append(researchReport.optInt("sourcesReviewed", 0))
-                    .append(" · verifiziert gelernt: ").append(learnedSources).append("\n")
-                append("Lernbeispiele: ").append(researchReport.optInt("validatedLearningExamples", 0))
-                    .append(" · Fehler/abgelehnt: ").append(researchReport.optInt("sourcesSkippedOrRejected", 0)).append("\n")
+                append("\nÖFFENTLICHE KI-FORSCHUNG · 10 KERNMETRIKEN\n")
+                val technical = researchReport.optJSONArray("technicalAnalysis") ?: JSONArray()
+                val researchErrors = researchReport.optJSONArray("errors") ?: JSONArray()
                 val textModel = researchReport.optJSONObject("textModel") ?: JSONObject()
-                append("Textmodell-Schritte: ").append(textModel.optLong("trainingSteps", 0L))
-                    .append(" · Checkpoint: ").append(if (researchReport.optBoolean("textModelCheckpointVerified", false)) "verifiziert" else "nicht verifiziert").append("\n")
-                append("Forschungsstatus: ").append(researchReport.optString("status", "noch kein Bericht")).append("\n")
+                val elapsed = researchReport.optLong("actualElapsedMs", 0L)
+                val requested = researchReport.optLong("requestedDurationMs", 0L)
+                fun duration(ms: Long): String {
+                    val seconds = ms.coerceAtLeast(0L) / 1000L
+                    return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600L, (seconds % 3600L) / 60L, seconds % 60L)
+                }
+                append("1. Quellen gefunden: ").append(researchReport.optInt("sourcesFound", 0)).append("\n")
+                append("2. Quellen geprüft: ").append(researchReport.optInt("sourcesReviewed", 0)).append("\n")
+                append("3. Bereits bekannte Quellen: ").append(researchReport.optInt("sourcesPreviouslyKnown", 0)).append("\n")
+                append("4. Übersprungen / abgelehnt: ").append(researchReport.optInt("sourcesSkippedOrRejected", 0)).append("\n")
+                append("5. Technische Analysen: ").append(technical.length()).append(" · öffentliche Metadaten-Heuristik\n")
+                append("6. Extrahierte Trainingsbeispiele: ").append(researchReport.optInt("validatedLearningExamples", 0)).append("\n")
+                append("7. Trainingsschritte: ").append(textModel.optLong("trainingSteps", 0L)).append(" · verifiziert gelernt: ").append(learnedSources).append("\n")
+                append("8. Checkpoint gespeichert und verifiziert: ").append(if (researchReport.optBoolean("textModelCheckpointVerified", false)) "JA" else "NEIN / NICHT NACHGEWIESEN").append("\n")
+                append("9. Fehler: ").append(researchErrors.length())
+                if (researchErrors.length() > 0) {
+                    append(" · ").append((0 until minOf(researchErrors.length(), 2)).map { researchErrors.optString(it).take(180) }.joinToString(" | "))
+                }
+                append("\n10. Laufzeit: ").append(duration(elapsed))
+                if (requested > 0L) append(" / geplant ").append(duration(requested))
+                append("\nForschungsstatus: ").append(researchReport.optString("status", "noch kein Bericht")).append("\n")
                 append("\nBILDERTRAINING\n")
                 append("Eigenständige Bild-Lernpipeline: derzeit nicht implementiert/nicht nachgewiesen. Es werden daher keine Bild-Lernfortschritte behauptet.\n")
                 append("\nWISSENSCHAFTLICHE EINORDNUNG\n")
