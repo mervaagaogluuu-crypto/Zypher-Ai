@@ -33,8 +33,11 @@ assert 'onActivityResult(requestCode: Int' not in activity
 assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'if (wasStopped) "stopped"' in coordinator
 assert 'putInt("progress", 0)' in coordinator
+assert 'workerThread?.interrupt()' in video_service
 assert 'cleanupLegacyVideoArtifacts()' in video_service
+assert 'thread?.interrupt()' in image_service
 assert 'tempDir.listFiles()?.forEach { it.delete() }' in image_service
+assert 'worker.shutdownNow()' in research_service
 assert 'stopped_partial' in research_service
 assert 'stopped_partial' in image_service
 
