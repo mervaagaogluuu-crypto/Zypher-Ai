@@ -231,11 +231,21 @@ internal object UnifiedAutonomousTrainingCoordinator {
     }
 
     fun stop(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        unified.edit()
             .putBoolean("stop_requested", true)
             .putString("status", "stopping")
-            .putString("phase", "Alle drei Arbeitsprozesse werden sicher beendet")
+            .putString("phase", "Abbruchsignal an alle ausgewählten Worker gesendet")
             .apply()
+        val selected = listOf(
+            "zypher_ondevice_training" to unified.getBoolean("selected_video", true),
+            "zypher_research_runs" to unified.getBoolean("selected_research", true),
+            "zypher_autonomous_image_training" to unified.getBoolean("selected_images", true)
+        )
+        selected.filter { it.second }.forEach { (name, _) ->
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+                .putString("status", "stopping").apply()
+        }
         runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_STOP))
@@ -257,10 +267,18 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val video = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val research = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
         val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
-        if (video.getString("run_id", "") != runId || research.getString("run_id", "") != runId ||
-            image.getString("run_id", "") != runId) return
+        val runVideo = unified.getBoolean("selected_video", true)
+        val runResearch = unified.getBoolean("selected_research", true)
+        val runImages = unified.getBoolean("selected_images", true)
+        if ((runVideo && video.getString("run_id", "") != runId) ||
+            (runResearch && research.getString("run_id", "") != runId) ||
+            (runImages && image.getString("run_id", "") != runId)) return
         val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted", "not_selected")
-        val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
+        val states = listOfNotNull(
+            video.getString("status", "").takeIf { runVideo },
+            research.getString("status", "").takeIf { runResearch },
+            image.getString("status", "").takeIf { runImages }
+        )
         if (states.any { it !in terminal }) return
         val wasStopped = unified.getBoolean("stop_requested", false)
         val runVideo = unified.getBoolean("selected_video", true)
