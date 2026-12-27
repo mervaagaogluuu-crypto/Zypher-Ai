@@ -38,6 +38,8 @@ def main() -> None:
         "LicenseShortName",
         "searchCohorts",
         "gsroffset=$pageOffset",
+        "searchQuery",
+        "candidatesFound",
         "LicenseUrl",
         "publicDomainVerified",
         "licenseNeedsAttribution",
