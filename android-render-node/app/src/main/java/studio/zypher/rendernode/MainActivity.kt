@@ -1031,7 +1031,7 @@ class MainActivity : Activity() {
                                 .setAction(OnDeviceVideoTrainingService.ACTION_START)
                                 .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
                                 .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
-                                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, runDurationMs)
+                                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, selectedMinutes.toLong() * 60_000L)
                                 .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
                         )
                         startForegroundService(
