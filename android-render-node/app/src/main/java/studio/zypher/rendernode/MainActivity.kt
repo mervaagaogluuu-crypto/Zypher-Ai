@@ -879,37 +879,14 @@ class MainActivity : Activity() {
         }
         trainingContent.addView(title("Training"))
 
-        val nightCard = card()
-        nightCard.addView(text("AKTIVES LERNEN ÜBER NACHT", 11f, 0xFF9BAAC0.toInt()))
-        nightCard.addView(text(
-            "Der automatische Lernlauf ist täglich für 00:00 bis 06:00 Uhr (Europe/Berlin) geplant. Er nutzt dieselben lokalen Trainingsdienste und Checkpoints wie das manuelle Lernen; deshalb laufen beide Modi nicht parallel.",
-            13f
-        ))
-        val nightPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-        val nightRunStatus = text(
-            when (nightPrefs.getString("status", "scheduled")) {
-                "running" -> "Nachtlauf: aktiv"
-                "completed" -> "Letzter Nachtlauf: abgeschlossen"
-                "partial_or_interrupted" -> "Letzter Nachtlauf: teilweise abgeschlossen"
-                else -> "Nachtlauf: täglich geplant · 00:00–06:00 Uhr"
-            }, 13f
-        )
-        nightRunStatusView = nightRunStatus
-        nightCard.addView(nightRunStatus)
-        nightCard.addView(text(
-            "Der Zeitplan bleibt aktiv. Android kann den tatsächlichen Alarmstart abhängig von Energiesparregeln verzögern.",
-            12f, 0xFF9BAAC0.toInt()
-        ))
-        trainingContent.addView(nightCard)
-
         val onDeviceCard = card()
-        onDeviceCard.addView(text("AUTONOMES LERNEN · MANUELL", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("AUTONOMES LERNEN", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text(
-            "Hier startest du unabhängig vom Nachtzeitplan genau die Lernbereiche, die du auswählst. Ein zweiter Lauf wird verhindert, solange ein anderer Modus dieselben Trainingsdienste oder Checkpoints verwendet.",
+            "KI-Forschung, Videolernen und Bildlernen lassen sich unabhängig starten. Du kannst mehrere Bereiche parallel laufen lassen und sie gemeinsam mit einem einzigen Stopp beenden.",
             13f
         ))
         onDeviceCard.addView(text(
-            "Maximal 2 GiB Medien pro Lauf · WLAN standardmäßig · mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Medien werden nach Verarbeitung oder Abbruch gelöscht; gelernte Gewichte und Checkpoints bleiben erhalten.",
+            "Das Downloadlimit wird je Lernbereich an die gewählte Laufzeit angepasst. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Dateien werden nach Abschluss oder Stopp geprüft und bereinigt. Gewichte und Checkpoints bleiben erhalten.",
             12f
         ))
 
@@ -924,112 +901,95 @@ class MainActivity : Activity() {
         trainingProgressView = trainingProgress
         val trainingDetail = text("Noch kein manueller Lernlauf gestartet.", 12f, 0xFF9BAAC0.toInt())
         trainingDetailView = trainingDetail
-        val trainingStorage = text("Gemeinsames Downloadbudget: 0 / 2.048 MB", 12f, 0xFF9BAAC0.toInt())
+        val trainingStorage = text("Downloadbudget: wird je Lernbereich berechnet", 12f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
 
-        onDeviceCard.addView(action("AUTONOMES LERNEN STARTEN") {
-            var selectedMinutes = 60
-            val durationLabel = TextView(this).apply {
-                text = "Laufzeit: 1 Std. 0 Min."
-                textSize = 16f
-                setPadding(0, dp(12), 0, dp(4))
-            }
-            val durationSlider = android.widget.SeekBar(this).apply {
-                max = 355
-                progress = 55
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                        selectedMinutes = progress + 5
-                        val hours = selectedMinutes / 60
-                        val minutes = selectedMinutes % 60
-                        durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
-                    }
-                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                })
-            }
-            val wifiOption = android.widget.RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Nur WLAN verwenden"
-                isChecked = true
-            }
-            val mobileOption = android.widget.RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Mobile Daten ausdrücklich erlauben"
-            }
-            val networkChoices = android.widget.RadioGroup(this).apply {
-                orientation = android.widget.RadioGroup.VERTICAL
-                addView(wifiOption)
-                addView(mobileOption)
-                check(wifiOption.id)
-            }
-            val videoChoice = android.widget.CheckBox(this).apply { text = "Videotraining"; isChecked = true }
-            val researchChoice = android.widget.CheckBox(this).apply { text = "KI-Forschung"; isChecked = true }
-            val imageChoice = android.widget.CheckBox(this).apply { text = "Bildtraining"; isChecked = true }
-            val dialogContent = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(24), dp(8), dp(24), 0)
-                addView(TextView(this@MainActivity).apply {
-                    text = "Wähle mindestens einen Lernbereich. Datenlimit: 2 GiB."
-                    textSize = 15f
-                })
-                addView(durationLabel)
-                addView(durationSlider)
-                addView(TextView(this@MainActivity).apply {
-                    text = "5 Minuten                                      6 Stunden"
-                    textSize = 12f
-                })
-                addView(TextView(this@MainActivity).apply { text = "Lernbereiche:"; textSize = 14f })
-                addView(videoChoice)
-                addView(researchChoice)
-                addView(imageChoice)
-                addView(networkChoices)
-            }
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("Autonomes Lernen starten")
-                .setView(dialogContent)
-                .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Jetzt starten", null)
-                .create()
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    if (!videoChoice.isChecked && !researchChoice.isChecked && !imageChoice.isChecked) {
-                        Toast.makeText(this, "Bitte mindestens einen Lernbereich auswählen.", Toast.LENGTH_LONG).show()
-                        return@setOnClickListener
-                    }
-                    val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
-                    val error = NightRunCoordinator.startManual(
-                        this, selectedMinutes.toLong() * 60_000L, allowMobileData,
-                        runVideo = videoChoice.isChecked,
-                        runResearch = researchChoice.isChecked,
-                        runImages = imageChoice.isChecked
-                    )
-                    if (error == null) {
-                        trainingStatus.text = "Startauftrag übergeben · Dienste werden geprüft …"
-                        trainingDetail.text = "Ausgewählt: " + listOfNotNull(
-                            "Video".takeIf { videoChoice.isChecked },
-                            "KI-Forschung".takeIf { researchChoice.isChecked },
-                            "Bild".takeIf { imageChoice.isChecked }
-                        ).joinToString(" · ")
-                        startTrainingStatusPolling()
-                        refreshOnDeviceStatus()
-                        Toast.makeText(this, "Startauftrag übergeben. Der tatsächliche Dienststatus wird geprüft.", Toast.LENGTH_LONG).show()
-                        dialog.dismiss()
-                    } else {
-                        trainingStatus.text = "Start nicht erfolgt: $error"
-                        trainingDetail.text = "Es wurde kein erfolgreicher Start bestätigt."
-                        AlertDialog.Builder(this)
-                            .setTitle("Autonomes Lernen konnte nicht starten")
-                            .setMessage(error)
-                            .setPositiveButton("Schließen", null)
-                            .show()
+        fun addTrainingStartButton(label: String, runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
+            onDeviceCard.addView(action(label) {
+                var selectedMinutes = 60
+                val durationLabel = TextView(this).apply {
+                    text = "Laufzeit: 1 Std. 0 Min."
+                    textSize = 16f
+                    setPadding(0, dp(12), 0, dp(4))
+                }
+                val durationSlider = android.widget.SeekBar(this).apply {
+                    max = 355
+                    progress = 55
+                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                            selectedMinutes = progress + 5
+                            val hours = selectedMinutes / 60
+                            val minutes = selectedMinutes % 60
+                            durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
+                        }
+                        override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                        override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    })
+                }
+                val wifiOption = android.widget.RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = "Nur WLAN verwenden"
+                    isChecked = true
+                }
+                val mobileOption = android.widget.RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = "Mobile Daten ausdrücklich erlauben"
+                }
+                val networkChoices = android.widget.RadioGroup(this).apply {
+                    orientation = android.widget.RadioGroup.VERTICAL
+                    addView(wifiOption)
+                    addView(mobileOption)
+                    check(wifiOption.id)
+                }
+                val dialogContent = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(8), dp(24), 0)
+                    addView(TextView(this@MainActivity).apply {
+                        text = "Nur dieser Lernbereich wird gestartet. Datenlimit passt sich an die Laufzeit an."
+                        textSize = 15f
+                    })
+                    addView(durationLabel)
+                    addView(durationSlider)
+                    addView(TextView(this@MainActivity).apply {
+                        text = "5 Minuten                                      6 Stunden"
+                        textSize = 12f
+                    })
+                    addView(networkChoices)
+                }
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(label)
+                    .setView(dialogContent)
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Jetzt starten", null)
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
+                        val error = NightRunCoordinator.startManual(
+                            this, selectedMinutes.toLong() * 60_000L, allowMobileData,
+                            runVideo = runVideo, runResearch = runResearch, runImages = runImages
+                        )
+                        if (error == null) {
+                            trainingStatus.text = "$label · Startauftrag übergeben"
+                            trainingDetail.text = "Der Bereich läuft unabhängig. Weitere Bereiche können parallel gestartet werden."
+                            startTrainingStatusPolling()
+                            refreshOnDeviceStatus()
+                            dialog.dismiss()
+                        } else {
+                            trainingStatus.text = "Start nicht erfolgt: $error"
+                            AlertDialog.Builder(this).setTitle("Start nicht möglich")
+                                .setMessage(error).setPositiveButton("Schließen", null).show()
+                        }
                     }
                 }
-            }
-            dialog.show()
-        })
+                dialog.show()
+            })
+        }
+        addTrainingStartButton("KI-FORSCHUNG STARTEN", runVideo = false, runResearch = true, runImages = false)
+        addTrainingStartButton("VIDEOLERNEN STARTEN", runVideo = true, runResearch = false, runImages = false)
+        addTrainingStartButton("BILDLERNEN STARTEN", runVideo = false, runResearch = false, runImages = true)
 
-        val stopTrainingButton = action("GESAMTTRAINING STOPPEN") {
+        val stopTrainingButton = action("ALLE AKTIVEN LERNBEREICHE STOPPEN") {
             runCatching { UnifiedAutonomousTrainingCoordinator.stop(this) }
                 .onSuccess {
                     trainingStatus.text = "Stopp angefordert · laufende Arbeit wird sauber beendet."
