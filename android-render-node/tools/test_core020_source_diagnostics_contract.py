@@ -17,9 +17,9 @@ checks = {
     "one incompatible candidate does not abort the autonomous queue": "catch (error: Throwable)" in service and "Video übersprungen" in service and "web_catalog_failures" in service,
     "failure history is bounded": "while (failures.length() > 50) failures.remove(0)" in service,
     "per-candidate failures are visible in the source detail dialog": 'putString("last_error", lastFailure)' in service,
-    "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
-    "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
-    "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("LERNLAUF PAUSIEREN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
+    "compact final report includes source and failure diagnostics": "Letzte Videoquelle:" in main and "Quellseite:" in main and "Letzter Video-Fehler:" in main,
+    "manual and advanced import controls are removed from Training": "val advancedTrainingOptions" not in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" not in main and "EIGENES TESTVIDEO IMPORTIEREN" not in main,
+    "one combined stop action replaces the old pause control": "GESAMTTRAINING STOPPEN" in main and "LERNLAUF PAUSIEREN" not in main,
     "training UI reads the integrated Core release dynamically": "BuildConfig.CORE_VERSION" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]
