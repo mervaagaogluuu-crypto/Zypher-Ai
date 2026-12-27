@@ -100,11 +100,44 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val imagePrefs = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         val unifiedPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val activeStates = setOf("starting", "running", "cancelling", "stopping")
-        if (unifiedPrefs.getString("status", "") in activeStates ||
-            videoPrefs.getString("status", "idle") in activeStates ||
+        val existingRunId = unifiedPrefs.getString("run_id", "").orEmpty()
+        val existingState = unifiedPrefs.getString("status", "idle") ?: "idle"
+        val existingMode = unifiedPrefs.getString("mode", "").orEmpty()
+        val deadline = unifiedPrefs.getLong("deadline_epoch_ms", 0L)
+        val startedAt = unifiedPrefs.getLong("started_at_epoch_ms", 0L)
+        val now = System.currentTimeMillis()
+        val expiredOrphan = existingState in activeStates && (
+            (deadline > 0L && now > deadline + 120_000L) ||
+            (deadline <= 0L && startedAt > 0L && now - startedAt > 6L * 60L * 60L * 1000L + 5L * 60L * 1000L)
+        )
+        if (expiredOrphan && existingRunId.isNotBlank()) {
+            listOf(videoPrefs, researchPrefs, imagePrefs).forEach { workerPrefs ->
+                if (workerPrefs.getString("run_id", "") == existingRunId &&
+                    workerPrefs.getString("status", "") in activeStates) {
+                    workerPrefs.edit().putString("status", "interrupted_partial")
+                        .putString("message", "Vorheriger Lauf hatte seine Laufzeit überschritten und wurde als unterbrochen markiert.")
+                        .putLong("finished_at", now).apply()
+                }
+            }
+            unifiedPrefs.edit().putString("status", "interrupted_partial")
+                .putString("phase", "Vorheriger Lauf als unterbrochen erkannt")
+                .putString("last_error", "Der gespeicherte Lauf war nach Ablauf seiner Frist nicht mehr aktiv.")
+                .putLong("finished_at_epoch_ms", now)
+                .putLong("finished_at_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
+            if (existingMode == "night") {
+                context.getSharedPreferences("zypher_night_run", Context.MODE_PRIVATE).edit()
+                    .putString("status", "partial_or_interrupted").apply()
+            }
+        }
+        val unifiedActive = unifiedPrefs.getString("status", "idle") in activeStates
+        if (unifiedActive || videoPrefs.getString("status", "idle") in activeStates ||
             researchPrefs.getString("status", "idle") in activeStates ||
             imagePrefs.getString("status", "idle") in activeStates) {
-            return "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv."
+            return if (unifiedActive && existingMode == "night") {
+                "Der automatische Nachtlauf ist gerade aktiv. Ein manueller Lauf kann wegen gemeinsam genutzter Trainingsdienste und Checkpoints nicht parallel starten. Bitte den Nachtlauf erst beenden lassen oder stoppen."
+            } else {
+                "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv. Bitte zuerst den laufenden Auftrag beenden oder stoppen."
+            }
         }
 
         if (!runVideo && !runResearch && !runImages) return "Bitte mindestens einen Lernbereich auswählen."
