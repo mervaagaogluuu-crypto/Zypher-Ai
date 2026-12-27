@@ -1825,9 +1825,11 @@ class OnDeviceVideoTrainingService : Service() {
 
             private fun update(title: String, message: String, progress: Int, status: String) {
         val editor = prefs.edit().putString("title", title).putString("message", message)
-            .putInt("progress", progress).putString("status", status)
+            .putInt("progress", if (prefs.getBoolean("stop_requested", false)) 0 else progress)
+            .putString("status", status)
             .putLong("updated_at", System.currentTimeMillis())
-        if (status == "completed" || status == "failed" || status == "paused") {
+        if ((status == "completed" || status == "failed" || status == "paused") &&
+            !prefs.getBoolean("stop_requested", false)) {
             editor.putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
         }
         editor.apply()
