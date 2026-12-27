@@ -1329,11 +1329,6 @@ class MainActivity : Activity() {
         })
 
         trainingContent.addView(onDeviceCard)
-        onDeviceCard.addView(trainingStatus)
-        onDeviceCard.addView(trainingElapsed)
-        onDeviceCard.addView(trainingProgress)
-        onDeviceCard.addView(trainingDetail)
-        onDeviceCard.addView(trainingStorage)
         refreshOnDeviceStatus()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"
