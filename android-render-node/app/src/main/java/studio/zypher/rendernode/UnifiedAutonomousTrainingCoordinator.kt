@@ -72,6 +72,14 @@ internal object UnifiedAutonomousTrainingCoordinator {
         }
     }
 
+    fun remainingMediaBytes(context: Context, worker: String): Long {
+        if (worker != "video" && worker != "image") return 0L
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val used = prefs.getLong("downloaded_media_bytes_$worker", 0L)
+        val limit = prefs.getLong("max_media_bytes_$worker", 0L)
+        return (limit - used).coerceAtLeast(0L)
+    }
+
     fun snapshot(context: Context): Snapshot {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val videoUsed = prefs.getLong("downloaded_media_bytes_video", 0L)
