@@ -40,7 +40,7 @@ def main() -> None:
         "consumeMediaBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
-        "tempDir.listFiles()?.forEach { it.delete() }",
+        "cleanupImageTempFiles()",
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
