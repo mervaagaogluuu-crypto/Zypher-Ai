@@ -86,6 +86,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
                 .putString("status", "running")
                 .putInt("progress", 0)
+                .putBoolean("stop_requested", false)
                 .putLong("run_started_elapsed_ms", SystemClock.elapsedRealtime())
                 .putLong("run_finished_elapsed_ms", 0L)
                 .putLong("updated_at", System.currentTimeMillis())
