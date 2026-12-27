@@ -42,7 +42,16 @@ class ResearchRunService : Service() {
                 .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
                 .apply()
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
-            if (!running) stopSelf(startId)
+            if (!running) {
+                val runId = getSharedPreferences(PREFS, MODE_PRIVATE).getString("run_id", "").orEmpty()
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("status", "stopped_partial").putInt("progress", 0)
+                    .putString("message", "Forschung gestoppt · vorhandener Teilbericht bleibt erhalten.")
+                    .putLong("finished_at", System.currentTimeMillis()).apply()
+                if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (!running) {
