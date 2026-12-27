@@ -49,7 +49,7 @@ checks.update({
     "local training verifies persisted weights by reloading and hashing": "persistedHash != delta.afterSha256" in local_import and "model_persistence_verified" in local_import,
     "local checkpoint records model fingerprint and parameter delta": '"model_sha256"' in local_import and '"model_changed_parameters_last_clip"' in local_import and '"model_delta_l2_last_clip"' in local_import,
     "manual local video picker is removed from the autonomous Training UI": 'action("EIGENES TESTVIDEO IMPORTIEREN")' not in main and "Intent.ACTION_OPEN_DOCUMENT" not in main and "onActivityResult(" not in main,
-    "autonomous catalog videos enter the shared on-device decoder and learner": "processPublicWebVideo(rawUrl, testMode, catalogCandidate)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)" in service,
+    "autonomous catalog videos enter the shared on-device decoder and learner": "processPublicWebVideo(webVideoUrl, testMode)" in service and "processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)" in service,
     "local import uses the Core 0.17 verifiable temporal learner": 'StreamingTemporalLearner(File(filesDir, "zypher-training"))' in local_import and "activeLearner.observeWithHoldout(scaled, trainPair)" in local_import,
     "local import persists learned model weights": "activeLearner.save()" in local_import and "activeLearner.modelBytes()" in local_import,
     "local import enforces the 512 MiB file cap": "MAX_VIDEO_FILE_BYTES" in local_import,
