@@ -503,10 +503,17 @@ class MainActivity : Activity() {
                 val successful = trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training") &&
                     imagePrefs.getString("status", "") in setOf("completed", "completed_without_learning") &&
                     researchPrefs.getString("status", "") == "completed"
-                unified.edit().putString("status", if (successful) "completed" else "partial")
+                val wasStopped = unified.getBoolean("stop_requested", false)
+                if (wasStopped) {
+                    trainingPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                    imagePrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                    researchPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                }
+                unified.edit().putString("status", if (wasStopped) "stopped" else if (successful) "completed" else "partial")
                     .putLong("finished_at_elapsed_ms", SystemClock.elapsedRealtime())
                     .putLong("finished_at_epoch_ms", System.currentTimeMillis())
-                    .putString("phase", "Gesamttraining abgeschlossen").putString("finalized_run_id", unifiedRunId).apply()
+                    .putString("phase", if (wasStopped) "Gesamttraining gestoppt · Checkpoints erhalten" else "Gesamttraining abgeschlossen")
+                    .putString("finalized_run_id", unifiedRunId).apply()
                 runCatching { UnifiedAutonomousTrainingCoordinator.writeCompactReport(this, unifiedRunId, false) }
             }
         } else {
