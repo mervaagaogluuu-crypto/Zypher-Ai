@@ -322,8 +322,10 @@ class MainActivity : Activity() {
         override fun run() {
             refreshOnDeviceStatus()
             val state = trainingPrefs.getString("status", "idle") ?: "idle"
+            val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE).getString("status", "idle") ?: "idle"
+            val researchActive = researchState in listOf("starting", "running", "stopping")
             if (!isFinishing && !isDestroyed &&
-                (state == "starting" || state == "running" || state == "cancelling" || trainingStatusPollsRemaining > 0)) {
+                (state == "starting" || state == "running" || state == "cancelling" || researchActive || trainingStatusPollsRemaining > 0)) {
                 if (trainingStatusPollsRemaining > 0) trainingStatusPollsRemaining--
                 mainHandler.postDelayed(this, 1000L)
             }
@@ -392,7 +394,8 @@ class MainActivity : Activity() {
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
-        if (state == "starting" || state == "running" || state == "cancelling") {
+        val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE).getString("status", "idle") ?: "idle"
+        if (state in listOf("starting", "running", "cancelling") || researchState in listOf("starting", "running", "stopping")) {
             startTrainingStatusPolling()
         }
     }
@@ -434,22 +437,27 @@ class MainActivity : Activity() {
 
     private fun refreshOnDeviceStatus() {
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
+        val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE).getString("status", "idle") ?: "idle"
+        val videoActive = state in listOf("starting", "running", "cancelling")
+        val researchActive = researchState in listOf("starting", "running", "stopping")
         val titleText = trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
-        val stateLabel = when (state) {
-            "idle" -> "Bereit"
-            "starting" -> "Wird gestartet"
-            "running" -> "Läuft"
-            "completed" -> "Abgeschlossen"
-            "failed" -> "Fehlgeschlagen"
-            "paused" -> "Pausiert"
-            "cancelling" -> "Pause angefordert"
-            "busy" -> "Bereits ein Lauf aktiv"
+        val stateLabel = when {
+            videoActive && state == "starting" -> "Wird gestartet"
+            videoActive && state == "cancelling" -> "Wird gestoppt"
+            videoActive -> "Videolernen läuft"
+            researchState == "stopping" -> "KI-Forschung wird gestoppt"
+            researchActive -> "KI-Forschung läuft"
+            state == "idle" -> "Bereit"
+            state == "completed" -> "Abgeschlossen"
+            state == "failed" -> "Fehlgeschlagen"
+            state == "paused" -> "Gestoppt / pausiert"
+            state == "busy" -> "Bereits ein Lauf aktiv"
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
         val startedAt = trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
-        val isActive = state == "starting" || state == "running" || state == "cancelling"
+        val isActive = videoActive || researchActive
         val elapsedMs = when {
             startedAt <= 0L -> null
             isActive -> (SystemClock.elapsedRealtime() - startedAt).takeIf { it >= 0L }
