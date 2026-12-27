@@ -213,15 +213,15 @@ internal object UnifiedAutonomousTrainingCoordinator {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
                 .putString("status", "stopping").apply()
         }
-        runCatching {
+        if (unified.getBoolean("selected_video", false)) runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
                 .setAction(OnDeviceVideoTrainingService.ACTION_STOP))
         }
-        runCatching {
+        if (unified.getBoolean("selected_research", false)) runCatching {
             context.startService(Intent(context, ResearchRunService::class.java)
                 .setAction(ResearchRunService.ACTION_STOP))
         }
-        runCatching {
+        if (unified.getBoolean("selected_images", false)) runCatching {
             context.startService(Intent(context, AutonomousImageTrainingService::class.java)
                 .setAction(AutonomousImageTrainingService.ACTION_STOP))
         }
