@@ -485,13 +485,16 @@ class MainActivity : Activity() {
         val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
         val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
+        val stopped = unifiedState == "stopped" || state == "stopped"
         val elapsedMs = when {
+            stopped -> 0L
             startedAt <= 0L -> null
             isActive -> (SystemClock.elapsedRealtime() - startedAt).takeIf { it >= 0L }
             finishedAt >= startedAt -> finishedAt - startedAt
             else -> null
         }
         trainingElapsedView?.text = when {
+            stopped -> "Laufzeit: 00:00:00 · gestoppt"
             elapsedMs != null -> "Laufzeit: ${formatElapsedTime(elapsedMs)}" + if (isActive) " · läuft" else " · beendet"
             state == "starting" -> "Laufzeit: wird gestartet …"
             else -> "Laufzeit: --:--:--"
@@ -518,8 +521,20 @@ class MainActivity : Activity() {
                 "KI-Forschung $researchProgress %".takeIf { runResearch },
                 "Bild $imageProgress %".takeIf { runImages }
             ).joinToString(" · ")
-            trainingDetailView?.text = if (unifiedState == "stopped") "Gestoppt · Checkpoints und bereits gelernte Gewichte bleiben erhalten." else "$phase · $workerProgress"
-            trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB"
+            val videoSources = trainingPrefs.getInt("autonomous_videos_trained", 0)
+            val videoSkipped = trainingPrefs.getInt("autonomous_videos_skipped", 0)
+            val imageSources = imagePrefs.getInt("images_processed", 0)
+            val imageSkipped = imagePrefs.getInt("images_skipped", 0)
+            val researchSources = researchPrefs.getInt("sources_found", 0)
+            val lastSource = trainingPrefs.getString("last_source_title", "").orEmpty().ifBlank {
+                imagePrefs.getString("last_source_title", "").orEmpty()
+            }
+            val sourceSummary = "Quellen: Video $videoSources (+$videoSkipped übersprungen) · Bilder $imageSources (+$imageSkipped übersprungen) · Forschung $researchSources"
+            val sourceLine = if (lastSource.isNotBlank()) " · Letzte Quelle: $lastSource" else ""
+            trainingDetailView?.text = if (unifiedState == "stopped") {
+                "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
+            } else "$phase · $workerProgress\n$sourceSummary$sourceLine"
+            trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB · Temporär: ${trainingPrefs.getLong("last_cleanup_bytes", 0L) / (1024L * 1024L)} MB bereinigt"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
