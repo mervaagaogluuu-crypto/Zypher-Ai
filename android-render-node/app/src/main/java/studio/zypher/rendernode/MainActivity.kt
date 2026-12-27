@@ -1674,7 +1674,7 @@ class MainActivity : Activity() {
                 try {
                     val result = ZypherOnDeviceTrainingProbe.run(this)
                     runOnUiThread {
-                        trainingProbeStatus.text = "PASS · " + result.steps + " SGD-Schritte · Loss " + result.lossBefore + " → " + result.lossAfter + " · geänderte Parameter " + result.changedParameters + "/" + result.totalParameters + " · PTE SHA-256 " + result.checkpointSha256 + "\nNur Runtime-Diagnose, kein Video-Modelltraining und kein GPU-Nachweis."
+                        trainingProbeStatus.text = "PASS · " + result.steps + " SGD-Schritte · Loss " + result.lossBefore + " → " + result.lossAfter + " · geänderte Parameter-Tensoren " + result.changedParameters + "/" + result.parameterTensors + " · PTE SHA-256 " + result.modelSha256 + "\nNur Runtime-Diagnose, kein Video-Modelltraining und kein GPU-Nachweis."
                     }
                 } catch (error: Throwable) {
                     runOnUiThread { trainingProbeStatus.text = "FEHLGESCHLAGEN · " + (error.message ?: error.javaClass.simpleName) }
