@@ -26,21 +26,27 @@ No diagnostic weights may be copied into zypher_video_v001/, included in its man
 
 - KI-Forschung, Videolernen and Bildlernen are separate user-started workers. Each has its own duration and network-consent choice; multiple workers may join the same manual session.
 - A single global stop signals only the selected workers. The session is not marked stopped until every selected worker reaches a terminal state and disposable video/image ingestion data has been successfully deleted and counted.
-- Video and image media allowances are independent and scale from 32 MiB at five minutes to 2 GiB at six hours. Research is metadata-only and does not download model/media payloads.
+- Video and image media allowances are independent and scale from 32 MiB at five minutes to 2 GiB at six hours.
+- Image discovery searches six Wikimedia Commons subject cohorts with bounded pagination, deduplication and explicit license/creator checks. Only CC0, CC BY and CC BY-SA variants with a verifiable license URL, or verified public-domain files, may proceed; NC/ND, unknown licenses and missing creator attribution are rejected. Each accepted image retains source, creator, credit, license URL and SHA-256 provenance.
+- Research discovery searches GitHub, Hugging Face and OpenAlex. OpenAlex abstracts enter a durable local JSONL retrieval corpus only when the record carries an explicitly recognized CC0/CC BY/CC BY-SA license and a substantive abstract. Unknown/restrictive licenses remain review-only.
+- Research abstracts are archived as source-backed knowledge records. This is NOT neural-model training, does not update model weights and does not download paper PDFs or third-party model weights.
+- Active research, image and video HTTP connections are tracked and disconnected when the global stop is requested; request timeouts remain a fallback rather than the primary stop mechanism.
 - The automatic 00:00–06:00 overnight schedule is disabled. Legacy alarms are cancelled on app start and package replacement.
 - The Training screen keeps model data and the compact final report; operational diagnostics remain in code/report storage, not as extra user-facing buttons.
 - Video/image weights, checkpoints, provenance and research reports are persistent learning records and must never be removed by temporary-cache cleanup.
 
 ## Required next implementation
 
-1. Build a Zypher-owned video autoencoder training graph with reconstruction and temporal-consistency losses.
-2. Build a prompt-conditioning training graph with explicit clip/prompt pairs and held-out prompt/clip cohorts.
-3. Build the latent diffusion training graph with noise prediction loss and schedule metadata.
-4. Export training PTEs and mutable weights as packaging artifacts; all optimizer steps and checkpoint updates must execute on the Android phone.
-5. Stream licensed clips through the existing Android decoder in bounded batches; never persist holdout samples in training data.
-6. Persist model/optimizer state atomically, verify reload hashes and resume without resetting learned weights.
-7. Validate real model updates against independent held-out clips and prompt-to-clip retrieval/alignment metrics.
-8. Only after training evidence exists, convert/export inference PTEs matching the Android sampler signatures and test the complete local MP4 pipeline.
+1. Integrate the licensed research corpus into a retrieval/learning workflow with independently evaluated knowledge extraction; do not describe corpus storage as model training.
+2. Build a real semantic image model and image-generation training graph; the current 8×8 reconstruction prototype is only a CPU optimizer/checkpoint proof.
+3. Build a Zypher-owned video autoencoder training graph with reconstruction and temporal-consistency losses.
+4. Build a prompt-conditioning training graph with explicit clip/prompt pairs and held-out prompt/clip cohorts.
+5. Build the latent diffusion training graph with noise prediction loss and schedule metadata.
+6. Export training PTEs and mutable weights as packaging artifacts; all optimizer steps and checkpoint updates must execute on the Android phone.
+7. Stream licensed clips through the existing Android decoder in bounded batches; never persist holdout samples in training data.
+8. Persist model/optimizer state atomically, verify reload hashes and resume without resetting learned weights.
+9. Validate real model updates against independent held-out clips and prompt-to-clip retrieval/alignment metrics.
+10. Only after training evidence exists, convert/export inference PTEs matching the Android sampler signatures and test the complete local MP4 pipeline.
 
 ## Device and release gates
 
