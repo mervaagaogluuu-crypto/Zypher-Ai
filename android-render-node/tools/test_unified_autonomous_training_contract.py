@@ -62,12 +62,20 @@ def main() -> None:
         "UnifiedAutonomousTrainingCoordinator.writeCompactReport",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
+        "BILDER · VIDEOS · KI-FORSCHUNG",
         "AUTONOMES GESAMTTRAINING STARTEN",
         "Gemeinsames Downloadbudget:",
         "UnifiedAutonomousTrainingCoordinator.stop(this)",
-        "researchCard)",
-        "LETZTEN GESAMTBERICHT ANZEIGEN",
+        "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
     ), "single Training UI")
+    for forbidden in (
+        "ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN",
+        "EIGENES TESTVIDEO IMPORTIEREN",
+        "EIGENES TESTBILD IMPORTIEREN",
+        "WEITERE IMPORTOPTIONEN ANZEIGEN",
+        "ÖFFENTLICHE KI-FORSCHUNG STARTEN",
+    ):
+        assert forbidden not in ACTIVITY, forbidden
     require(MANIFEST, (
         'android:name=".AutonomousImageTrainingService"',
         'android:foregroundServiceType="dataSync"',
