@@ -32,6 +32,9 @@ def main() -> None:
         "EXTRA_ALLOW_MOBILE_DATA, allowMobileData",
         '"imageGeneration", "BLOCKED"',
         '"videoGeneration", "BLOCKED"',
+        'imageReport.optLong("trainingSteps", 0L)',
+        'imageReport.optBoolean("checkpointReloadVerified", false)',
+        'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
         "https://commons.wikimedia.org/w/api.php",
