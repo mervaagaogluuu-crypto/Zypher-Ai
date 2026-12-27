@@ -18,7 +18,7 @@ checks = {
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
     "repository/model source URLs are retained": 'url = item.optString("html_url")' in source and 'url = "https://huggingface.co/$id"' in source,
     "research metadata is persisted atomically on device": "AtomicFile(destination)" in source and '"research-catalog.json"' in source,
-    "engine never downloads weights or executes candidate code": "metadata_only" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
+    "engine never downloads weights or executes candidate code": "metadata_plus_licensed_abstract_corpus" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
     "provider results are deduplicated": "distinctBy" in source,
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
