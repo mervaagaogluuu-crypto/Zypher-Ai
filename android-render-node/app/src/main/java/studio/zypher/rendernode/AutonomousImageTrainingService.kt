@@ -142,13 +142,21 @@ internal class AutonomousImageTrainingService : Service() {
             prefs.edit().putInt("images_candidates_found", candidates.size)
                 .putString("image_search_provider", "Wikimedia Commons · 6 subject cohorts · paginated")
                 .apply()
+            fun publishProgress(index: Int) {
+                val percent = ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100)
+                prefs.edit().putInt("progress", percent)
+                    .putInt("images_processed", processed)
+                    .putInt("images_skipped", skipped)
+                    .putInt("images_failed", failures)
+                    .apply()
+            }
             for ((index, page) in candidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
-                if (info == null) { skipped++; continue }
+                if (info == null) { skipped++; publishProgress(index); continue }
                 val meta = info.optJSONObject("extmetadata")
-                if (meta == null) { skipped++; continue }
+                if (meta == null) { skipped++; publishProgress(index); continue }
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
                 val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
                 val normalizedLicense = license.uppercase().replace('−', '-').replace('–', '-')
@@ -179,6 +187,7 @@ internal class AutonomousImageTrainingService : Service() {
                             licenseNeedsAttribution && !attributionPresent -> "Für CC BY/CC BY-SA fehlt die erforderliche Urheberangabe"
                             else -> "Quelle bereits bekannt oder ungültige Medien-URL"
                         }))
+                    publishProgress(index)
                     continue
                 }
                 val temp = File(tempDir, "image-$index.tmp")
@@ -190,6 +199,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
+                        publishProgress(index)
                         continue
                     }
                     val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
@@ -224,10 +234,11 @@ internal class AutonomousImageTrainingService : Service() {
                 } finally {
                     temp.delete()
                 }
-                prefs.edit().putInt("progress", ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100))
-                    .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures).apply()
+                publishProgress(index)
             }
-            prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes).apply()
+            prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
+                .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
+                .apply()
             val status = if (cancelled.get()) "paused" else if (processed > 0) "completed" else "completed_without_learning"
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Wikimedia Commons")
