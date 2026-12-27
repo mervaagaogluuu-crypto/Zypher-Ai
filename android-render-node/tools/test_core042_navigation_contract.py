@@ -8,6 +8,7 @@ night = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 checks = {
     "primary navigation has exactly Startseite Training and Rendern": 'val navLabels = listOf("Startseite", "Training", "Rendern")' in main,
     "home page is the general studio landing page": 'pages["Startseite"] = studioPage' in main and 'showPage("Startseite")' in main,
+    "training page exposes per-video import and learning evidence from the durable checkpoint": "IMPORTIERTE VIDEOS & LERNERGEBNISSE ANZEIGEN" in main and "zypher-training/streaming-checkpoint.json" in main and "model_sha256_before" in main and "validation_loss_after" in main,
     "training page retains on-device learning controls": 'pages["Training"] = trainingPage' in main and "AUTONOMES WEB-TRAINING" in main,
     "model status remains accessible from training": 'MODELLSTATUS ANZEIGEN' in main,
     "model status exposes the Core 0.42 research text checkpoint": "FORSCHUNGS-TEXTMODELL · CORE 0.42" in main and "Checkpoint-SHA-256:" in main,
