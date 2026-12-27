@@ -75,11 +75,11 @@ checks = {
     "adaptive launcher icon and violet Z foreground assets exist": (
         icon.is_file() and icon_round.is_file() and foreground.is_file() and colors.is_file()
     ),
-    "CI runs the Core 0.21 contract": "test_core021_model_proof_mobile_data_icon.py" in workflow,
+    "CI runs the active network, checkpoint and launcher regression contract": "test_core021_model_proof_mobile_data_icon.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
-    raise SystemExit("Core 0.21 compatibility contract failed: " + "; ".join(failed))
+    raise SystemExit("Active unified training/device-policy regression contract failed: " + "; ".join(failed))
 print(f"Active unified training and device-policy contract PASS · {len(checks)} checks")
