@@ -25,6 +25,7 @@ def main() -> None:
         "AutonomousImageTrainingService.ACTION_START",
         "writeCompactReport",
         "tryFinalizeManual",
+        "Automatische Nachtläufe sind deaktiviert.",
         "durationBudgetBytes(safeDuration)",
         "\"downloaded_media_bytes_$worker\"",
         "\"max_media_bytes_$worker\"",
@@ -61,7 +62,6 @@ def main() -> None:
     ), "research worker lifecycle")
     require(NIGHT, (
         "UnifiedAutonomousTrainingCoordinator.start(",
-        "Automatische Nachtläufe sind deaktiviert.",
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
