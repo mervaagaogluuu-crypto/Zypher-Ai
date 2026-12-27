@@ -377,7 +377,9 @@ object ResearchEngine {
             }
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
-            else if (android.os.SystemClock.elapsedRealtime() >= deadline) status = "completed"
+            else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
+            }
         } catch (error: Throwable) {
             if (shouldStop()) {
                 status = "stopped_partial"
