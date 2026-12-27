@@ -103,6 +103,25 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val existingRunId = unifiedPrefs.getString("run_id", "").orEmpty()
         val existingState = unifiedPrefs.getString("status", "idle") ?: "idle"
         val existingMode = unifiedPrefs.getString("mode", "").orEmpty()
+
+        // Repair orphaned worker flags left behind after the unified run has already
+        // reached a terminal state, or when a worker belongs to a different run.
+        // Never touch checkpoints or model weights during state reconciliation.
+        val unifiedIsActive = existingState in activeStates
+        listOf(videoPrefs, researchPrefs, imagePrefs).forEach { workerPrefs ->
+            val workerState = workerPrefs.getString("status", "idle") ?: "idle"
+            val workerRunId = workerPrefs.getString("run_id", "").orEmpty()
+            val belongsToCurrentRun = existingRunId.isNotBlank() && workerRunId == existingRunId
+            val orphaned = workerState in activeStates &&
+                (!unifiedIsActive || !belongsToCurrentRun)
+            if (orphaned) {
+                workerPrefs.edit()
+                    .putString("status", "interrupted_partial")
+                    .putString("message", "Verwaister Dienststatus bereinigt; gespeicherte Lerndaten und Checkpoints bleiben erhalten.")
+                    .putLong("finished_at", now)
+                    .apply()
+            }
+        }
         val deadline = unifiedPrefs.getLong("deadline_epoch_ms", 0L)
         val startedAt = unifiedPrefs.getLong("started_at_epoch_ms", 0L)
         val now = System.currentTimeMillis()
