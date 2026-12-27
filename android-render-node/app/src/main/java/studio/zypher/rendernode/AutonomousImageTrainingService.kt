@@ -79,6 +79,12 @@ internal class AutonomousImageTrainingService : Service() {
         var processed = 0
         var skipped = 0
         var failures = 0
+        var totalTrainingSteps = 0L
+        var totalOptimizerUpdates = 0L
+        var totalLossBefore = 0.0
+        var totalLossAfter = 0.0
+        var allCheckpointReloadsVerified = true
+        var latestModelHash = ""
         val reports = JSONArray()
         val tempDir = File(cacheDir, "zypher-image-ingestion").apply { mkdirs() }
         try {
@@ -205,6 +211,13 @@ internal class AutonomousImageTrainingService : Service() {
                     val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
                     try {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
+                        totalTrainingSteps += trainingReport.optLong("training_steps", 0L)
+                        totalOptimizerUpdates += trainingReport.optLong("optimizer_updates", 0L)
+                        totalLossBefore += trainingReport.optDouble("loss_before", 0.0)
+                        totalLossAfter += trainingReport.optDouble("loss_after", 0.0)
+                        allCheckpointReloadsVerified = allCheckpointReloadsVerified &&
+                            trainingReport.optBoolean("checkpoint_reload_verified", false)
+                        latestModelHash = trainingReport.optString("checkpoint_sha256", latestModelHash)
                         val source = JSONObject()
                             .put("pageId", page.optLong("pageid"))
                             .put("title", page.optString("title"))
@@ -245,6 +258,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("searchCohorts", JSONArray(searchCohorts))
                 .put("candidatesFound", candidates.size)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("trainingSteps", totalTrainingSteps)
+                .put("optimizerUpdates", totalOptimizerUpdates)
+                .put("averageLossBefore", if (processed > 0) totalLossBefore / processed else JSONObject.NULL)
+                .put("averageLossAfter", if (processed > 0) totalLossAfter / processed else JSONObject.NULL)
+                .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
+                .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
                 .put("generationReady", false).put("items", reports)
