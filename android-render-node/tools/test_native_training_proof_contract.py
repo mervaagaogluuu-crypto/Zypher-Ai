@@ -73,7 +73,12 @@ def main():
     assert "-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON" in workflow
     assert 'EXECUTORCH_BUILD_VULKAN: "ON"' in workflow
     assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
-    assert "EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF" in workflow
+    # Training Extension is enabled only in the isolated ARM64/Vulkan prototype.
+    # The Android application consumes the already-built AAR artifact.
+    assert "Enable Training Extension only in isolated prototype" in workflow
+    assert '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON' in workflow
+    assert "needs: training-extension-on-prototype" in workflow
+    assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
     print("Native image/video training-step, evidence, and isolated extension build contract: PASS")
 
 
