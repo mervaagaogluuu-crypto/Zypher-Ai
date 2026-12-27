@@ -20,8 +20,8 @@ internal object ZypherOnDeviceTrainingProbe {
         val lossBefore: Float,
         val lossAfter: Float,
         val changedParameters: Int,
-        val totalParameters: Int,
-        val checkpointSha256: String
+        val parameterTensors: Int,
+        val modelSha256: String
     )
 
     fun run(context: Context, steps: Int = 8): Result {
@@ -81,8 +81,8 @@ internal object ZypherOnDeviceTrainingProbe {
                 lossBefore = lossBefore,
                 lossAfter = lossAfter,
                 changedParameters = changed,
-                totalParameters = before.size,
-                checkpointSha256 = sha256(modelFile)
+                parameterTensors = before.size,
+                modelSha256 = sha256(modelFile)
             )
         } finally {
             module.close()
