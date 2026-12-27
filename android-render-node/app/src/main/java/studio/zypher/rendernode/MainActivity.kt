@@ -986,6 +986,89 @@ class MainActivity : Activity() {
                 .show()
         })
 
+        onDeviceCard.addView(action("VIDEOFORMAT-INVENTAR ANZEIGEN") {
+            val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+            val inventory = runCatching {
+                JSONArray(videoPrefs.getString("video_format_inventory", "[]") ?: "[]")
+            }.getOrElse { JSONArray() }
+            val lastProbe = runCatching {
+                JSONObject(videoPrefs.getString("last_video_probe", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
+            fun describeProbe(probe: JSONObject): String = buildString {
+                append("Container: ").append(probe.optString("container", "n. v.")).append("\n")
+                append("MIME: ").append(probe.optString("declaredMime", "n. v.")).append("\n")
+                append("Dateigröße: ").append(probe.optLong("fileBytes", 0L)).append(" Bytes\n")
+                append("Auflösung: ").append(probe.optInt("width", 0)).append(" × ").append(probe.optInt("height", 0)).append("\n")
+                append("Dauer: ").append(probe.optLong("durationMs", 0L)).append(" ms\n")
+                append("Videoformat-Analyse:\n")
+                val tracks = probe.optJSONArray("tracks") ?: JSONArray()
+                for (index in 0 until tracks.length()) {
+                    val track = tracks.optJSONObject(index) ?: continue
+                    append("Track ").append(index + 1).append(": ")
+                        .append(track.optString("kind", "n. v.")).append(" · ")
+                        .append(track.optString("mime", "n. v.")).append(" · Decoder: ")
+                        .append(track.optBoolean("decoderAvailable", false)).append("\n")
+                }
+                val ogg = probe.optJSONObject("oggAnalysis")
+                if (ogg != null) {
+                    append("Ogg-Analyse:\n")
+                    append("Vollständig: ").append(ogg.optBoolean("complete", false)).append("\n")
+                    append("Gelesen: ").append(ogg.optLong("bytesScanned", 0L)).append(" / ")
+                        .append(ogg.optLong("fileBytes", probe.optLong("fileBytes", 0L))).append(" Bytes\n")
+                    append("Scanlimit: 64 MiB · erreicht: ").append(ogg.optBoolean("scanLimitReached", false)).append("\n")
+                    append("Lesevorgang: ").append(ogg.optInt("readCalls", 0)).append(" Aufrufe · ")
+                        .append(ogg.optLong("requestedBytes", 0L)).append(" angefordert\n")
+                    append("Parserposition: ").append(ogg.optLong("parseOffsetBytes", 0L)).append(" Bytes\n")
+                    append("Ogg-Lesefehler: ").append(ogg.optString("readError", "keiner")).append("\n")
+                    append("Ogg-Codec:\n")
+                    val streams = ogg.optJSONArray("streams") ?: JSONArray()
+                    for (streamIndex in 0 until streams.length()) {
+                        val stream = streams.optJSONObject(streamIndex) ?: continue
+                        append("• ").append(stream.optString("codec", "unbekannt"))
+                            .append(" · ").append(stream.optString("mime", "n. v."))
+                            .append(" · Android-Decoder: ").append(stream.optBoolean("androidDecoderAvailable", false))
+                            .append(" · Zypher-Softwaredecoder: ").append(stream.optBoolean("zypherSoftwareDecoderAvailable", false))
+                            .append("\n")
+                    }
+                    append("Native Theora-Metadaten:\n")
+                    append("Verifiziert: ").append(ogg.optBoolean("nativeTheoraDecodeVerified", false))
+                        .append(" · Frames: ").append(ogg.optInt("nativeTheoraFramesDecoded", 0)).append("\n")
+                    append("Auflösung: ").append(ogg.optInt("nativeTheoraWidth", 0)).append(" × ")
+                        .append(ogg.optInt("nativeTheoraHeight", 0)).append(" · Dauer: ")
+                        .append(ogg.optLong("nativeTheoraDurationUs", 0L)).append(" µs\n")
+                    append("Frame-Rate: ").append(ogg.optInt("nativeTheoraFrameRateNumerator", 0)).append("/")
+                        .append(ogg.optInt("nativeTheoraFrameRateDenominator", 1)).append("\n")
+                    append("Native Theora-Fehler: ").append(ogg.optString("nativeTheoraDecodeError", "keiner")).append("\n")
+                }
+                append("Extractor-Fehler: ").append(probe.optString("extractorError", "keiner"))
+            }
+            val report = buildString {
+                append("Videoformat-Inventar · Core ${BuildConfig.CORE_VERSION}\n")
+                append("Gespeicherte Einträge: ").append(inventory.length()).append("\n\n")
+                append("Letzte Analyse:\n")
+                append(if (lastProbe.length() > 0) describeProbe(lastProbe) else "Noch keine Videoformat-Analyse gespeichert.")
+                val first = (inventory.length() - 20).coerceAtLeast(0)
+                for (index in first until inventory.length()) {
+                    val entry = inventory.optJSONObject(index) ?: continue
+                    append("\n\n--- ").append(entry.optString("title", "Unbenannte Quelle")).append(" ---\n")
+                    append("Status: ").append(entry.optString("status", "n. v.")).append(" · ")
+                        .append(entry.optString("source", "n. v.")).append("\n")
+                    append("Fehler: ").append(entry.optString("failure", "keiner")).append("\n")
+                    append(describeProbe(entry.optJSONObject("probe") ?: JSONObject()))
+                }
+            }.take(24000)
+            AlertDialog.Builder(this)
+                .setTitle("Videoformat-Inventar · Core ${BuildConfig.CORE_VERSION}")
+                .setMessage(report)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Videoformat-Inventar", report))
+                    Toast.makeText(this, "Videoformat-Inventar kopiert.", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        })
+
         onDeviceCard.addView(action("ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN") {
             val unifiedPrefs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             val latestPath = unifiedPrefs.getString("latest_report_path", "").orEmpty()
