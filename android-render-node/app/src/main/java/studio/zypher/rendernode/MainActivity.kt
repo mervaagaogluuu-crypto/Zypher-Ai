@@ -962,40 +962,99 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Das autonome Gesamttraining läuft bereits.", Toast.LENGTH_SHORT).show()
                 return@action
             }
-            val runDurationMs = 60L * 60L * 1000L
-            beginTrainingStatus(
-                "Autonomes Gesamttraining",
-                "Video-Lernen und öffentliche KI-Forschung werden gestartet. Mobile Daten bleiben gesperrt."
-            )
-            val runId = trainingPrefs.getString("run_id", "") ?: ""
-            try {
-                startForegroundService(
-                    Intent(this, OnDeviceVideoTrainingService::class.java)
-                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, runDurationMs)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
-                )
-                startForegroundService(
-                    Intent(this, ResearchRunService::class.java)
-                        .setAction(ResearchRunService.ACTION_START)
-                        .putExtra(ResearchRunService.EXTRA_DURATION_MS, runDurationMs)
-                )
-                trainingPrefs.edit()
-                    .putString("title", "Autonomes Gesamttraining")
-                    .putString("message", "Autonomes Videotraining und öffentliche KI-Forschung laufen. Bildertraining ist derzeit noch nicht als eigenständige Lernpipeline verfügbar.")
-                    .apply()
-                refreshOnDeviceStatus()
-            } catch (error: Exception) {
-                setTrainingStartFailure(error.message ?: "Gesamttraining konnte nicht vollständig gestartet werden.")
-                runCatching {
-                    startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
-                }
-                runCatching {
-                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
-                }
+            val wifiOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Nur WLAN verwenden"
+                isChecked = true
             }
+            val mobileOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Mobile Daten für diesen Lauf erlauben"
+            }
+            val networkChoices = android.widget.RadioGroup(this).apply {
+                orientation = android.widget.RadioGroup.VERTICAL
+                addView(wifiOption)
+                addView(mobileOption)
+                check(wifiOption.id)
+            }
+            var selectedMinutes = 60
+            val durationLabel = TextView(this).apply {
+                text = "Laufzeit: 1 Std. 0 Min."
+                textSize = 14f
+                setPadding(0, dp(10), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 55
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Laufzeit: " +
+                            (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }
+            val networkDialogContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(8), dp(24), 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Zypher sucht und verarbeitet selbstständig geeignete öffentliche Trainingsvideos und KI-Forschungsquellen. Bereits bestätigte Lerninhalte werden nicht erneut verarbeitet. Mobile Daten sind standardmäßig aus."
+                    textSize = 14f
+                })
+                addView(durationLabel)
+                addView(durationSlider)
+                addView(TextView(this@MainActivity).apply {
+                    text = "5 Minuten bis 6 Stunden"
+                    textSize = 11f
+                })
+                addView(networkChoices)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Autonomes Gesamttraining")
+                .setView(networkDialogContent)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Training starten") { _, _ ->
+                    val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
+                    val runDurationMs = selectedMinutes.toLong() * 60_000L
+                    beginTrainingStatus(
+                        "Autonomes Gesamttraining",
+                        "Video-Lernen und öffentliche KI-Forschung werden gestartet."
+                    )
+                    val runId = trainingPrefs.getString("run_id", "") ?: ""
+                    try {
+                        startForegroundService(
+                            Intent(this, OnDeviceVideoTrainingService::class.java)
+                                .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                                .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+                                .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
+                                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, runDurationMs)
+                                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+                        )
+                        startForegroundService(
+                            Intent(this, ResearchRunService::class.java)
+                                .setAction(ResearchRunService.ACTION_START)
+                                .putExtra(ResearchRunService.EXTRA_DURATION_MS, runDurationMs)
+                        )
+                        trainingPrefs.edit()
+                            .putString("title", "Autonomes Gesamttraining")
+                            .putString("message", "Autonomes Videotraining und öffentliche KI-Forschung laufen. Bildertraining ist derzeit noch keine eigenständige Lernpipeline.")
+                            .apply()
+                        refreshOnDeviceStatus()
+                    } catch (error: Exception) {
+                        setTrainingStartFailure(error.message ?: "Gesamttraining konnte nicht vollständig gestartet werden.")
+                        runCatching {
+                            startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+                        }
+                        runCatching {
+                            startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+                        }
+                    }
+                }
+                .show()
         })
 
         onDeviceCard.addView(action("GESAMTTRAINING STOPPEN") {
