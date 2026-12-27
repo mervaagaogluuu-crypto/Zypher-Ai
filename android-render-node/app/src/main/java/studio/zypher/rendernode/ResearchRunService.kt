@@ -52,7 +52,6 @@ class ResearchRunService : Service() {
                         .putString("title", "Autonomes Gesamttraining gestoppt")
                         .putString("message", "Beide Worker sind beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
                         .putInt("progress", 0)
-                        .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
                         .apply()
                 }
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -95,7 +94,6 @@ class ResearchRunService : Service() {
                             .putString("title", "Autonomes Gesamttraining gestoppt")
                             .putString("message", "Forschungsworker beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
                             .putInt("progress", 0)
-                            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
                             .apply()
                     } else if (!wasStopped && combinedState in listOf("completed", "paused")) {
                         combinedPrefs.edit().putString("status", "completed")
@@ -117,7 +115,6 @@ class ResearchRunService : Service() {
                             .putString("title", "Autonomes Gesamttraining gestoppt")
                             .putString("message", "Forschungsworker beendet; Teilbericht wurde gesichert.")
                             .putInt("progress", 0)
-                            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
                             .apply()
                     }
                 }
