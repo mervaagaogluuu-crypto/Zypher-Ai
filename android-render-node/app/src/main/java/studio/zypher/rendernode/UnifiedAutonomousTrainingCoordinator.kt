@@ -50,34 +50,37 @@ internal object UnifiedAutonomousTrainingCoordinator {
         }
     }
 
-    /** Called for every newly received media byte by all media workers. */
-    fun consumeMediaBytes(context: Context, runId: String, bytes: Long): Boolean {
+    /** Each media learner has its own duration-scaled download allowance. */
+    fun consumeMediaBytes(context: Context, runId: String, worker: String, bytes: Long): Boolean {
         if (bytes <= 0L) return true
+        if (worker != "video" && worker != "image") return false
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (prefs.getString("run_id", null) != runId) return false
-            val used = prefs.getLong("downloaded_media_bytes", 0L)
-            if (bytes > MAX_MEDIA_BYTES - used) {
-                prefs.edit().putString("status", "budget_exhausted")
-                    .putString("phase", "Gemeinsames 2-GiB-Datenlimit erreicht")
-                    .putString("last_error", "Der gemeinsame Downloadrahmen von 2 GiB wurde erreicht.")
+            val usedKey = "downloaded_media_bytes_$worker"
+            val maxKey = "max_media_bytes_$worker"
+            val used = prefs.getLong(usedKey, 0L)
+            val limit = prefs.getLong(maxKey, 32L * 1024L * 1024L).coerceIn(32L * 1024L * 1024L, MAX_MEDIA_BYTES)
+            if (bytes > limit - used) {
+                prefs.edit().putString("last_error", "$worker-Downloadlimit erreicht ($limit Bytes).")
+                    .putString("phase", if (worker == "video") "Video-Datenlimit erreicht" else "Bild-Datenlimit erreicht")
                     .apply()
                 return false
             }
-            prefs.edit().putLong("downloaded_media_bytes", used + bytes).apply()
+            prefs.edit().putLong(usedKey, used + bytes).apply()
             return true
         }
     }
 
     fun snapshot(context: Context): Snapshot {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val used = prefs.getLong("downloaded_media_bytes", 0L).coerceIn(0L, MAX_MEDIA_BYTES)
-        return Snapshot(
-            prefs.getString("run_id", "") ?: "",
-            used,
-            MAX_MEDIA_BYTES - used,
-            MAX_MEDIA_BYTES
-        )
+        val videoUsed = prefs.getLong("downloaded_media_bytes_video", 0L)
+        val imageUsed = prefs.getLong("downloaded_media_bytes_image", 0L)
+        val videoLimit = prefs.getLong("max_media_bytes_video", 0L)
+        val imageLimit = prefs.getLong("max_media_bytes_image", 0L)
+        val used = (videoUsed + imageUsed).coerceAtLeast(0L)
+        val max = (videoLimit + imageLimit).coerceAtLeast(0L)
+        return Snapshot(prefs.getString("run_id", "") ?: "", used, (max - used).coerceAtLeast(0L), max)
     }
 
     fun updatePhase(context: Context, phase: String) {
@@ -287,7 +290,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .put("status", unified.getString("status", "partial"))
             .put("downloadedMediaBytes", snapshot.downloadedBytes)
             .put("downloadedMediaMb", snapshot.downloadedBytes / (1024.0 * 1024.0))
-            .put("downloadLimitBytes", MAX_MEDIA_BYTES)
+            .put("downloadLimitBytes", snapshot.maxBytes)
             .put("aiResearch", JSONObject()
                 .put("status", research.getString("status", "unknown"))
                 .put("progressPercent", research.getInt("progress", 0))
