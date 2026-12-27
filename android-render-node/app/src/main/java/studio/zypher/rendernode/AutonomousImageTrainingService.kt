@@ -97,14 +97,39 @@ internal class AutonomousImageTrainingService : Service() {
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
-            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=" +
-                URLEncoder.encode("filetype:bitmap", "UTF-8") +
-                "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=256&format=json"
-            val root = JSONObject(readText(api, 4 * 1024 * 1024))
-            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
-            val iterator = pages.keys()
-            val candidates = mutableListOf<JSONObject>()
-            while (iterator.hasNext()) pages.optJSONObject(iterator.next())?.let(candidates::add)
+            // Search several independent subject cohorts instead of one generic bitmap query.
+            // Each cohort is bounded, deduplicated and license-checked before any media bytes are fetched.
+            val searchCohorts = listOf(
+                "photograph nature landscape",
+                "photograph animals wildlife",
+                "photograph architecture city",
+                "scientific illustration biology",
+                "technology engineering diagram",
+                "space astronomy photograph"
+            )
+            val candidatesById = linkedMapOf<Long, JSONObject>()
+            for (query in searchCohorts) {
+                if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
+                for (pageOffset in listOf(0, 50)) {
+                    if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
+                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsroffset=$pageOffset&gsrsearch=" +
+                        URLEncoder.encode(query, "UTF-8") +
+                        "&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize&iiurlwidth=512&format=json"
+                    val root = JSONObject(readText(api, 6 * 1024 * 1024))
+                    val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
+                    val iterator = pages.keys()
+                    while (iterator.hasNext()) {
+                        val page = pages.optJSONObject(iterator.next()) ?: continue
+                        val pageId = page.optLong("pageid", -1L)
+                        if (pageId > 0L) candidatesById.putIfAbsent(pageId, page)
+                    }
+                    if (pages.length() < 50) break
+                }
+            }
+            val candidates = candidatesById.values.toList()
+            prefs.edit().putInt("images_candidates_found", candidates.size)
+                .putString("image_search_provider", "Wikimedia Commons · 6 subject cohorts · paginated")
+                .apply()
             for ((index, page) in candidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
@@ -113,14 +138,33 @@ internal class AutonomousImageTrainingService : Service() {
                 val meta = info.optJSONObject("extmetadata")
                 if (meta == null) { skipped++; continue }
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
-                val normalizedLicense = license.uppercase()
-                val accepted = (normalizedLicense.startsWith("CC0") ||
-                    normalizedLicense.startsWith("CC BY-SA") ||
-                    normalizedLicense.startsWith("CC BY") ||
-                    normalizedLicense.contains("PUBLIC DOMAIN")) &&
-                    !normalizedLicense.contains("NC") && !normalizedLicense.contains("ND")
+                val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
+                val normalizedLicense = license.uppercase().replace('−', '-').replace('–', '-')
+                    .replace(Regex("\\s+"), " ").trim()
+                val restrictive = normalizedLicense.contains("NC") || normalizedLicense.contains("ND") ||
+                    normalizedLicense.contains("NON-COMMERCIAL") || normalizedLicense.contains("NO DERIVATIVES")
+                val recognizedLicense = normalizedLicense.startsWith("CC0") ||
+                    normalizedLicense.matches(Regex("CC BY(-SA)? 2\\.0.*")) ||
+                    normalizedLicense.matches(Regex("CC BY(-SA)? 3\\.0.*")) ||
+                    normalizedLicense.matches(Regex("CC BY(-SA)? 4\\.0.*")) ||
+                    normalizedLicense.contains("PUBLIC DOMAIN")
+                val publicDomainVerified = normalizedLicense.contains("PUBLIC DOMAIN") &&
+                    meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().equals("False", true)
+                val accepted = !restrictive && recognizedLicense &&
+                    (licenseUrl.startsWith("https://creativecommons.org/") || publicDomainVerified)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
-                if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) { skipped++; continue }
+                val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
+                if (!accepted || creator.isBlank() || !imageUrl.startsWith("https://") || imageUrl in seen) {
+                    skipped++
+                    reports.put(JSONObject().put("title", page.optString("title"))
+                        .put("reason", when {
+                            !recognizedLicense -> "Lizenz nicht eindeutig erkannt"
+                            restrictive -> "Nicht-kommerzielle oder nicht-abgeleitete Lizenz ausgeschlossen"
+                            !accepted -> "Lizenz-URL oder Public-Domain-Nachweis fehlt"
+                            else -> "Urheberangabe fehlt"
+                        }))
+                    continue
+                }
                 val temp = File(tempDir, "image-$index.tmp")
                 try {
                     val imagePhase = "Bild ${index + 1} von ${candidates.size} laden und lokal lernen"
@@ -141,7 +185,11 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("sourcePage", "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8"))
                             .put("mediaUrl", imageUrl)
                             .put("license", license)
-                            .put("creator", meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml())
+                            .put("licenseUrl", licenseUrl)
+                            .put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())
+                            .put("creator", creator)
+                            .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
+                            .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
                             .put("sha256", mediaSha256)
                             .put("featureSha256", trainingReport.optString("input_sha256"))
                             .put("training", trainingReport)
