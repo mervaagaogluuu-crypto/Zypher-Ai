@@ -25,6 +25,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Core 0.29 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
@@ -35,6 +36,21 @@ class OnDeviceVideoTrainingService : Service() {
     private class LearningTimeExpiredException : Exception("Gewählte Lernzeit ist abgelaufen.")
     @Volatile private var autonomousDeadlineElapsedRealtime: Long = Long.MAX_VALUE
     private val cancelled = AtomicBoolean(false)
+    private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    private fun trackConnection(connection: HttpURLConnection): HttpURLConnection {
+        activeConnections.add(connection)
+        return connection
+    }
+
+    private fun disconnectConnection(connection: HttpURLConnection) {
+        activeConnections.remove(connection)
+        runCatching { connection.disconnect() }
+    }
+
+    private fun disconnectActiveConnections() {
+        activeConnections.toList().forEach(::disconnectConnection)
+    }
     @Volatile private var workerActive = false
     @Volatile private var currentNightRun = false
     @Volatile private var activeRunId: String? = null
@@ -58,6 +74,7 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_STOP) {
             if (workerActive) {
                 cancelled.set(true)
+                disconnectActiveConnections()
                 workerThread?.interrupt()
                 update("Stopp angefordert", "Der aktuelle Clip wird abgebrochen; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
@@ -379,11 +396,11 @@ class OnDeviceVideoTrainingService : Service() {
     private fun fetchMetadata(path: String): JSONObject {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.15")
-        }
+        })
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Clip-Metadaten nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -392,7 +409,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (bytes.size > 256 * 1024) throw IllegalStateException("Clip-Metadaten überschreiten das 256-KB-Limit.")
             return JSONObject(bytes.toString(Charsets.UTF_8))
         } finally {
-            connection.disconnect()
+            disconnectConnection(connection)
         }
     }
 
@@ -1226,7 +1243,7 @@ class OnDeviceVideoTrainingService : Service() {
                 uri.userInfo != null || isPrivateNetworkHost(host)) {
                 throw IllegalArgumentException("Videoquelle oder Weiterleitung verwendet ein ungültiges oder privates Netzwerkziel.")
             }
-            val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+            val connection = trackConnection((currentUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
@@ -1234,16 +1251,16 @@ class OnDeviceVideoTrainingService : Service() {
                 setRequestProperty("User-Agent", "ZypherAI/1.20.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
                 if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
-            }
+            })
             val code = try {
                 connection.responseCode
             } catch (error: Throwable) {
-                connection.disconnect()
+                disconnectConnection(connection)
                 throw error
             }
             if (code !in setOf(301, 302, 303, 307, 308)) return connection
             val location = connection.getHeaderField("Location")
-            connection.disconnect()
+            disconnectConnection(connection)
             if (location.isNullOrBlank()) {
                 throw IllegalStateException("HTTP $code ohne Location-Header bei einer Weiterleitung.")
             }
@@ -1397,7 +1414,7 @@ class OnDeviceVideoTrainingService : Service() {
                 persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected", contentSha256)
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
             } finally {
-                connection.disconnect()
+                disconnectConnection(connection)
             }
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
             sha256(downloaded)
@@ -1766,10 +1783,10 @@ class OnDeviceVideoTrainingService : Service() {
         var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
         var pages = 0
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
-            val connection = (URL(next).openConnection() as HttpURLConnection).apply {
+            val connection = trackConnection((URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
                 setRequestProperty("User-Agent", "ZypherAI-Android/1.9.14")
-            }
+            })
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
                 val array = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
@@ -1780,7 +1797,7 @@ class OnDeviceVideoTrainingService : Service() {
                 next = connection.getHeaderField("Link")?.split(",")
                     ?.firstOrNull { it.contains("rel=\"next\"") }
                     ?.substringAfter('<')?.substringBefore('>') ?: ""
-            } finally { connection.disconnect() }
+            } finally { disconnectConnection(connection) }
         }
         if (next.isNotBlank() && !cancelled.get()) {
             throw IllegalStateException("Datensatzliste überschreitet 20 Seiten. Import wird gestoppt, statt einen unvollständigen Datensatz als vollständig zu markieren.")
@@ -1794,11 +1811,11 @@ class OnDeviceVideoTrainingService : Service() {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
         var offset = if (part.exists()) part.length() else 0L
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000; readTimeout = 60000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
-        }
+        })
         try {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
@@ -1851,7 +1868,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             if (!part.renameTo(destination)) throw IllegalStateException("Temporäre Datei konnte nicht übernommen werden.")
             return destination
-        } finally { connection.disconnect() }
+        } finally { disconnectConnection(connection) }
     }
 
     private data class DatasetRights(val license: String, val revision: String)
@@ -1862,11 +1879,11 @@ class OnDeviceVideoTrainingService : Service() {
      * individual clip metadata files contain provenance but omit the license.
      */
     private fun fetchDatasetRights(): DatasetRights {
-        val connection = (URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 30000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.7")
-        }
+        })
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Offizielle Datensatz-Lizenz nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -1887,7 +1904,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (revision.isBlank()) throw IllegalStateException("Datensatzrevision konnte nicht verifiziert werden.")
             return DatasetRights(license, revision)
         } finally {
-            connection.disconnect()
+            disconnectConnection(connection)
         }
     }
 
