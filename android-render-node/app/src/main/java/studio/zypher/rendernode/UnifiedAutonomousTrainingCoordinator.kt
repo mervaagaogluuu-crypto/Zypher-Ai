@@ -276,7 +276,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("parameterDeltaL2", latestVideoReport.optDouble("parameter_delta_l2_last_clip", 0.0))
                 .put("checkpointSaved", videoCheckpointFile.isFile)
                 .put("modelBytes", videoCheckpoint.optLong("model_bytes", 0L))
-                .put("lastLoss", videoCheckpoint.optDouble("last_loss", Double.NaN))
+                .put("lastLoss", videoCheckpoint.opt("last_loss") ?: JSONObject.NULL)
                 .put("modelSha256", videoCheckpoint.optString("model_sha256", ""))
                 .put("checkpointReloadVerified", videoCheckpoint.optBoolean("model_persistence_verified", false)))
             .put("imageGeneration", "BLOCKED")
