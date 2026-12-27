@@ -467,9 +467,11 @@ class MainActivity : Activity() {
             "partial" -> "Teilweise abgeschlossen"
             "budget_exhausted" -> "Datenlimit erreicht"
             "stopping" -> "Wird sicher beendet"
+            "stopped" -> "Gestoppt"
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
+        trainingStopButtonView?.visibility = if (state in setOf("starting", "running", "cancelling", "stopping")) View.VISIBLE else View.GONE
         val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
         val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
@@ -489,11 +491,11 @@ class MainActivity : Activity() {
             val imageProgress = imagePrefs.getInt("progress", 0).coerceIn(0, 100)
             val researchProgress = researchPrefs.getInt("progress", 0).coerceIn(0, 100)
             val measuredProgress = (videoProgress + imageProgress + researchProgress) / 3
-            trainingProgressView?.progress = measuredProgress
+            trainingProgressView?.progress = if (unifiedState == "stopped") 0 else measuredProgress
             val budget = UnifiedAutonomousTrainingCoordinator.snapshot(this)
             val usedMb = budget.downloadedBytes / (1024L * 1024L)
             val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
-            trainingDetailView?.text = "$phase · KI-Forschung $researchProgress % · Bilder $imageProgress % · Videos $videoProgress %"
+            trainingDetailView?.text = if (unifiedState == "stopped") "Gestoppt · Checkpoints und bereits gelernte Gewichte bleiben erhalten." else "$phase · KI-Forschung $researchProgress % · Bilder $imageProgress % · Videos $videoProgress %"
             trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
