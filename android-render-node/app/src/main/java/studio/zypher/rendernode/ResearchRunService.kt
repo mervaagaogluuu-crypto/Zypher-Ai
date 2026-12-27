@@ -37,6 +37,7 @@ class ResearchRunService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopRequested.set(true)
+            ResearchEngine.cancelActiveRequests()
             worker.shutdownNow()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("status", "stopping")
@@ -154,6 +155,7 @@ class ResearchRunService : Service() {
 
     override fun onDestroy() {
         stopRequested.set(true)
+        ResearchEngine.cancelActiveRequests()
         worker.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
