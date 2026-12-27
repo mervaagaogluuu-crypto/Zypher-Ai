@@ -206,6 +206,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             if (startVideo && failures.any { it.startsWith("Video:") }) videoPrefs.edit().putString("status", "failed_partial").apply()
             if (startResearch && failures.any { it.startsWith("KI-Forschung:") }) researchPrefs.edit().putString("status", "failed_partial").apply()
             if (startImages && failures.any { it.startsWith("Bildlernen:") }) imagePrefs.edit().putString("status", "failed_partial").apply()
+            tryFinalizeManual(context, runId)
             return message
         }
         return null
