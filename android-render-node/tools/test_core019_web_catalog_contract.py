@@ -15,7 +15,10 @@ checks = {
     "UI reads its Core version from generated release metadata": "BuildConfig.CORE_VERSION" in main,
     "unified one-button autonomous AI, image and video training is exposed": 'action("AUTONOMES GESAMTTRAINING STARTEN")' in main,
     "unified UI routes manual start through the shared coordinator and enables autonomous catalog processing": (
-        "NightRunCoordinator.startManual(this, selectedMinutes.toLong() * 60_000L, allowMobileData)" in main
+        "NightRunCoordinator.startManual(" in main
+        and "runVideo = videoChoice.isChecked" in main
+        and "runResearch = researchChoice.isChecked" in main
+        and "runImages = imageChoice.isChecked" in main
         and "UnifiedAutonomousTrainingCoordinator.start(" in (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
         and ".putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)" in (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
     ),
