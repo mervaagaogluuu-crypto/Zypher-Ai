@@ -1039,7 +1039,7 @@ class MainActivity : Activity() {
                 if (value.length > 20) value.take(12) + "…" + value.takeLast(8) else value.ifBlank { "nicht verfügbar" }
 
             val trainedRecords = (0 until records.length()).mapNotNull { records.optJSONObject(it) }
-                .filter { it.optLong("training_steps", 0L) > 0L || it.optInt("changed_parameters", 0) > 0 }
+                .filter { it.optLong("training_steps_after_clip", 0L) > 0L && it.optInt("model_changed_parameters", 0) > 0 && it.optBoolean("model_persistence_verified", false) }
             val learnedSources = researchReport.optInt("sourcesLearned", 0)
             val report = buildString {
                 append("ZYPHER AI · AUTONOMER ABSCHLUSSBERICHT\n")
@@ -1049,15 +1049,17 @@ class MainActivity : Activity() {
                 append("Checkpoint-Einträge: ").append(records.length()).append(" · mit Lernnachweis: ").append(trainedRecords.size).append("\n")
                 append("Trainingsschritte gesamt: ").append(checkpoint.optLong("training_steps", 0L)).append("\n")
                 append("Modellgröße: ").append(checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
-                append("Letzter Modellhash: ").append(compactHash(checkpoint.optString("model_sha256", checkpoint.optString("model_hash", "")))).append("\n")
+                append("Letzter Modellhash: ").append(compactHash(trainedRecords.lastOrNull()?.optString("model_sha256_after").orEmpty())).append("\n")
                 append("Letzter Validierungsverlust: ").append(checkpoint.opt("last_loss")?.toString() ?: "nicht dokumentiert").append("\n")
                 if (trainedRecords.isNotEmpty()) {
                     append("Letzte gelernte Clips:\n")
                     trainedRecords.takeLast(4).forEach { item ->
-                        append("• ").append(item.optString("video_title", item.optString("video_id", "Clip")))
-                            .append(" · Schritte ").append(item.optLong("training_steps", 0L))
-                            .append(" · Parameter geändert ").append(item.optInt("changed_parameters", 0))
-                            .append(" · ΔL2 ").append(item.opt("l2_delta")?.toString() ?: "n/a").append("\n")
+                        append("• ").append(item.optString("source_title", item.optString("source_display_name", item.optString("clip_id", "Clip"))))
+                            .append(" · Schritte ").append(item.optLong("training_steps_after_clip", 0L))
+                            .append(" · Parameter geändert ").append(item.optInt("model_changed_parameters", 0))
+                            .append(" · ΔL2 ").append(item.opt("model_delta_l2")?.toString() ?: "n/a")
+                            .append(" · Validierung ").append(item.opt("validation_loss_before")?.toString() ?: "n/a")
+                            .append(" → ").append(item.opt("validation_loss_after")?.toString() ?: "n/a").append("\n")
                     }
                 }
                 append("\nÖFFENTLICHE KI-FORSCHUNG\n")
