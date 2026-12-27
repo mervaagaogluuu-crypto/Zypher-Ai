@@ -82,4 +82,4 @@ for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
 if failed:
     raise SystemExit("Core 0.21 compatibility contract failed: " + "; ".join(failed))
-print(f"Core 0.21 compatibility contract PASS · {len(checks)} checks")
+print(f"Active unified training and device-policy contract PASS · {len(checks)} checks")
