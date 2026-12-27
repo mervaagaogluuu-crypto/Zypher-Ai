@@ -318,6 +318,7 @@ class MainActivity : Activity() {
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
     private var trainingStopButtonView: Button? = null
+    private var nightRunStatusView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
         override fun run() {
@@ -446,11 +447,20 @@ class MainActivity : Activity() {
         val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val unifiedRunId = unified.getString("run_id", "").orEmpty()
         val unifiedState = unified.getString("status", "idle") ?: "idle"
+        val nightPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        nightRunStatusView?.text = when (nightPrefs.getString("status", "scheduled")) {
+            "running" -> "Nachtlauf: aktiv"
+            "completed" -> "Letzter Nachtlauf: abgeschlossen"
+            "partial_or_interrupted" -> "Letzter Nachtlauf: teilweise abgeschlossen"
+            else -> "Nachtlauf: täglich geplant · 00:00–06:00 Uhr"
+        }
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
-        val titleText = if (isUnifiedRun) "Autonomes Gesamttraining" else trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
+        val titleText = if (isUnifiedRun) {
+            if (unified.getString("mode", "") == "night") "Aktives Lernen über Nacht" else "Autonomes Lernen · manuell"
+        } else trainingPrefs.getString("title", "Noch kein Lernlauf gestartet") ?: "Noch kein Lernlauf gestartet"
         val stateLabel = when (state) {
             "idle" -> "Bereit"
             "starting" -> "Wird gestartet"
@@ -865,6 +875,7 @@ class MainActivity : Activity() {
                 else -> "Nachtlauf: täglich geplant · 00:00–06:00 Uhr"
             }, 13f
         )
+        nightRunStatusView = nightRunStatus
         nightCard.addView(nightRunStatus)
         nightCard.addView(text(
             "Der Zeitplan bleibt aktiv. Android kann den tatsächlichen Alarmstart abhängig von Energiesparregeln verzögern.",
