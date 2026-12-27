@@ -88,16 +88,22 @@ class ResearchRunService : Service() {
                         .putString("message", "Forschung $finalStatus · ${report.optInt("sourcesFound")} Quellen · Teil-/Abschlussbericht gespeichert.")
                         .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
                         .putLong("finished_at", System.currentTimeMillis()).apply()
-                    if (wasStopped) {
-                        val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
-                        if (combinedPrefs.getString("status", "") == "cancelling") {
-                            combinedPrefs.edit().putString("status", "paused")
-                                .putString("title", "Autonomes Gesamttraining gestoppt")
-                                .putString("message", "Forschungsworker beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
-                                .putInt("progress", 0)
-                                .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
-                                .apply()
-                        }
+                    val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                    val combinedState = combinedPrefs.getString("status", "") ?: ""
+                    if (wasStopped && combinedState == "cancelling") {
+                        combinedPrefs.edit().putString("status", "paused")
+                            .putString("title", "Autonomes Gesamttraining gestoppt")
+                            .putString("message", "Forschungsworker beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
+                            .putInt("progress", 0)
+                            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                            .apply()
+                    } else if (!wasStopped && combinedState in listOf("completed", "paused")) {
+                        combinedPrefs.edit().putString("status", "completed")
+                            .putString("title", "Autonomes Gesamttraining abgeschlossen")
+                            .putString("message", "Video-Lernlauf und KI-Forschung abgeschlossen. Abschlussbericht ist verfügbar.")
+                            .putInt("progress", 100)
+                            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                            .apply()
                     }
                 }.onFailure { error ->
                     persistFailure(error)
