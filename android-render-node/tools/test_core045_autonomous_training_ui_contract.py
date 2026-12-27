@@ -66,8 +66,8 @@ for removed in (
 # Temporary cleanup remains scoped to disposable ingestion data, never checkpoints/weights.
 assert "cleanupLegacyVideoArtifacts()" in video_service
 assert 'putString("last_cleanup_status", "completed")' in video_service
-assert "tempDir.listFiles()?.forEach { it.delete() }" in image_service
-assert 'putString("last_cleanup_status", if (cleanupOk) "completed" else "failed")' in image_service
+assert "cleanupImageTempFiles()" in image_service
+assert 'putString("last_cleanup_status", "completed")' in image_service
 
 # Historical experiment sources and reports remain archived.
 assert not (APP / "Core040AdvancedExperimentRunner.kt").exists()
