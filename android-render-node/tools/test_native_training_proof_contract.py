@@ -55,7 +55,7 @@ def main():
         assert retired_ui_token not in main_activity, f"Retired manual image import UI returned: {retired_ui_token}"
     assert "UnifiedAutonomousTrainingCoordinator" in main_activity
     assert "NightRunCoordinator.startManual" in main_activity
-    assert "GESAMTTRAINING STOPPEN" in main_activity
+    assert "ALLE AKTIVEN LERNBEREICHE STOPPEN" in main_activity
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
     assert "Android CPU" in image
