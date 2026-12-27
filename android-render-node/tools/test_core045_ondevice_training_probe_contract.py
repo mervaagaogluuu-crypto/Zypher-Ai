@@ -11,7 +11,7 @@ def main() -> None:
     workflow = WORKFLOW.read_text()
     for token in [
         "TrainingModule.load", "executeForwardBackward", "namedParameters",
-        "namedGradients", "SGD.create", "optimizer.step", "checkpointSha256",
+        "namedGradients", "SGD.create", "optimizer.step", "modelSha256",
         "diagnostic_training_runtime_passed", "does not prove video-model training",
     ]:
         assert token in kotlin, f"Android training probe is missing: {token}"
