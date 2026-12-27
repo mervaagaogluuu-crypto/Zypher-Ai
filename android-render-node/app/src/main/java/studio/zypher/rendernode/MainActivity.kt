@@ -707,9 +707,9 @@ class MainActivity : Activity() {
 
         val studioPage = scrollPage(studioContent)
 
-        // Core 0.20 adds public direct-URL web video ingestion and retains verifiable on-device learning alongside the on-device dataset pipeline. Legacy
-        // milestone cards are intentionally removed; verified device diagnostics
-        // remain isolated on the Render page.
+        // Training is intentionally autonomous-only: no manual URL, local test-video,
+        // import-option or experiment-launch controls are exposed on this page.
+        // The compact report is the single user-facing source of learning evidence.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
