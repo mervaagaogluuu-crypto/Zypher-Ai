@@ -1362,7 +1362,7 @@ class OnDeviceVideoTrainingService : Service() {
                             val unifiedRunId = activeRunId
                             if (catalogCandidate != null && !unifiedRunId.isNullOrBlank() &&
                                 UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == unifiedRunId &&
-                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, count.toLong())) {
+                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, "video", count.toLong())) {
                                 throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit des Gesamttrainings erreicht.")
                             }
                             output.write(buffer, 0, count)
