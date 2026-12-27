@@ -14,6 +14,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Metadata-only research discovery. It never downloads model weights or executes source code.
@@ -23,6 +24,13 @@ object ResearchEngine {
     private const val MAX_RESPONSE_BYTES = 1_500_000
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
+    private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    fun cancelActiveRequests() {
+        activeConnections.toList().forEach { connection -> runCatching { connection.disconnect() } }
+        activeConnections.clear()
+    }
+
     private val approvedLicenses = setOf(
         "apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause",
         "cc-by", "cc-by-sa", "cc-by-2.0", "cc-by-3.0", "cc-by-4.0",
@@ -508,10 +516,11 @@ object ResearchEngine {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0 (mailto:research@zypher.ai)")
+            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0")
             setRequestProperty("Accept", "application/json")
             instanceFollowRedirects = false
         }
+        activeConnections.add(connection)
         try {
             val status = connection.responseCode
             if (status !in 200..299) throw IllegalStateException("OpenAlex HTTP $status")
@@ -527,6 +536,7 @@ object ResearchEngine {
             }
             return output.toString("UTF-8")
         } finally {
+            activeConnections.remove(connection)
             connection.disconnect()
         }
     }
@@ -544,6 +554,7 @@ object ResearchEngine {
             setRequestProperty("Accept-Encoding", "identity")
             instanceFollowRedirects = false
         }
+        activeConnections.add(connection)
         try {
             val status = connection.responseCode
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
@@ -563,6 +574,7 @@ object ResearchEngine {
             }
             return output.toString("UTF-8")
         } finally {
+            activeConnections.remove(connection)
             connection.disconnect()
         }
     }
