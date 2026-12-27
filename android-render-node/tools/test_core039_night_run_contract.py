@@ -35,10 +35,10 @@ checks = {
     "boot recovery schedules a deferred start instead of launching a foreground service directly": "System.currentTimeMillis() + 60_000L" in night and "if (startIfInWindow) start(context)" in night,
     "manual paired start exists and launches the unified workers": "fun startManual(context: Context)" in night and "UnifiedAutonomousTrainingCoordinator.start(" in night and "AutonomousImageTrainingService.ACTION_START" in unified,
     "manual paired start is bounded to six hours and does not mark reports as nightly": "6L * 60L * 60L * 1000L" in night and "manual-unified-" in night and "nightRun = false" in night,
-    "manual paired start avoids overlap with the scheduled 00:00-06:00 night window": "now.hour in 0..5" in night and "untilMidnight" in night and "atStartOfDay(zone)" in night,
+    "manual paired start is available at any time while the nightly schedule remains intact": "fun startManual(context: Context, requestedDurationMs: Long, allowMobileData: Boolean" in night and "now.hour !in 0..5" in night and "atStartOfDay(zone)" in night and "runVideo = runVideo" in night and "runResearch = runResearch" in night and "runImages = runImages" in night,
     "mobile data requires explicit consent for all network workers": "allowMobileData = allowMobileData" in night and "EXTRA_ALLOW_MOBILE_DATA, allowMobileData" in unified and "networkAllowed(allowMobileData)" in research and "networkAllowed(allowMobile)" in image,
     "manual run duration is user selectable from five minutes to six hours": "selectedMinutes" in main and "selectedMinutes.toLong() * 60_000L" in main and "requestedDurationMs.coerceIn(5L * 60_000L" in night,
-    "Android UI exposes a confirmed unified start and stop": "AUTONOMES GESAMTTRAINING STARTEN" in main and "Jetzt starten" in main and "NightRunCoordinator.startManual(this, selectedMinutes.toLong() * 60_000L, allowMobileData)" in main and "UnifiedAutonomousTrainingCoordinator.stop(this)" in main,
+    "Android UI exposes confirmed independent video, research and image starts plus global stop": "AUTONOMES GESAMTTRAINING STARTEN" in main and "Jetzt starten" in main and "NightRunCoordinator.startManual(" in main and "runVideo = videoChoice.isChecked" in main and "runResearch = researchChoice.isChecked" in main and "runImages = imageChoice.isChecked" in main and "UnifiedAutonomousTrainingCoordinator.stop(this)" in main,
     "manual and nightly report separation is documented": "Manual runs keep their own reports" in night and "night-internal" in night and "night-internal" in research,
 }
 
