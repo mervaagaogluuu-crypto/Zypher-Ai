@@ -26,7 +26,7 @@ checks = {
     "UI reports scanned bytes against full file size": 'ogg.optLong("fileBytes", probe.optLong("fileBytes"))' in main and "Scanlimit: 64 MiB" in main,
     "Native Theora probe must decode at least two frames before Ogg is admitted": "nativeTheoraDecodeVerified" in service and "decodedFrames.size >= 2" in service and "probe.optJSONObject(\"oggAnalysis\")?.optBoolean(\"nativeTheoraDecodeVerified\", false) == true" in service,
     "Only legacy unsupported-Ogg rejections are reopened for retry": "historicalFailures" in service and "isLegacyOggRejection" in service and "rejectedSet.remove(failure.optString(\"id\"))" in service and "if (reopenedOggRejections > 0)" in service and 'putInt("web_catalog_page", page)' in service,
-    "Inventory reports native Theora decode verification and its error": "Native Theora-Prüfung:" in main and "nativeTheoraDecodeError" in main,
+    "Inventory reports native Theora decode verification and its error": "Native Theora-Metadaten:" in main and "Verifiziert:" in main and "Native Theora-Fehler:" in main and "nativeTheoraDecodeError" in main,
     "Core 0.27 contract runs in CI": "test_core026_ogg_full_scan_contract.py" in workflow,
 }
 failed = [name for name, passed in checks.items() if not passed]
