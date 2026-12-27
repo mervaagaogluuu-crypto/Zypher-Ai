@@ -32,6 +32,7 @@ assert "00:00 bis 06:00" not in activity
 assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'putString("status", "stopping")' in coordinator
 assert "tryFinalizeManual" in coordinator
+assert "cleanupReady" in coordinator
 assert 'if (runVideo) video.edit().putString("status", "stopped")' in coordinator
 assert 'if (runResearch) research.edit().putString("status", "stopped")' in coordinator
 assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinator
