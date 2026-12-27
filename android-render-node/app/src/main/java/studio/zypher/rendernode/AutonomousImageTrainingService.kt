@@ -231,7 +231,7 @@ internal class AutonomousImageTrainingService : Service() {
                         if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
                             throw IllegalStateException("Bilddownload pausiert: 64-MB-Speicherreserve bleibt geschützt.")
                         }
-                        if (!UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, count.toLong())) {
+                        if (!UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, "image", count.toLong())) {
                             throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit erreicht.")
                         }
                         output.write(buffer, 0, count)
