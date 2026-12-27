@@ -5,7 +5,8 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
-RUNNER = (APP / "Core040AdvancedExperimentRunner.kt").read_text(encoding="utf-8")
+RUNNER_PATH = ROOT.parent / "docs/archive/experiments/Core040AdvancedExperimentRunner.kt.txt"
+RUNNER = RUNNER_PATH.read_text(encoding="utf-8")
 ACTIVITY = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 SPEC = (ROOT / "docs/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
 META = (ROOT / "release.properties").read_text(encoding="utf-8")
@@ -66,12 +67,14 @@ assert 'if (status != "PASS") break' not in RUNNER
 assert 'Thermal' in RUNNER or 'THERMAL_STATUS_SEVERE' in RUNNER
 assert 'Battery unter 15 %' in RUNNER
 assert 'PARTIAL' in RUNNER and 'FAIL' in RUNNER and 'PASS' in RUNNER
-assert 'EXPERIMENTE 106–115 STARTEN' in ACTIVITY
-assert 'LETZTEN EXPERIMENTBERICHT KOPIEREN' in ACTIVITY
-assert 'suite-latest.json' in ACTIVITY
-assert 'Experimentbericht kopiert' in ACTIVITY
-assert 'EXPERIMENT-LAUF ABBRECHEN' in ACTIVITY
-assert 'Core040AdvancedExperimentRunner.run' in ACTIVITY
+assert RUNNER_PATH.is_file()
+assert not (APP / "Core040AdvancedExperimentRunner.kt").exists()
+assert 'EXPERIMENTE 106–115 STARTEN' not in ACTIVITY
+assert 'LETZTEN EXPERIMENTBERICHT KOPIEREN' not in ACTIVITY
+assert 'EXPERIMENT-LAUF ABBRECHEN' not in ACTIVITY
+assert 'Core040AdvancedExperimentRunner.run' not in ACTIVITY
+assert 'suite-latest.json' in RUNNER
+assert 'Experimentbericht kopiert' not in ACTIVITY
 assert 'not video generation' in RUNNER
 assert 'do not constitute a generative video model' in SPEC
 
