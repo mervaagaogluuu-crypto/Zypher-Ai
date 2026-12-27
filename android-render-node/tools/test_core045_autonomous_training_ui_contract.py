@@ -14,13 +14,17 @@ assert 'AUTONOMES GESAMTTRAINING STARTEN' in activity
 assert 'GESAMTTRAINING STOPPEN' in activity
 assert 'ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN' in activity
 assert 'Bericht kopieren' in activity
+
+# Source/error diagnostics are an intentional part of the unified Training UI.
+assert 'QUELLEN- & FEHLERDETAILS ANZEIGEN' in activity
+assert 'Medienadresse:' in activity
+assert 'Letzter Fehler:' in activity
 for forbidden in (
     'ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN',
     'EIGENES TESTVIDEO IMPORTIEREN',
     'EIGENES TESTBILD IMPORTIEREN',
     'WEITERE IMPORTOPTIONEN ANZEIGEN',
     'EXPERIMENTE 106–115 STARTEN',
-    'QUELLEN- & FEHLERDETAILS ANZEIGEN',
     'ÖFFENTLICHE KI-FORSCHUNG STARTEN',
     'FORSCHUNG STOPPEN · TEILBERICHT SPEICHERN',
 ):
