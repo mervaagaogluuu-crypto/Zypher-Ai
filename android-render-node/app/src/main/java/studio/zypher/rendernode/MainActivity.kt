@@ -946,6 +946,82 @@ class MainActivity : Activity() {
         onDeviceCard.addView(trainingDetail)
         onDeviceCard.addView(trainingStorage)
 
+        onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
+            val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+            val reports = runCatching {
+                JSONArray(videoPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
+            }.getOrElse { JSONArray() }
+            val latest = runCatching {
+                JSONObject(videoPrefs.getString("autonomous_training_latest_report", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
+            val reportLines = buildString {
+                append("AUTONOMES LERNPROTOKOLL · ").append(reports.length()).append(" gespeicherte Läufe\n")
+                if (reports.length() == 0 && latest.length() == 0) {
+                    append("Noch kein autonomer Trainingsbericht gespeichert.")
+                } else {
+                    val first = (reports.length() - 10).coerceAtLeast(0)
+                    for (index in first until reports.length()) {
+                        val item = reports.optJSONObject(index) ?: continue
+                        append("\n\nLauf ").append(index + 1).append(" · ")
+                            .append(item.optString("status", "unbekannt"))
+                        append("\nVideos gelernt/übersprungen/Fehler: ")
+                            .append(item.optInt("videos_trained")).append(" / ")
+                            .append(item.optInt("videos_skipped")).append(" / ")
+                            .append(item.optInt("failures"))
+                        append("\nLernschritte: ").append(item.optLong("training_steps_before"))
+                            .append(" → ").append(item.optLong("training_steps_after"))
+                            .append(" (Δ ").append(item.optLong("training_steps_delta")).append(")")
+                        append("\nHoldout-Loss: ")
+                            .append(item.opt("validation_loss_before_avg")?.takeUnless { it == JSONObject.NULL } ?: "n. v.")
+                            .append(" → ")
+                            .append(item.opt("validation_loss_after_avg")?.takeUnless { it == JSONObject.NULL } ?: "n. v.")
+                        append("\nModell-Hash geändert: ").append(item.optBoolean("model_hash_changed", false))
+                    }
+                    if (reports.length() == 0 && latest.length() > 0) {
+                        append("\n\nLetzter Lauf: ").append(latest.optString("status", "unbekannt"))
+                        append("\nLernschritte: ").append(latest.optLong("training_steps_before"))
+                            .append(" → ").append(latest.optLong("training_steps_after"))
+                    }
+                }
+            }.take(20000)
+            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll").setMessage(reportLines)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher autonomes Lernprotokoll", reportLines))
+                    Toast.makeText(this, "Lernprotokoll kopiert.", Toast.LENGTH_SHORT).show()
+                }.show()
+        })
+
+        onDeviceCard.addView(action("VIDEOGENERIERUNG · TECHNISCHEN FORTSCHRITT ANZEIGEN") {
+            val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+            val latest = runCatching {
+                JSONObject(videoPrefs.getString("autonomous_training_latest_report", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
+            val readiness = latest.optInt("generation_readiness_percent", 35).coerceIn(0, 100)
+            val milestones = latest.optJSONArray("generation_milestones") ?: JSONArray()
+            val details = buildString {
+                append("Fortschritt bis zur ersten eigenen Videogenerierung: ").append(readiness).append(" %\n")
+                append("Dies ist ein gewichteter Technik-Meilensteinstand, kein Intelligenzscore und kein Maß für semantisches Verständnis.\n\n")
+                append("Abgeschlossene und offene Meilensteine:\n")
+                for (index in 0 until milestones.length()) {
+                    val milestone = milestones.optJSONObject(index) ?: continue
+                    append(if (milestone.optBoolean("complete", false)) "✓ " else "○ ")
+                        .append(milestone.optString("name", "Unbenannter Meilenstein"))
+                        .append(" · ").append(milestone.optInt("weight_percent")).append(" %\n")
+                }
+                append("\nNoch fehlende Kernteile: trainierter Encoder/Decoder, Video-Diffusions-Modell, Prompt-Inferenz und Exportkette fehlt noch.")
+                append("\n\nDer Wert beschreibt ausschließlich vorhandene technische Bausteine. Er belegt weder Modellqualität noch bereits mögliche Videogenerierung.")
+            }
+            AlertDialog.Builder(this).setTitle("Technischer Generierungsfortschritt")
+                .setMessage(details).setPositiveButton("Schließen", null)
+                .setNeutralButton("Bericht kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Generierungsfortschritt", details))
+                    Toast.makeText(this, "Fortschrittsbericht kopiert.", Toast.LENGTH_SHORT).show()
+                }.show()
+        })
+
         onDeviceCard.addView(action("QUELLEN- & FEHLERDETAILS ANZEIGEN") {
             val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
             val failures = runCatching {
