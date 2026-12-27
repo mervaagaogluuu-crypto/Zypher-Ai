@@ -57,9 +57,11 @@ class OnDeviceVideoTrainingService : Service() {
         if (intent?.action == ACTION_STOP) {
             if (workerActive) {
                 cancelled.set(true)
-                update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+                workerThread?.interrupt()
+                update("Gesamttraining wird gestoppt", "Stoppsignal empfangen. Aktueller Verarbeitungsschritt wird abgebrochen; bestätigte Modell-Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
-                update("Import pausiert", "Kein aktiver Worker. Der nächste Start setzt am letzten Checkpoint fort.", prefs.getInt("progress", 0), "paused")
+                update("Autonomes Training gestoppt", "Kein aktiver Worker. Der nächste Start setzt am letzten bestätigten Checkpoint fort.", 0, "paused")
+                prefs.edit().putInt("progress", 0).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -84,6 +86,7 @@ class OnDeviceVideoTrainingService : Service() {
                 .putString("message", "Android-Trainingsdienst hat den neuen Lauf übernommen.")
                 .putString("status", "running")
                 .putInt("progress", 0)
+                .putBoolean("stop_requested", false)
                 .putLong("run_started_elapsed_ms", SystemClock.elapsedRealtime())
                 .putLong("run_finished_elapsed_ms", 0L)
                 .putLong("updated_at", System.currentTimeMillis())
@@ -323,7 +326,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
         } catch (error: Throwable) {
             if (cancelled.get() || error is InterruptedException || error is java.io.InterruptedIOException) {
-                update(if (autonomousCatalog) "Autonomes Web-Training pausiert" else "Streaming pausiert", "Checkpoint und Modellgewichte bleiben erhalten. Beim nächsten Start wird fortgesetzt.", prefs.getInt("progress", 0), "paused")
+                update(if (autonomousCatalog) "Autonomes Gesamttraining gestoppt" else "Streaming gestoppt", "Lauf beendet. Fortschritt der Anzeige zurückgesetzt; bestätigte Modellgewichte und Checkpoints bleiben erhalten. Temporäre Quelldateien werden entfernt.", 0, "paused")
             } else {
                 val failureTitle = when {
                     autonomousCatalog -> "Autonomes Web-Training fehlgeschlagen"
@@ -428,6 +431,18 @@ class OnDeviceVideoTrainingService : Service() {
             )
         }?.forEach { file ->
             if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
+        }
+        // Completed web-video caches are never needed after a run. Keep only recent
+        // interrupted .part downloads for resumability; expire those after seven days.
+        val webDownloads = File(filesDir, "zypher-training/web-downloads")
+        val stalePartialCutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+        webDownloads.listFiles()?.filter { file ->
+            file.isFile && (
+                (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
+                (file.name.endsWith(".video.part") && file.lastModified() < stalePartialCutoff)
+            )
+        }?.forEach { file ->
+            if (!file.delete()) throw IllegalStateException("Temporäre Webvideo-Datei konnte nicht entfernt werden: ${file.name}")
         }
     }
 
@@ -1811,9 +1826,11 @@ class OnDeviceVideoTrainingService : Service() {
 
             private fun update(title: String, message: String, progress: Int, status: String) {
         val editor = prefs.edit().putString("title", title).putString("message", message)
-            .putInt("progress", progress).putString("status", status)
+            .putInt("progress", if (prefs.getBoolean("stop_requested", false)) 0 else progress)
+            .putString("status", status)
             .putLong("updated_at", System.currentTimeMillis())
-        if (status == "completed" || status == "failed" || status == "paused") {
+        if ((status == "completed" || status == "failed" || status == "paused") &&
+            !prefs.getBoolean("stop_requested", false)) {
             editor.putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
         }
         editor.apply()

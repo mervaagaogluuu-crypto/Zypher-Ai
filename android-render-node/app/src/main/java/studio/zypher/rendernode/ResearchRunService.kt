@@ -40,7 +40,23 @@ class ResearchRunService : Service() {
                 .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
                 .apply()
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
-            if (!running) stopSelf(startId)
+            if (!running) {
+                val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                runPrefs.edit().putString("status", "stopped_partial")
+                    .putInt("progress", 0)
+                    .putString("message", "Kein aktiver Forschungsworker; Abbruchsignal abgeschlossen.")
+                    .putLong("finished_at", System.currentTimeMillis()).apply()
+                val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                if (combinedPrefs.getString("status", "") == "cancelling") {
+                    combinedPrefs.edit().putString("status", "paused")
+                        .putString("title", "Autonomes Gesamttraining gestoppt")
+                        .putString("message", "Beide Worker sind beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
+                        .putInt("progress", 0)
+                        .apply()
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (!running) {
@@ -64,16 +80,43 @@ class ResearchRunService : Service() {
                     }
                 }
                 result.onSuccess { report ->
-                    runPrefs.edit().putString("status", report.optString("status"))
-                        .putInt("progress", 100)
-                        .putString("message", "Forschung ${report.optString("status")} · ${report.optInt("sourcesFound")} Quellen · Bericht gespeichert.")
+                    val finalStatus = report.optString("status")
+                    val wasStopped = finalStatus.startsWith("stopped") || finalStatus.startsWith("interrupted")
+                    runPrefs.edit().putString("status", finalStatus)
+                        .putInt("progress", if (wasStopped) 0 else 100)
+                        .putString("message", "Forschung $finalStatus · ${report.optInt("sourcesFound")} Quellen · Teil-/Abschlussbericht gespeichert.")
                         .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
                         .putLong("finished_at", System.currentTimeMillis()).apply()
+                    val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                    val combinedState = combinedPrefs.getString("status", "") ?: ""
+                    if (wasStopped && combinedState == "cancelling") {
+                        combinedPrefs.edit().putString("status", "paused")
+                            .putString("title", "Autonomes Gesamttraining gestoppt")
+                            .putString("message", "Forschungsworker beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
+                            .putInt("progress", 0)
+                            .apply()
+                    } else if (!wasStopped && combinedState in listOf("completed", "paused")) {
+                        combinedPrefs.edit().putString("status", "completed")
+                            .putString("title", "Autonomes Gesamttraining abgeschlossen")
+                            .putString("message", "Video-Lernlauf und KI-Forschung abgeschlossen. Abschlussbericht ist verfügbar.")
+                            .putInt("progress", 100)
+                            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                            .apply()
+                    }
                 }.onFailure { error ->
                     persistFailure(error)
                     runPrefs.edit().putString("status", "failed_partial")
+                        .putInt("progress", 0)
                         .putString("message", error.message ?: error.javaClass.simpleName)
                         .putLong("finished_at", System.currentTimeMillis()).apply()
+                    val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                    if (combinedPrefs.getString("status", "") == "cancelling") {
+                        combinedPrefs.edit().putString("status", "paused")
+                            .putString("title", "Autonomes Gesamttraining gestoppt")
+                            .putString("message", "Forschungsworker beendet; Teilbericht wurde gesichert.")
+                            .putInt("progress", 0)
+                            .apply()
+                    }
                 }
                 running = false
                 stopSelf(startId)
