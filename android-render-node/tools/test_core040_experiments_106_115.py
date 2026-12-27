@@ -53,10 +53,10 @@ assert 'reports.put(priorReport)' in RUNNER
 
 # The shared nightly run is default-on; it no longer has a separate activation
 # switch. Keep the experiment contract aligned with the current navigation/UI.
-assert 'putBoolean("enabled", true)' in ACTIVITY
 assert 'NACHTLAUF AKTIVIEREN' not in ACTIVITY
 assert 'Beide Aufgaben aktivieren' not in ACTIVITY
 COORDINATOR = (APP / "NightRunCoordinator.kt").read_text(encoding="utf-8")
+assert 'getBoolean("enabled", true)' in COORDINATOR
 assert 'resumeExisting = true' in COORDINATOR
 assert 'putLong("resume_attempt_at", nowMillis)' in COORDINATOR
 assert 'NightRunCoordinator.schedule(context, startIfInWindow = true)' in COORDINATOR
