@@ -62,12 +62,17 @@ def main() -> None:
         "UnifiedAutonomousTrainingCoordinator.writeCompactReport",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
-        "BILDER · VIDEOS · KI-FORSCHUNG",
-        "AUTONOMES GESAMTTRAINING STARTEN",
+        "AKTIVES LERNEN ÜBER NACHT",
+        "AUTONOMES LERNEN · MANUELL",
+        "AUTONOMES LERNEN STARTEN",
+        "Videotraining",
+        "KI-Forschung",
+        "Bildtraining",
+        "MODELLDATEN ANZEIGEN",
         "Gemeinsames Downloadbudget:",
         "UnifiedAutonomousTrainingCoordinator.stop(this)",
         "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
-    ), "single Training UI")
+    ), "separate overnight, manual and model-data Training UI")
     for forbidden in (
         "ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN",
         "EIGENES TESTVIDEO IMPORTIEREN",
