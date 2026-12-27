@@ -534,7 +534,14 @@ class MainActivity : Activity() {
             trainingDetailView?.text = if (unifiedState == "stopped") {
                 "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
             } else "$phase · $workerProgress\n$sourceSummary$sourceLine"
-            trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB · Temporär: ${trainingPrefs.getLong("last_cleanup_bytes", 0L) / (1024L * 1024L)} MB bereinigt"
+            val imageUsedMb = unified.getLong("downloaded_media_bytes_image", 0L) / (1024L * 1024L)
+            val videoLimitMb = unified.getLong("max_media_bytes_video", 0L) / (1024L * 1024L)
+            val imageLimitMb = unified.getLong("max_media_bytes_image", 0L) / (1024L * 1024L)
+            val cleanedBytes = trainingPrefs.getLong("last_cleanup_bytes", 0L) + imagePrefs.getLong("last_cleanup_bytes", 0L)
+            val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
+            val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
+            val imageCleanup = imagePrefs.getString("last_cleanup_status", "offen")
+            trainingStorageView?.text = "Downloads: Video $usedMb/$videoLimitMb MB · Bilder $imageUsedMb/$imageLimitMb MB\nBereinigung: $cleanedFiles Dateien · ${cleanedBytes / (1024L * 1024L)} MB · Video $videoCleanup / Bild $imageCleanup"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
