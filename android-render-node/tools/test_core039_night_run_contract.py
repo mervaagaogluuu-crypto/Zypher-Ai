@@ -13,7 +13,7 @@ main = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 checks = {
     "night window uses Europe/Berlin": 'ZoneId.of("Europe/Berlin")' in night,
     "daily schedule starts at local midnight and finalizes after 06:00": "atStartOfDay(zone)" in night and "atTime(6, 5)" in night,
-    "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this, startIfInWindow = true)" in main and "EIN KOORDINIERTER GESAMTLAUF" in main,
+    "night run is default-on without a user activation switch": "NightRunCoordinator.schedule(this, startIfInWindow = true)" in main and "Autonomes Gesamttraining" in main,
     "manual and nightly runs use the same unified coordinator": "UnifiedAutonomousTrainingCoordinator.start(" in night and "nightRun = true" in night,
     "the coordinator starts research, image and video workers": "startForegroundService(videoIntent)" in unified and "startForegroundService(researchIntent)" in unified and "startForegroundService(imageIntent)" in unified,
     "video and research receive the shared duration and run ID": "EXTRA_RUN_DURATION_MS, safeDuration" in unified and "EXTRA_DURATION_MS, safeDuration" in unified and "EXTRA_RUN_ID, runId" in unified,
