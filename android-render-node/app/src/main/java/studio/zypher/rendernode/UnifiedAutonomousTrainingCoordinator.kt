@@ -252,9 +252,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
             (!runResearch || research.getString("status", "") == "completed") &&
             (!runImages || (image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0))
         if (wasStopped) {
-            video.edit().putString("status", "stopped").putInt("progress", 0).apply()
-            research.edit().putString("status", "stopped").putInt("progress", 0).apply()
-            image.edit().putString("status", "stopped").putInt("progress", 0).apply()
+            if (runVideo) video.edit().putString("status", "stopped").putInt("progress", 0).apply()
+            if (runResearch) research.edit().putString("status", "stopped").putInt("progress", 0).apply()
+            if (runImages) image.edit().putString("status", "stopped").putInt("progress", 0).apply()
         }
         unified.edit().putString("status", if (wasStopped) "stopped" else if (successful) "completed" else "partial")
             .putString("phase", if (wasStopped) "Gesamttraining gestoppt · Checkpoints erhalten" else "Gesamttraining abgeschlossen")
