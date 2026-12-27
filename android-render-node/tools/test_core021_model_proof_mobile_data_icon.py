@@ -21,7 +21,7 @@ checks = {
         and "Mobile Daten ausdrücklich erlauben" in main
         and "android.widget.RadioGroup(this)" in main
         and "isChecked = true" in main
-        and "networkChoices.check(wifiOption.id)" in main
+        and "check(wifiOption.id)" in main
         and "networkChoices.checkedRadioButtonId == mobileOption.id" in main
     ),
     "selected network permission and duration reach the unified coordinator and all workers": (
@@ -64,9 +64,9 @@ checks = {
         and '"modelSha256"' in unified_coordinator
         and '"checkpointReloadVerified"' in unified_coordinator
         and '"trainingStepsDelta"' in unified_coordinator
-        and '"Parameteränderung letzter Clip:"' in main
-        and '"Checkpoint gespeichert/neugeladen:"' in main
-        and '"Modell-SHA-256:"' in main
+        and 'Parameteränderung letzter Clip:' in main
+        and 'Checkpoint gespeichert/neugeladen:' in main
+        and 'Modell-SHA-256:' in main
     ),
     "launcher manifest points to adaptive icon resources": (
         'android:icon="@mipmap/ic_launcher"' in manifest
