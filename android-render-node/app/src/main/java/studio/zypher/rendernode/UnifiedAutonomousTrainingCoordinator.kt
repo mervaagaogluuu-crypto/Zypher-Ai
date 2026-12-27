@@ -29,6 +29,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .putString("run_id", runId)
                 .putString("mode", mode)
                 .putString("status", "starting")
+                .putBoolean("stop_requested", false)
                 .putLong("started_at_epoch_ms", System.currentTimeMillis())
                 .putLong("started_at_elapsed_ms", android.os.SystemClock.elapsedRealtime())
                 .putLong("finished_at_epoch_ms", 0L)
@@ -167,6 +168,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
 
     fun stop(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("stop_requested", true)
             .putString("status", "stopping")
             .putString("phase", "Alle drei Arbeitsprozesse werden sicher beendet")
             .apply()
@@ -193,14 +195,20 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val image = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
         if (video.getString("run_id", "") != runId || research.getString("run_id", "") != runId ||
             image.getString("run_id", "") != runId) return
-        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted")
+        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted")
         val states = listOf(video.getString("status", ""), research.getString("status", ""), image.getString("status", ""))
         if (states.any { it !in terminal }) return
+        val wasStopped = unified.getBoolean("stop_requested", false)
         val successful = video.getString("status", "") == "completed" &&
             research.getString("status", "") == "completed" &&
             image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0
-        unified.edit().putString("status", if (successful) "completed" else "partial")
-            .putString("phase", "Gesamttraining abgeschlossen")
+        if (wasStopped) {
+            video.edit().putString("status", "stopped").putInt("progress", 0).apply()
+            research.edit().putString("status", "stopped").putInt("progress", 0).apply()
+            image.edit().putString("status", "stopped").putInt("progress", 0).apply()
+        }
+        unified.edit().putString("status", if (wasStopped) "stopped" else if (successful) "completed" else "partial")
+            .putString("phase", if (wasStopped) "Gesamttraining gestoppt · Checkpoints erhalten" else "Gesamttraining abgeschlossen")
             .putLong("finished_at_epoch_ms", System.currentTimeMillis())
             .putLong("finished_at_elapsed_ms", android.os.SystemClock.elapsedRealtime())
             .putString("finalized_run_id", runId).apply()
