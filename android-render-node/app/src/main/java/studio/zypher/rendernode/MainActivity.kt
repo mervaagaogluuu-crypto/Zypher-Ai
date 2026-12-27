@@ -1059,7 +1059,11 @@ class MainActivity : Activity() {
 
         onDeviceCard.addView(action("GESAMTTRAINING STOPPEN") {
             val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState !in listOf("starting", "running", "cancelling")) {
+            val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+            val researchState = researchPrefs.getString("status", "idle") ?: "idle"
+            val videoActive = currentState in listOf("starting", "running", "cancelling")
+            val researchActive = researchState in listOf("starting", "running", "stopping")
+            if (!videoActive && !researchActive) {
                 trainingPrefs.edit().putInt("progress", 0).apply()
                 refreshOnDeviceStatus()
                 Toast.makeText(this, "Kein aktiver Gesamttrainingslauf.", Toast.LENGTH_SHORT).show()
@@ -1068,15 +1072,20 @@ class MainActivity : Activity() {
             trainingPrefs.edit()
                 .putString("status", "cancelling")
                 .putString("title", "Gesamttraining wird gestoppt")
-                .putString("message", "Beide Worker erhalten das Stoppsignal. Bereits bestätigte Checkpoints bleiben erhalten.")
+                .putString("message", "Video- und Forschungsworker erhalten das Stoppsignal. Bestätigte Checkpoints bleiben erhalten.")
+                .putInt("progress", 0)
                 .apply()
             refreshOnDeviceStatus()
-            runCatching {
-                startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
-            }.onFailure { trainingPrefs.edit().putString("video_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
-            runCatching {
-                startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
-            }.onFailure { trainingPrefs.edit().putString("research_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
+            if (videoActive) {
+                runCatching {
+                    startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+                }.onFailure { trainingPrefs.edit().putString("video_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
+            }
+            if (researchActive) {
+                runCatching {
+                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+                }.onFailure { trainingPrefs.edit().putString("research_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
+            }
         })
 
         onDeviceCard.addView(action("KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN") {
