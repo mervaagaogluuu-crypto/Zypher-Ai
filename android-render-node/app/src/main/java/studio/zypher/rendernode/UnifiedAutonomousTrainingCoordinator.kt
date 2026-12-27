@@ -281,9 +281,6 @@ internal object UnifiedAutonomousTrainingCoordinator {
         )
         if (states.any { it !in terminal }) return
         val wasStopped = unified.getBoolean("stop_requested", false)
-        val runVideo = unified.getBoolean("selected_video", true)
-        val runResearch = unified.getBoolean("selected_research", true)
-        val runImages = unified.getBoolean("selected_images", true)
         val successful = (!runVideo || video.getString("status", "") == "completed") &&
             (!runResearch || research.getString("status", "") == "completed") &&
             (!runImages || (image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0))
