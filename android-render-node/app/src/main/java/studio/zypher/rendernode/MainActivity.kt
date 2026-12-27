@@ -477,7 +477,11 @@ class MainActivity : Activity() {
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
-        trainingStopButtonView?.visibility = if (state in setOf("starting", "running", "cancelling", "stopping")) View.VISIBLE else View.GONE
+        val activeWorkerStates = setOf("starting", "running", "cancelling", "stopping")
+        val hasActiveWorker = trainingPrefs.getString("status", "idle") in activeWorkerStates ||
+            researchPrefs.getString("status", "idle") in activeWorkerStates ||
+            imagePrefs.getString("status", "idle") in activeWorkerStates
+        trainingStopButtonView?.visibility = if (state in activeWorkerStates || unifiedState in activeWorkerStates || hasActiveWorker) View.VISIBLE else View.GONE
         val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
         val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
