@@ -10,7 +10,7 @@ name: Zypher AI Android Build · Build Guard + Android
 
 concurrency:
   group: android-render-node-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 on:
   push:
