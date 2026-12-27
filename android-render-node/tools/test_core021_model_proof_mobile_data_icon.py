@@ -25,7 +25,16 @@ checks = {
         and "networkChoices.checkedRadioButtonId == mobileOption.id" in main
     ),
     "selected network permission and duration reach the unified coordinator and all workers": (
-        "NightRunCoordinator.startManual(this, selectedMinutes.toLong() * 60_000L, allowMobileData)" in main
+        "NightRunCoordinator.startManual(" in main
+        and "runVideo = videoChoice.isChecked" in main
+        and "runResearch = researchChoice.isChecked" in main
+        and "runImages = imageChoice.isChecked" in main
+        and "runVideo: Boolean = true" in night_coordinator
+        and "runResearch: Boolean = true" in night_coordinator
+        and "runImages: Boolean = true" in night_coordinator
+        and "runVideo = runVideo" in night_coordinator
+        and "runResearch = runResearch" in night_coordinator
+        and "runImages = runImages" in night_coordinator
         and "durationMs = duration" in night_coordinator
         and "allowMobileData = allowMobileData" in night_coordinator
         and "durationMs: Long" in unified_coordinator
