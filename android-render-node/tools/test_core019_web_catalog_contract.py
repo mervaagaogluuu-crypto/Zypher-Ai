@@ -28,7 +28,9 @@ checks = {
         and "max = 355" in main
         and "selectedMinutes = progress + 5" in main
         and "selectedMinutes.toLong() * 60_000L" in main
-        and "EXTRA_RUN_DURATION_MS" in main
+        and "durationMs = duration" in (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
+        and ".putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, safeDuration)" in (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+        and "EXTRA_RUN_DURATION_MS" in service
     ),
     "Internet Archive pagination advances beyond the first page": "&rows=$limit&page=$page&output=json" in catalog,
     "Internet Archive Advanced Search adapter exists": "archive.org/advancedsearch.php" in catalog and "archive.org/metadata/" in catalog,
