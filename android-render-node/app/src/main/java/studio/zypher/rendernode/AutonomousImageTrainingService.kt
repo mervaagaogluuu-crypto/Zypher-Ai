@@ -102,12 +102,12 @@ internal class AutonomousImageTrainingService : Service() {
             // Search several independent subject cohorts instead of one generic bitmap query.
             // Each cohort is bounded, deduplicated and license-checked before any media bytes are fetched.
             val searchCohorts = listOf(
-                "photograph nature landscape",
-                "photograph animals wildlife",
-                "photograph architecture city",
-                "scientific illustration biology",
-                "technology engineering diagram",
-                "space astronomy photograph"
+                "nature",
+                "wildlife",
+                "architecture",
+                "scientific illustration",
+                "technology diagram",
+                "astronomy"
             )
             val candidatesById = linkedMapOf<Long, JSONObject>()
             for (query in searchCohorts) {
@@ -152,18 +152,22 @@ internal class AutonomousImageTrainingService : Service() {
                     normalizedLicense.contains("PUBLIC DOMAIN")
                 val publicDomainVerified = normalizedLicense.contains("PUBLIC DOMAIN") &&
                     meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().equals("False", true)
+                val licenseNeedsAttribution = normalizedLicense.startsWith("CC BY")
+                val attributionPresent = creator.isNotBlank()
                 val accepted = !restrictive && recognizedLicense &&
-                    (licenseUrl.startsWith("https://creativecommons.org/") || publicDomainVerified)
+                    (licenseUrl.startsWith("https://creativecommons.org/") || publicDomainVerified) &&
+                    (!licenseNeedsAttribution || attributionPresent)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
-                if (!accepted || creator.isBlank() || !imageUrl.startsWith("https://") || imageUrl in seen) {
+                if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("reason", when {
                             !recognizedLicense -> "Lizenz nicht eindeutig erkannt"
                             restrictive -> "Nicht-kommerzielle oder nicht-abgeleitete Lizenz ausgeschlossen"
                             !accepted -> "Lizenz-URL oder Public-Domain-Nachweis fehlt"
-                            else -> "Urheberangabe fehlt"
+                            licenseNeedsAttribution && !attributionPresent -> "Für CC BY/CC BY-SA fehlt die erforderliche Urheberangabe"
+                            else -> "Quelle bereits bekannt oder ungültige Medien-URL"
                         }))
                     continue
                 }
