@@ -311,7 +311,6 @@ class MainActivity : Activity() {
     private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
-    private val advancedExperimentsCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
     private var trainingStatusView: TextView? = null
     private var trainingElapsedView: TextView? = null
@@ -342,9 +341,6 @@ class MainActivity : Activity() {
         mainHandler.post { refreshOnDeviceStatus() }
     }
     private val permissionCode = 47008
-    private val trainingVideoRequestCode = 47009
-    private val imageTrainingRequestCode = 47010
-    private var pendingLocalDatasetRole = OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -564,81 +560,6 @@ class MainActivity : Activity() {
             .putLong("updated_at", System.currentTimeMillis())
             .apply()
         refreshOnDeviceStatus()
-    }
-
-    @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == imageTrainingRequestCode) {
-            if (resultCode != RESULT_OK) return
-            val imageUri = data?.data ?: run {
-                Toast.makeText(this, "Kein Bild ausgewählt.", Toast.LENGTH_SHORT).show()
-                return
-            }
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState in listOf("starting", "running", "cancelling")) {
-                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
-                return
-            }
-            worker.execute {
-                val report = runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                        ?: error("Bildquelle konnte nicht geöffnet werden.")
-                    var sample = 1
-                    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                    val bitmap = contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                        ?: error("Bild konnte nicht dekodiert werden.")
-                    try {
-                        OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model")).train(bitmap).toJson()
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }.getOrElse { error ->
-                    org.json.JSONObject().put("status", "failed").put("error", error.message ?: error.javaClass.simpleName)
-                }
-                mainHandler.post {
-                    if (!isFinishing) AlertDialog.Builder(this)
-                        .setTitle("On-Device-Bildtraining · Nachweis")
-                        .setMessage(report.toString(2))
-                        .setPositiveButton("Schließen", null)
-                        .show()
-                }
-            }
-            return
-        }
-        if (requestCode != trainingVideoRequestCode || resultCode != RESULT_OK) return
-        val uri = data?.data ?: run {
-            Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // User-selected clips are unverified test material and are marked as such.
-        val testMode = true
-        runCatching {
-            val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-            if ((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && granted != 0)
-                contentResolver.takePersistableUriPermission(uri, granted)
-        }
-        val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-        if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-            Toast.makeText(this, "Ein Video-/Streaming-Lauf ist noch aktiv. Bitte erst dessen Abschluss abwarten.", Toast.LENGTH_LONG).show()
-            return
-        }
-        beginTrainingStatus("Lokales Testvideo ausgewählt", "Importauftrag angenommen. Warte auf den Android-Trainingsdienst …")
-        val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-            .setAction(OnDeviceVideoTrainingService.ACTION_START)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_LOCAL_VIDEO_URI, uri.toString())
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_DATASET_ROLE, pendingLocalDatasetRole)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
-        try {
-            startForegroundService(startIntent)
-            Toast.makeText(this, "Lokaler Video-Test gestartet.", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
-            Toast.makeText(this, "Video-Test konnte nicht starten: ${error.message}", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun buildDashboard() {
