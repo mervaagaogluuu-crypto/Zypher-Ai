@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KOTLIN = ROOT / "app/src/main/java/studio/zypher/rendernode/ZypherOnDeviceTrainingProbe.kt"
 EXPORTER = Path(__file__).with_name("export_zypher_training_probe.py")
-WORKFLOW = ROOT.parents[1] / ".github/workflows/android-render-node.yml"
+WORKFLOW = ROOT.parent / ".github/workflows/android-render-node.yml"
 
 def main() -> None:
     kotlin = KOTLIN.read_text()
