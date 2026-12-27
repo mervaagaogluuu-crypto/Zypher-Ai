@@ -13,7 +13,7 @@ workflow = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").r
 checks = {
     "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "UI reads its Core version from generated release metadata": "BuildConfig.CORE_VERSION" in main,
-    "unified one-button autonomous AI, image and video training is exposed": 'action("AUTONOMES GESAMTTRAINING STARTEN")' in main,
+    "manual autonomous learning is a distinct action beneath the scheduled overnight card": (\n        'AKTIVES LERNEN ÜBER NACHT' in main\n        and 'AUTONOMES LERNEN · MANUELL' in main\n        and 'action("AUTONOMES LERNEN STARTEN")' in main\n    ),
     "unified UI routes manual start through the shared coordinator and enables autonomous catalog processing": (
         "NightRunCoordinator.startManual(" in main
         and "runVideo = videoChoice.isChecked" in main
