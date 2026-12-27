@@ -1145,7 +1145,6 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "Kompakter Abschlussbericht kopiert.", Toast.LENGTH_SHORT).show()
                 }.show()
         })
-        onDeviceCard.addView(trainingStorage)
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         val trainingState = trainingPrefs.getString("status", "idle") ?: "idle"
