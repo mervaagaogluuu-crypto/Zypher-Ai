@@ -11,6 +11,7 @@ checks = {
     "OpenAlex open-access paper discovery exists": "api.openalex.org/works" in source and "discoverOpenAlex" in source,
     "abstract inverted indexes are reconstructed into readable research text": "abstract_inverted_index" in source and "joinToString" in source,
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
+    "author attribution is retained with research abstracts": "authorships" in source and '"attribution", candidate.attribution' in source,
     "research HTTP requests can be disconnected on stop": "cancelActiveRequests" in source and "activeConnections" in source,
     "only HTTPS and explicit provider hosts are accepted": 'url.protocol == "https"' in source and 'url.host == "api.github.com" || url.host == "huggingface.co"' in source,
     "network requests have connection and read timeouts": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
