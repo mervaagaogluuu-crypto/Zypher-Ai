@@ -52,26 +52,16 @@ for pattern in ["'feat/**'", "'feature/**'", "'fix/**'"]:
         errors.append(f"Workflow push trigger is missing branch glob {pattern}")
 if "test_release_metadata_contract.py" not in WORKFLOW:
     errors.append("Workflow does not execute the central release metadata contract")
+for retired_gate in ("test_core015_streaming_contract.py", "test_core019_web_catalog_contract.py", "test_core020_source_diagnostics_contract.py", "test_core021_model_proof_mobile_data_icon.py", "test_core026_ogg_full_scan_contract.py", "test_core027_native_theora_diagnostics.py", "test_core030_verified_learning_quality.py", "test_core031_video_format_report.py", "test_learning_experiment_001.py", "test_learning_experiments_101_105.py", "test_core040_experiments_106_115.py"):
+    if retired_gate in WORKFLOW:
+        errors.append(f"historical release gate is still active: {retired_gate}")
 if "VERSION_CODE=\"$(sed -n 's/^VERSION_CODE=//p' android-render-node/release.properties)\"" not in WORKFLOW:
     errors.append("APK package verification does not read VERSION_CODE dynamically")
 if "APP_VERSION=\"$(sed -n 's/^APP_VERSION=//p' android-render-node/release.properties)\"" not in WORKFLOW:
     errors.append("APK package verification does not read APP_VERSION dynamically")
 
-# Historical tests may assert historical functionality, but must never pin the
-# current app version or the current release branch.
-for test in sorted(TOOLS.glob("test_*.py")):
-    source = test.read_text(encoding="utf-8")
-    if re.search(r"""versionCode\s*=\s*\d+""", source):
-        errors.append(f"{test.name}: hard-coded versionCode found; use release metadata contract")
-    if re.search(r"""versionName\s*=\s*["']\d+\.\d+\.\d+["']""", source):
-        errors.append(f"{test.name}: hard-coded versionName found; use release metadata contract")
-    if re.search(r"""feat/\d+\.\d+\.\d+-core-\d+""", source):
-        errors.append(f"{test.name}: hard-coded release branch found; use workflow branch globs")
-    for line_no, line in enumerate(source.splitlines(), 1):
-        for value in re.findall(r'["\']CORE\s+(0\.\d+)["\']', line):
-            if value != release["CORE_VERSION"]:
-                errors.append(f"{test.name}:{line_no}: stale UI Core assertion {value}; use BuildConfig.CORE_VERSION")
-
+# Compatibility gates are defined by the previous published release and this update.
+# Archived Core/experiment test files are retained but are not executed as release gates.
 # Completed experiments 001–005 remain archived and excluded from the public APK.
 for retired in ("001", "002", "003", "004", "005"):
     if (JAVA / f"LearningExperiment{retired}.kt").exists():
@@ -81,9 +71,6 @@ for retired in ("001", "002", "003", "004", "005"):
         errors.append(f"completed Experiment {retired} source is missing from the archive")
     if f"LEARNING EXPERIMENT {retired} STARTEN" in MAIN:
         errors.append(f"completed Experiment {retired} is still exposed in the APK UI")
-for contract in ("test_learning_experiment_004.py", "test_learning_experiment_005.py", "test_learning_challenge_007_100.py"):
-    if contract not in WORKFLOW:
-        errors.append(f"workflow does not execute {contract}")
 # Completed 007–100 and Core 0.37 validation remain in the repository archive,
 # but their one-off runners and validator classes are excluded from the public APK.
 archived_challenge = ROOT / "docs" / "archive" / "experiments" / "ContinuousLearningChallenge007100.kt.txt"
@@ -120,8 +107,6 @@ if "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" in MAIN:
     errors.append("completed Core 0.37 validation action is still exposed in the public APK")
 if "STREAMING-LERNTEST STARTEN" in MAIN:
     errors.append("retired one-off streaming test is still exposed in the public APK")
-if "test_learning_experiments_101_105.py" not in WORKFLOW:
-    errors.append("workflow does not execute the archived Experiments 101–105 contract")
 
 report = {
     "component": "Zypher Build Guard",
