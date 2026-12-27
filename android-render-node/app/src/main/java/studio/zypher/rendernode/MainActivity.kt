@@ -736,11 +736,28 @@ class MainActivity : Activity() {
         fun refreshVideoGenerationStatus() {
             val bundle = ZypherVideoGenerationRuntime.inspect(this)
             val safety = ZypherVideoGenerationRuntime.checkDeviceSafety(this)
+            val completedLearningReport = File(
+                filesDir,
+                "zypher-training/experiments/continuous-learning-007-100/continuous-learning-101-105-report.json"
+            ).takeIf { it.isFile }?.let { file ->
+                runCatching { JSONObject(file.readText()) }.getOrNull()
+            }
             videoGenerationStatus.text = buildString {
                 append(if (bundle.ready) "MODELLPAKET VERIFIZIERT" else "GENERATOR GESPERRT")
                 append("\n").append(bundle.message)
                 append("\nTrainingsschritte: ").append(bundle.trainingSteps)
                 append("\nSHA-256: ").append(bundle.checkpointSha256.ifBlank { "noch kein Checkpoint" })
+                if (completedLearningReport != null) {
+                    append("\nAbgeschlossene Experimente 101–105: ")
+                    append(completedLearningReport.optInt("completedExperiments")).append("/5")
+                    append(" · ").append(if (completedLearningReport.optBoolean("passed")) "PASS" else "Ergebnis teilweise/fehlgeschlagen")
+                    append("\nHoldout-MSE: ").append(completedLearningReport.optDouble("initialMse"))
+                    append(" → ").append(completedLearningReport.optDouble("finalMse"))
+                    append(" · Checkpoint-Neuladen: ")
+                    append(if (completedLearningReport.optString("finalHash") == completedLearningReport.optString("reloadHash")) "bestätigt" else "nicht bestätigt")
+                } else {
+                    append("\nAbgeschlossene Experimente 101–105: Bericht auf diesem Gerät nicht gefunden")
+                }
                 if (safety != null) append("\nGeräteschutz: ").append(safety)
                 append("\nRemote-Fallback: dauerhaft deaktiviert")
             }
