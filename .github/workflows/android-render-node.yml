@@ -10,7 +10,7 @@ name: Zypher AI Android Build · Build Guard + Android
 
 concurrency:
   group: android-render-node-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 on:
   push:
@@ -32,24 +32,35 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Restore exact native ExecuTorch Training + Vulkan AAR
+        id: native-aar-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/zypher-training-extension-report
+          key: zypher-executorch-training-vulkan-${{ runner.os }}-arm64-ndk27.2-cmake3.31-vulkan1.4.341.1-executorch1.5.1-fbjni0.7.0-${{ hashFiles('.github/workflows/android-render-node.yml') }}
       - name: Set up Python
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
       - name: Install pinned ExecuTorch exporter
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu
           python -m pip install "executorch==1.5.1"
       - name: Set up Java and Gradle
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         with:
           gradle-version: "8.11.1"
       - name: Install Android NDK and CMake
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -57,6 +68,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.0"
       - name: Install pinned Vulkan shader compiler
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -70,6 +82,7 @@ jobs:
           echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
           echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
       - name: Checkout isolated ExecuTorch 1.5.1 source
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v1.5.1 --recurse-submodules --shallow-submodules https://github.com/pytorch/executorch.git third_party/executorch
@@ -77,6 +90,7 @@ jobs:
           git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized submodule: " $0; bad=1 } END { exit bad }'
           test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
       - name: Enable Training Extension only in isolated prototype
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         working-directory: third_party/executorch
         run: |
           set -euo pipefail
@@ -125,6 +139,7 @@ jobs:
           print("Training Extension ON verified in build script and Android preset.")
           PY
       - name: Build isolated ARM64 ExecuTorch Training + Vulkan AAR
+        if: steps.native-aar-cache.outputs.cache-hit != 'true'
         timeout-minutes: 65
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: "2"
@@ -158,7 +173,17 @@ jobs:
           grep -Ei "training|autograd|optimizer|backward|gradient" "$RUNNER_TEMP/zypher-training-extension-report/defined-symbols.txt" > "$RUNNER_TEMP/zypher-training-extension-report/training-symbol-candidates.txt" || true
           sha256sum "$BUILD_AAR_DIR/executorch.aar" > "$RUNNER_TEMP/zypher-training-extension-report/aar-sha256.txt"
           cp "$BUILD_AAR_DIR/executorch.aar" "$RUNNER_TEMP/zypher-training-extension-report/"
+          VULKAN_BACKEND="cmake-out-android-arm64-v8a/lib/libvulkan_backend.a"
+          test -s "$VULKAN_BACKEND"
+          cp "$VULKAN_BACKEND" "$RUNNER_TEMP/zypher-training-extension-report/libvulkan_backend.a"
+          sha256sum "$VULKAN_BACKEND" > "$RUNNER_TEMP/zypher-training-extension-report/vulkan-backend-sha256.txt"
           echo "Prototype AAR built with Training Extension ON and Vulkan ON. Symbol matches are candidates only, not proof of runtime GPU training."
+      - name: Save exact native ExecuTorch Training + Vulkan AAR
+        if: success() && steps.native-aar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/zypher-training-extension-report
+          key: zypher-executorch-training-vulkan-${{ runner.os }}-arm64-ndk27.2-cmake3.31-vulkan1.4.341.1-executorch1.5.1-fbjni0.7.0-${{ hashFiles('.github/workflows/android-render-node.yml') }}
       - name: Upload isolated Training Extension prototype and symbol inventory
         uses: actions/upload-artifact@v4
         with:
@@ -463,19 +488,6 @@ jobs:
           test -s "$THEORA_ANDROID_PREFIX/lib/libtheoradec.a"
           test -s "$THEORA_ANDROID_PREFIX/lib/libogg.a"
           echo "THEORA_ANDROID_PREFIX=$THEORA_ANDROID_PREFIX" >> "$GITHUB_ENV"
-      - name: Checkout matching ExecuTorch source and all recursive submodules
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch v1.5.1 --recurse-submodules --shallow-submodules https://github.com/pytorch/executorch.git third_party/executorch
-          cd third_party/executorch
-          git submodule status --recursive
-          test -f backends/xnnpack/third-party/cpuinfo/CMakeLists.txt
-          test -f backends/xnnpack/third-party/pthreadpool/CMakeLists.txt
-          test -f backends/xnnpack/third-party/FXdiv/CMakeLists.txt
-          test -f backends/vulkan/third-party/Vulkan-Headers/include/vulkan/vulkan.h
-          test -f backends/vulkan/third-party/VulkanMemoryAllocator/include/vk_mem_alloc.h
-          test -f backends/vulkan/third-party/volk/volk.c
-          git submodule status --recursive | awk 'substr($0,1,1) != " " { print "Uninitialized or mismatched submodule: " $0; bad=1 } END { exit bad }'
       - name: Install pinned Vulkan shader compiler
         run: |
           set -euo pipefail
@@ -491,136 +503,6 @@ jobs:
           glslc --version
           echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
           echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
-      - name: Build profiling-enabled ExecuTorch 1.5.1 Vulkan Android AAR
-        timeout-minutes: 45
-        env:
-          CMAKE_BUILD_PARALLEL_LEVEL: 2
-          CMAKE_VERBOSE_MAKEFILE: "ON"
-          ANDROID_HOME: /usr/local/lib/android/sdk
-          ANDROID_SDK: /usr/local/lib/android/sdk
-          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
-          ANDROID_ABIS: arm64-v8a
-          EXECUTORCH_BUILD_VULKAN: "ON"
-          EXECUTORCH_ANDROID_PROFILING: "ON"
-          EXECUTORCH_BUILD_EXTENSION_LLM: "OFF"
-          BUILD_AAR_DIR: ${{ github.workspace }}/android-render-node/app/libs
-        run: |
-          set -Eeuo pipefail
-          set -x
-          echo "Starting bounded ExecuTorch Vulkan AAR build; CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL}"
-          python -c "import torch, executorch; print('Pinned exporter dependencies ready')"
-          export PATH="$ANDROID_HOME/cmake/3.31.0/bin:$PATH"
-          cd third_party/executorch
-          python - <<'PY'
-          from pathlib import Path
-
-          jni_path = Path('extension/android/jni/jni_layer.cpp')
-          jni_source = jni_path.read_text()
-          import re
-
-          pattern = re.compile(
-              r"    int thread_count =\s*"
-              r"numThreads != 0 \? numThreads : cpuinfo_get_processors_count\(\) / 2;"
-          )
-          initialized_thread_count_block = """    // cpuinfo must be initialized before querying processor topology.
-          const bool cpuinfo_ready = cpuinfo_initialize();
-          int thread_count = numThreads;
-          if (thread_count == 0) {
-            thread_count = cpuinfo_ready
-                ? static_cast<int>(cpuinfo_get_processors_count() / 2)
-                : 1;
-          }
-          if (thread_count <= 0) thread_count = 1;"""
-          jni_source, patch_count = pattern.subn(lambda _: initialized_thread_count_block, jni_source, count=1)
-          if patch_count != 1:
-              raise SystemExit(f"Expected exactly one ExecuTorch JNI cpuinfo query, found {patch_count}; refusing an unsafe patch.")
-          jni_path.write_text(jni_source)
-          print('Patched ExecuTorch JNI: initialize cpuinfo before processor-count query, with safe one-thread fallback.')
-          
-          build_script = Path('scripts/build_android_library.sh')
-          script = build_script.read_text()
-          training_on = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON'
-          training_off = '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF'
-          if script.count(training_on) != 1:
-              raise SystemExit('Expected exactly one upstream Android training flag; refusing an unsafe patch.')
-          script = script.replace(training_on, training_off)
-          stl_anchor = '-DANDROID_PLATFORM=android-26 \\\n'
-          if script.count(stl_anchor) != 1:
-              raise SystemExit('Expected exactly one Android platform setting; refusing an unsafe STL patch.')
-          script = script.replace(stl_anchor, stl_anchor + '    -DANDROID_STL=c++_shared \\\n')
-          build_script.write_text(script)
-          preset_path = Path('tools/cmake/preset/android.cmake')
-          preset = preset_path.read_text()
-          disable_options = [
-              'EXECUTORCH_BUILD_XNNPACK',
-              'EXECUTORCH_BUILD_KERNELS_OPTIMIZED',
-              'EXECUTORCH_BUILD_KERNELS_QUANTIZED',
-              'EXECUTORCH_BUILD_KERNELS_LLM',
-              'EXECUTORCH_BUILD_EXTENSION_IMAGE',
-              'EXECUTORCH_BUILD_EXTENSION_LLM',
-              'EXECUTORCH_BUILD_EXTENSION_LLM_RUNNER',
-              'EXECUTORCH_BUILD_EXTENSION_TRAINING',
-          ]
-          for option in disable_options:
-              enabled = f'set_overridable_option({option} ON)'
-              disabled = f'set_overridable_option({option} OFF)'
-              if preset.count(enabled) != 1:
-                  raise SystemExit(f'Expected exactly one enabled preset entry for {option}; refusing an unsafe patch.')
-              preset = preset.replace(enabled, disabled)
-          for option in ['EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR', 'EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP']:
-              required = f'set_overridable_option({option} ON)'
-              if preset.count(required) != 1:
-                  raise SystemExit(f'Required ExecuTorch extension is not enabled exactly once: {option}')
-          preset_path.write_text(preset)
-          print('ExecuTorch Android preset validated: FlatTensor + NamedDataMap ON; unused extensions OFF.')
-          PY
-          grep -Fq 'cpuinfo_ready = cpuinfo_initialize()' extension/android/jni/jni_layer.cpp
-          grep -Fq 'if (thread_count <= 0) thread_count = 1;' extension/android/jni/jni_layer.cpp
-          grep -Fq -- '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=OFF' scripts/build_android_library.sh
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR ON)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_NAMED_DATA_MAP ON)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_XNNPACK OFF)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_OPTIMIZED OFF)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_QUANTIZED OFF)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_KERNELS_LLM OFF)' tools/cmake/preset/android.cmake
-          grep -Fq 'set_overridable_option(EXECUTORCH_BUILD_EXTENSION_TRAINING OFF)' tools/cmake/preset/android.cmake
-          mkdir -p "$BUILD_AAR_DIR"
-
-          # ExecuTorch 1.5.1 uses file(DOWNLOAD) without HTTP status checking.
-          # Pre-fetch the exact fbjni runtime from Google's Maven Central mirror
-          # first, with Maven Central endpoints as fallbacks. Validate ZIP and ARM64 prefab.
-          FBJNI_VERSION=0.7.0
-          FBJNI_AAR_DIR="cmake-out-android-arm64-v8a/extension/android/third-party/fbjni"
-          FBJNI_AAR="$FBJNI_AAR_DIR/fbjni.aar"
-          FBJNI_PATH="com/facebook/fbjni/fbjni/$FBJNI_VERSION/fbjni-$FBJNI_VERSION.aar"
-          mkdir -p "$FBJNI_AAR_DIR"
-          downloaded=false
-          for mirror in \
-            "https://maven-central.storage-download.googleapis.com/maven2/$FBJNI_PATH" \
-            "https://repo.maven.apache.org/maven2/$FBJNI_PATH" \
-            "https://repo1.maven.org/maven2/$FBJNI_PATH"; do
-            rm -f "$FBJNI_AAR"
-            echo "Fetching fbjni $FBJNI_VERSION from $mirror"
-            if curl --fail --location --silent --show-error --retry 2 --retry-all-errors --retry-delay 2 \
-              --output "$FBJNI_AAR" "$mirror" &&
-              test -s "$FBJNI_AAR" &&
-              unzip -tq "$FBJNI_AAR" &&
-              unzip -Z1 "$FBJNI_AAR" | grep -Fqx 'prefab/modules/fbjni/libs/android.arm64-v8a/libfbjni.so' &&
-              unzip -Z1 "$FBJNI_AAR" | grep -Fq 'prefab/modules/fbjni/include/'; then
-              downloaded=true
-              echo "Validated fbjni $FBJNI_VERSION AAR and ARM64 prefab from $mirror"
-              break
-            fi
-            echo "Mirror unavailable or invalid; trying the next source."
-          done
-          test "$downloaded" = true
-          test -s "$FBJNI_AAR"
-
-          ./scripts/build_android_library.sh
-          test -s "$BUILD_AAR_DIR/executorch.aar"
-          test -s "cmake-out-android-so/arm64-v8a/libexecutorch.so"
-          "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "cmake-out-android-so/arm64-v8a/libexecutorch.so" | grep -Fq "libc++_shared.so"
-          echo "Verified ExecuTorch JNI uses the shared Android C++ runtime required by fbjni."
       - name: Integrate the verified Training Extension AAR into the Android app
         uses: actions/download-artifact@v4
         with:
@@ -661,8 +543,10 @@ jobs:
           grep -Fq 'readLogBuffer()' "$TMP_DIR/module-api.txt"
           grep -Fq 'getMethodMetadata(java.lang.String)' "$TMP_DIR/module-api.txt"
           grep -Fq 'getBackends()' "$TMP_DIR/metadata-api.txt"
-          test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
-          echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend, ETDump API, TrainingModule, SGD, and native training JNI implementation."
+          VULKAN_REPORT="$RUNNER_TEMP/zypher-training-extension-on-arm64-vulkan"
+          test -s "$VULKAN_REPORT/libvulkan_backend.a"
+          test "$(sha256sum "$VULKAN_REPORT/libvulkan_backend.a" | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 "$VULKAN_REPORT/vulkan-backend-sha256.txt")"
+          echo "Verified arm64 ExecuTorch JNI runtime, separately hashed Vulkan backend archive, ETDump API, TrainingModule, SGD, and native training JNI implementation."
       - name: Validate Core 0.37 independent learning validation
         uses: ./.github/actions/cached-python-test
         with:
