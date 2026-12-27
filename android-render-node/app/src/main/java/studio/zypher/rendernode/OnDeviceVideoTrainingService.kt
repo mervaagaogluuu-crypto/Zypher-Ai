@@ -429,28 +429,50 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     private fun cleanupLegacyVideoArtifacts() {
-        // Remove artifacts produced by Core 0.10-0.14. They are no longer part
-        // of the streaming learner and can otherwise keep consuming phone storage.
-        val legacyFrames = File(filesDir, "zypher-training/frames")
-        if (legacyFrames.exists() && !legacyFrames.deleteRecursively()) {
-            throw IllegalStateException("Alte Frame-Dateien konnten nicht vollständig entfernt werden.")
+        // Only known temporary ingestion paths are eligible. Model weights,
+        // checkpoints, provenance and source reports are deliberately excluded.
+        var deletedFiles = 0
+        var deletedBytes = 0L
+        fun deleteTemporary(file: File) {
+            if (!file.exists()) return
+            val bytes = if (file.isFile) file.length() else file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val removed = if (file.isDirectory) file.deleteRecursively() else file.delete()
+            if (!removed) throw IllegalStateException("Temporäre Datei konnte nicht gelöscht werden: ${file.name}")
+            deletedFiles++
+            deletedBytes += bytes
         }
-        cacheDir.listFiles()?.filter { file ->
-            file.isFile && (
-                file.name.endsWith(".animation.mp4") ||
-                file.name.endsWith(".animation.mp4.part") ||
-                (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
-                file.name.endsWith(".import") ||
-                file.name.endsWith(".metadata.json") ||
-                file.name.endsWith(".metadata.json.part")
-            )
-        }?.forEach { file ->
-            if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
-        }
-        File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
-            file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
-        }?.forEach { file ->
-            if (!file.delete()) throw IllegalStateException("Zurückgelassener Webvideo-Download konnte nicht gelöscht werden: ${file.name}")
+        try {
+            val legacyFrames = File(filesDir, "zypher-training/frames")
+            deleteTemporary(legacyFrames)
+            cacheDir.listFiles()?.filter { file ->
+                file.isFile && (
+                    file.name.endsWith(".animation.mp4") ||
+                    file.name.endsWith(".animation.mp4.part") ||
+                    (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
+                    file.name.endsWith(".import") ||
+                    file.name.endsWith(".metadata.json") ||
+                    file.name.endsWith(".metadata.json.part")
+                )
+            }?.forEach(::deleteTemporary)
+            File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
+                file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
+            }?.forEach(::deleteTemporary)
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "completed")
+                .putString("last_cleanup_error", "")
+                .apply()
+        } catch (error: Throwable) {
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "failed")
+                .putString("last_cleanup_error", error.message ?: error.javaClass.simpleName)
+                .apply()
+            throw error
         }
     }
 
