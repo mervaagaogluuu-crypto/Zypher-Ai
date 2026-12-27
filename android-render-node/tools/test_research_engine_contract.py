@@ -38,7 +38,13 @@ checks = {
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
 
 
-    "research duration and stop control are exposed in the app": "FORSCHUNG STOPPEN" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and "duration_minutes" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
+    "combined autonomous start exposes duration and stop controls for the research service": (
+        "AUTONOMES GESAMTTRAINING STARTEN" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and
+        "GESAMTTRAINING STOPPEN" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and
+        "selectedMinutes.toLong() * 60_000L" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and
+        "ResearchRunService.EXTRA_DURATION_MS" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") and
+        "ResearchRunService.ACTION_STOP" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+    ),
 
 }
 failed = [name for name, passed in checks.items() if not passed]
