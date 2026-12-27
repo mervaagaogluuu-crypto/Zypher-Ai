@@ -25,7 +25,9 @@ def main() -> None:
         "AutonomousImageTrainingService.ACTION_START",
         "writeCompactReport",
         "tryFinalizeManual",
-        "MAX_MEDIA_BYTES - used",
+        "durationBudgetBytes(safeDuration)",
+        "\"downloaded_media_bytes_$worker\"",
+        "\"max_media_bytes_$worker\"",
         "EXTRA_ALLOW_MOBILE_DATA, allowMobileData",
         '"imageGeneration", "BLOCKED"',
         '"videoGeneration", "BLOCKED"',
@@ -60,19 +62,20 @@ def main() -> None:
     require(NIGHT, (
         "UnifiedAutonomousTrainingCoordinator.start(",
         "UnifiedAutonomousTrainingCoordinator.writeCompactReport",
+        "Automatische Nachtläufe sind deaktiviert.",
+        "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
-        "AKTIVES LERNEN ÜBER NACHT",
-        "AUTONOMES LERNEN · MANUELL",
-        "AUTONOMES LERNEN STARTEN",
-        "Videotraining",
-        "KI-Forschung",
-        "Bildtraining",
+        "KI-FORSCHUNG STARTEN",
+        "VIDEOLERNEN STARTEN",
+        "BILDLERNEN STARTEN",
         "MODELLDATEN ANZEIGEN",
-        "Gemeinsames Downloadbudget:",
+        "Downloads: Video",
+        "Bereinigung:",
         "UnifiedAutonomousTrainingCoordinator.stop(this)",
+        "Weitere Bereiche können parallel gestartet werden.",
         "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
-    ), "separate overnight, manual and model-data Training UI")
+    ), "independent manual workers and model-data Training UI")
     for forbidden in (
         "ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN",
         "EIGENES TESTVIDEO IMPORTIEREN",
