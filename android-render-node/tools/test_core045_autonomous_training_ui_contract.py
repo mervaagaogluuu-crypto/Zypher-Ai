@@ -21,6 +21,8 @@ for forbidden in (
     'WEITERE IMPORTOPTIONEN ANZEIGEN',
     'EXPERIMENTE 106–115 STARTEN',
     'QUELLEN- & FEHLERDETAILS ANZEIGEN',
+    'ÖFFENTLICHE KI-FORSCHUNG STARTEN',
+    'FORSCHUNG STOPPEN · TEILBERICHT SPEICHERN',
 ):
     assert forbidden not in activity, forbidden
 assert 'onActivityResult(requestCode: Int' not in activity
