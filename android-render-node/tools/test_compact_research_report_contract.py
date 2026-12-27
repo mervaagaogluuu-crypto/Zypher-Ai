@@ -24,9 +24,9 @@ checks = {
         'model_persistence_verified',
     ]),
     "report reads persisted research metrics rather than inventing values": all(key in MAIN for key in [
-        'optInt("sourcesFound")', 'optInt("sourcesReviewed")',
-        'optInt("sourcesPreviouslyKnown")', 'optInt("sourcesSkippedOrRejected")',
-        'optInt("validatedLearningExamples")', 'optLong("trainingSteps", 0L)',
+        'optInt("sourcesFound", 0)', 'optInt("sourcesReviewed", 0)',
+        'optInt("sourcesPreviouslyKnown", 0)', 'optInt("sourcesSkippedOrRejected", 0)',
+        'optInt("validatedLearningExamples", 0)', 'optLong("trainingSteps", 0L)',
         'optBoolean("textModelCheckpointVerified", false)',
         'optLong("actualElapsedMs", 0L)', 'optLong("requestedDurationMs", 0L)',
     ]),
