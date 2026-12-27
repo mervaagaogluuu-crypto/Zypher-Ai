@@ -959,7 +959,36 @@ class MainActivity : Activity() {
                 .append("Container: ").append(videoPrefs.getString("last_container", "n. v.")).append("\n")
                 .append("MIME-Typ: ").append(videoPrefs.getString("last_mime", "n. v.")).append("\n")
                 .append("Downloadgröße: ").append(videoPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
-                .append("Letzter Fehler: ").append(videoPrefs.getString("last_error", "Kein Fehler gespeichert."))
+                .append("Letzter Fehler: ").append(videoPrefs.getString("last_error", "Kein Fehler gespeichert.")).append("\\n")
+                .append("HTTP-Status: ").append(videoPrefs.getInt("last_download_http", 0)).append("\\n")
+                .append("Antwort-MIME: ").append(videoPrefs.getString("last_download_mime", "n. v.")).append("\\n")
+                .append("Finale URL: ").append(videoPrefs.getString("last_download_final_url", "n. v.")).append("\\n")
+                .append("Deklarierte Bytes: ").append(videoPrefs.getLong("last_download_declared_bytes", 0L)).append("\\n")
+                .append("Download-Ausnahme: ").append(videoPrefs.getString("last_download_exception", "keine")).append("\\n")
+                .append("Download-Fehler: ").append(videoPrefs.getString("last_download_error", "keiner"))
+            val lastProbe = runCatching {
+                JSONObject(videoPrefs.getString("last_video_probe", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
+            details.append("\\n\\nVideoformat-Analyse:")
+                .append("\\nContainer: ").append(lastProbe.optString("container", "n. v."))
+                .append("\\nMIME: ").append(lastProbe.optString("declaredMime", "n. v."))
+                .append("\\nDateigröße: ").append(lastProbe.optLong("fileBytes", 0L)).append(" Bytes")
+            val ogg = lastProbe.optJSONObject("oggAnalysis")
+            if (ogg != null) {
+                details.append("\\nOgg-Analyse: ").append(ogg.optBoolean("complete", false))
+                    .append("\\nLesevorgang: ").append(ogg.optInt("readCalls", 0))
+                    .append("\\nParserposition: ").append(ogg.optLong("parseOffsetBytes", 0L))
+                    .append("\\nOgg-Lesefehler: ").append(ogg.optString("readError", "keiner"))
+                val streams = ogg.optJSONArray("streams") ?: JSONArray()
+                for (streamIndex in 0 until streams.length()) {
+                    val stream = streams.optJSONObject(streamIndex) ?: continue
+                    details.append("\\nOgg-Codec: ").append(stream.optString("codec", "unbekannt"))
+                        .append(" · ").append(stream.optString("mime", "n. v."))
+                }
+                details.append("\\nNative Theora-Metadaten: ")
+                    .append(ogg.optBoolean("nativeTheoraDecodeVerified", false))
+                    .append(" · Frames: ").append(ogg.optInt("nativeTheoraFramesDecoded", 0))
+            }
             if (failures.length() > 0) {
                 details.append("\n\nLetzte fehlgeschlagene Quellen (max. 10):")
                 val first = (failures.length() - 10).coerceAtLeast(0)
