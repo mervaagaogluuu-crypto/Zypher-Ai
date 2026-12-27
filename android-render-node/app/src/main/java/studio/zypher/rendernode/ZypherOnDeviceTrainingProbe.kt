@@ -36,7 +36,7 @@ internal object ZypherOnDeviceTrainingProbe {
 
         val module = TrainingModule.load(modelFile.absolutePath)
         try {
-            val method = "forward_backward"
+            val method = "forward"
             val initialParameters = module.namedParameters(method)
             check(initialParameters.isNotEmpty()) { "TrainingModule hat keine benannten Modellparameter geliefert." }
             val optimizer = SGD.create(initialParameters, 0.01)
