@@ -453,7 +453,8 @@ class MainActivity : Activity() {
         trainingStatusView?.text = "$titleText · $stateLabel"
         val startedAt = trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
-        val isActive = videoActive || researchActive
+        val stopRequested = trainingPrefs.getBoolean("stop_requested", false)
+        val isActive = !stopRequested && (videoActive || researchActive)
         val elapsedMs = when {
             startedAt <= 0L -> null
             isActive -> (SystemClock.elapsedRealtime() - startedAt).takeIf { it >= 0L }
@@ -461,7 +462,11 @@ class MainActivity : Activity() {
             else -> null
         }
         trainingElapsedView?.text = when {
-            elapsedMs != null -> "Laufzeit: ${formatElapsedTime(elapsedMs)}" + if (isActive) " · läuft" else " · beendet"
+            elapsedMs != null -> "Laufzeit: ${formatElapsedTime(elapsedMs)}" + when {
+                stopRequested -> " · gestoppt"
+                isActive -> " · läuft"
+                else -> " · beendet"
+            }
             state == "starting" -> "Laufzeit: wird gestartet …"
             else -> "Laufzeit: --:--:--"
         }
@@ -484,6 +489,7 @@ class MainActivity : Activity() {
             .putString("message", message)
             .putString("status", "starting")
             .putInt("progress", 0)
+            .putBoolean("stop_requested", false)
             .putLong("run_started_elapsed_ms", 0L)
             .putLong("run_finished_elapsed_ms", 0L)
             .putLong("updated_at", System.currentTimeMillis())
@@ -812,6 +818,8 @@ class MainActivity : Activity() {
                 .putString("title", "Gesamttraining wird gestoppt")
                 .putString("message", "Video- und Forschungsworker erhalten das Stoppsignal. Bestätigte Checkpoints bleiben erhalten.")
                 .putInt("progress", 0)
+                .putBoolean("stop_requested", true)
+                .putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime())
                 .apply()
             refreshOnDeviceStatus()
             // Always signal both services after the combined stop request. This also
