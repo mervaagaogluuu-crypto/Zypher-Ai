@@ -860,16 +860,15 @@ class MainActivity : Activity() {
                 .putInt("progress", 0)
                 .apply()
             refreshOnDeviceStatus()
-            if (videoActive) {
-                runCatching {
-                    startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
-                }.onFailure { trainingPrefs.edit().putString("video_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
-            }
-            if (researchActive) {
-                runCatching {
-                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
-                }.onFailure { trainingPrefs.edit().putString("research_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
-            }
+            // Always signal both services after the combined stop request. This also
+            // closes the tiny race where one foreground service has not yet published
+            // its RUNNING preference although its start intent is already queued.
+            runCatching {
+                startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+            }.onFailure { trainingPrefs.edit().putString("video_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
+            runCatching {
+                startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+            }.onFailure { trainingPrefs.edit().putString("research_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
         })
 
         onDeviceCard.addView(action("KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN") {
