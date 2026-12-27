@@ -1363,7 +1363,7 @@ class OnDeviceVideoTrainingService : Service() {
                             if (catalogCandidate != null && !unifiedRunId.isNullOrBlank() &&
                                 UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == unifiedRunId &&
                                 !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, "video", count.toLong())) {
-                                throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit des Gesamttrainings erreicht.")
+                                throw IllegalStateException("Video-Downloadlimit für die gewählte Laufzeit erreicht.")
                             }
                             output.write(buffer, 0, count)
                             prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
