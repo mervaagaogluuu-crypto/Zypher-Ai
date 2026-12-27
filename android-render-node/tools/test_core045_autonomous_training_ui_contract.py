@@ -8,9 +8,14 @@ video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="ut
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
-# The Training page exposes a unified start with independently selectable workers,
-# one coordinated stop, and copyable reports. Manual file/URL imports stay absent.
-assert 'AUTONOMES GESAMTTRAINING STARTEN' in activity
+# The Training page separates the scheduled overnight mode from manual autonomous learning,
+# with independently selectable workers, one coordinated stop, and copyable reports.
+assert 'AKTIVES LERNEN ÜBER NACHT' in activity
+assert 'AUTONOMES LERNEN · MANUELL' in activity
+assert 'AUTONOMES LERNEN STARTEN' in activity
+assert 'Der automatische Nachtlauf ist gerade aktiv.' in coordinator
+assert 'Vorheriger Lauf als unterbrochen erkannt' in coordinator
+assert 'AUTONOMES GESAMTTRAINING STARTEN' not in activity
 assert 'videoChoice' in activity and 'imageChoice' in activity and 'researchChoice' in activity
 assert 'runVideo = videoChoice.isChecked' in activity
 assert 'runResearch = researchChoice.isChecked' in activity
