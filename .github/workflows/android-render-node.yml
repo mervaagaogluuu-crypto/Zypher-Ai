@@ -215,6 +215,15 @@ jobs:
         run: |
           python -m pip install "executorch==1.5.1"
           python -c "import torch, executorch; print('PyTorch', torch.__version__); print('ExecuTorch exporter ready')"
+      - name: Export Core 0.45 Android on-device training probe
+        run: |
+          set -euo pipefail
+          mkdir -p android-render-node/app/src/main/assets
+          python android-render-node/tools/export_zypher_training_probe.py --output android-render-node/app/src/main/assets/zypher_training_probe.pte
+          test -s android-render-node/app/src/main/assets/zypher_training_probe.pte
+          cd android-render-node/tools
+          python -m py_compile test_core045_ondevice_training_probe_contract.py
+          python test_core045_ondevice_training_probe_contract.py
       - name: Validate native image/video training scope and GPU proof boundaries
         run: |
           set -euo pipefail
