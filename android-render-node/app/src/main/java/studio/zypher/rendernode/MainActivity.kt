@@ -316,7 +316,6 @@ class MainActivity : Activity() {
     private var trainingElapsedView: TextView? = null
     private var trainingProgressView: ProgressBar? = null
     private var trainingDetailView: TextView? = null
-    private var trainingStorageView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
         override fun run() {
@@ -335,8 +334,6 @@ class MainActivity : Activity() {
         mainHandler.post { refreshOnDeviceStatus() }
     }
     private val permissionCode = 47008
-    private val trainingVideoRequestCode = 47009
-    private var pendingLocalDatasetRole = OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -471,7 +468,6 @@ class MainActivity : Activity() {
         }
         trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
         trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
-        trainingStorageView?.text = temporaryTrainingStorageSummary()
     }
 
     private fun formatElapsedTime(elapsedMs: Long): String {
@@ -480,16 +476,6 @@ class MainActivity : Activity() {
         val minutes = (totalSeconds % 3600L) / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
-    }
-
-    private fun temporaryTrainingStorageSummary(): String {
-        val tracked = cacheDir.walkTopDown().filter { file ->
-            file.isFile && (file.name.startsWith("zypher_web_") ||
-                file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part"))
-        }
-        val bytes = tracked.sumOf { it.length() }
-        val megabytes = bytes / (1024L * 1024L)
-        return "Temporärer Trainingsspeicher: $megabytes MB belegt · Originalvideos und Zwischenkopien werden nach erfolgreicher Verarbeitung automatisch gelöscht."
     }
 
     private fun beginTrainingStatus(title: String, message: String) {
@@ -515,42 +501,6 @@ class MainActivity : Activity() {
             .putLong("updated_at", System.currentTimeMillis())
             .apply()
         refreshOnDeviceStatus()
-    }
-
-    @Deprecated("Using the platform document picker for compatibility with the current Activity shell.")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != trainingVideoRequestCode || resultCode != RESULT_OK) return
-        val uri = data?.data ?: run {
-            Toast.makeText(this, "Kein Video ausgewählt.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // User-selected clips are unverified test material and are marked as such.
-        val testMode = true
-        runCatching {
-            val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-            if ((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && granted != 0)
-                contentResolver.takePersistableUriPermission(uri, granted)
-        }
-        val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-        if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-            Toast.makeText(this, "Ein Video-/Streaming-Lauf ist noch aktiv. Bitte erst dessen Abschluss abwarten.", Toast.LENGTH_LONG).show()
-            return
-        }
-        beginTrainingStatus("Lokales Testvideo ausgewählt", "Importauftrag angenommen. Warte auf den Android-Trainingsdienst …")
-        val startIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-            .setAction(OnDeviceVideoTrainingService.ACTION_START)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_LOCAL_VIDEO_URI, uri.toString())
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_DATASET_ROLE, pendingLocalDatasetRole)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
-        try {
-            startForegroundService(startIntent)
-            Toast.makeText(this, "Lokaler Video-Test gestartet.", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            setTrainingStartFailure(error.message ?: "Android-Dienst konnte nicht gestartet werden.")
-            Toast.makeText(this, "Video-Test konnte nicht starten: ${error.message}", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun buildDashboard() {
@@ -735,9 +685,6 @@ class MainActivity : Activity() {
         trainingProgressView = trainingProgress
         val trainingDetail = text("", 12f, 0xFF9BAAC0.toInt())
         trainingDetailView = trainingDetail
-        val trainingStorage = text(temporaryTrainingStorageSummary(), 11f, 0xFF9BAAC0.toInt())
-        trainingStorageView = trainingStorage
-
         onDeviceCard.addView(text("AUTONOMES GESAMTTRAINING", 12f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text(
             "Zypher recherchiert selbstständig geeignete öffentliche KI-Quellen und Trainingsvideos, prüft Nutzungsrechte, verarbeitet Material lokal und speichert nur verifizierte Modellfortschritte sowie notwendige Nachweise. WLAN wird standardmäßig genutzt. Manuelle URL- und Testvideoimporte sind deaktiviert.",
