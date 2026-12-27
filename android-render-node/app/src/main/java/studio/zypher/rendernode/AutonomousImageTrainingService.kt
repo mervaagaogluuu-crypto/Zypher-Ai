@@ -117,7 +117,17 @@ internal class AutonomousImageTrainingService : Service() {
                     val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsroffset=$pageOffset&gsrsearch=" +
                         URLEncoder.encode(query, "UTF-8") +
                         "&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize&iiurlwidth=512&format=json"
-                    val root = JSONObject(readText(api, 6 * 1024 * 1024))
+                    val root = try {
+                        JSONObject(readText(api, 6 * 1024 * 1024))
+                    } catch (error: Throwable) {
+                        failures++
+                        reports.put(JSONObject()
+                            .put("provider", "Wikimedia Commons")
+                            .put("searchQuery", query)
+                            .put("pageOffset", pageOffset)
+                            .put("error", error.message ?: error.javaClass.simpleName))
+                        continue
+                    }
                     val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
                     val iterator = pages.keys()
                     while (iterator.hasNext()) {
@@ -220,6 +230,9 @@ internal class AutonomousImageTrainingService : Service() {
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes).apply()
             val status = if (cancelled.get()) "paused" else if (processed > 0) "completed" else "completed_without_learning"
             val report = JSONObject().put("runId", runId).put("status", status)
+                .put("sourceProvider", "Wikimedia Commons")
+                .put("searchCohorts", JSONArray(searchCohorts))
+                .put("candidatesFound", candidates.size)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
