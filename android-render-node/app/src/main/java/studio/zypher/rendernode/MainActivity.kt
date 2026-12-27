@@ -926,7 +926,7 @@ class MainActivity : Activity() {
                     .append("% · technischer Projektfortschritt, kein Intelligenzgrad\n")
                 append("Archivierte Experimente 101–105: ")
                     .append(if (archivedExperimentReport.optBoolean("passed", false)) "PASS" else if (archivedExperimentReport.length() > 0) "Bericht vorhanden" else "kein lokaler Bericht")
-                    .append(" · Schritte ").append(archivedExperimentReport.optLong("totalTrainingSteps", 0L)).append("\\n")
+                    .append(" · Schritte ").append(archivedExperimentReport.optLong("totalTrainingSteps", 0L)).append("\n")
                 if (trainedRecords.isNotEmpty()) {
                     append("Letzte gelernte Clips:\n")
                     trainedRecords.takeLast(4).forEach { item ->
