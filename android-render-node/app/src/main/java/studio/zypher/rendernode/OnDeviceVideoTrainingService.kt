@@ -431,6 +431,18 @@ class OnDeviceVideoTrainingService : Service() {
         }?.forEach { file ->
             if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
         }
+        // Completed web-video caches are never needed after a run. Keep only recent
+        // interrupted .part downloads for resumability; expire those after seven days.
+        val webDownloads = File(filesDir, "zypher-training/web-downloads")
+        val stalePartialCutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+        webDownloads.listFiles()?.filter { file ->
+            file.isFile && (
+                (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
+                (file.name.endsWith(".video.part") && file.lastModified() < stalePartialCutoff)
+            )
+        }?.forEach { file ->
+            if (!file.delete()) throw IllegalStateException("Temporäre Webvideo-Datei konnte nicht entfernt werden: ${file.name}")
+        }
     }
 
     private fun loadStreamingCheckpoint(): JSONObject {
