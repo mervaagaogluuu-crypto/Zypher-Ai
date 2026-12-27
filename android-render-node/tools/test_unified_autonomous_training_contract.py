@@ -36,8 +36,13 @@ def main() -> None:
     require(IMAGE, (
         "https://commons.wikimedia.org/w/api.php",
         "LicenseShortName",
-        "startsWith(\"CC0\")",
-        "startsWith(\"CC BY-SA\")",
+        "searchCohorts",
+        "gsroffset=$pageOffset",
+        "LicenseUrl",
+        "publicDomainVerified",
+        "creator.isBlank()",
+        "cancelled.get()",
+        "activeConnection?.disconnect()",
         "consumeMediaBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
@@ -57,6 +62,7 @@ def main() -> None:
         "EXTRA_RUN_ID",
         "runPrefs.edit().putString(\"run_id\", runId)",
         "UnifiedAutonomousTrainingCoordinator.tryFinalizeManual",
+        "ResearchEngine.cancelActiveRequests()",
         "networkAllowed(allowMobileData)",
         "TRANSPORT_CELLULAR",
     ), "research worker lifecycle")
