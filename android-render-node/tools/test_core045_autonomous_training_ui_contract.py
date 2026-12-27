@@ -8,9 +8,25 @@ video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="ut
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
-# The Training page exposes one unified autonomous start, one stop, and one
-# compact copyable report. Manual file/URL import affordances must not return.
+# The Training page exposes a unified start with independently selectable workers,
+# one coordinated stop, and copyable reports. Manual file/URL imports stay absent.
 assert 'AUTONOMES GESAMTTRAINING STARTEN' in activity
+assert 'videoChoice' in activity and 'imageChoice' in activity and 'researchChoice' in activity
+assert 'runVideo = videoChoice.isChecked' in activity
+assert 'runResearch = researchChoice.isChecked' in activity
+assert 'runImages = imageChoice.isChecked' in activity
+assert 'runVideo: Boolean = true' in coordinator
+assert 'runResearch: Boolean = true' in coordinator
+assert 'runImages: Boolean = true' in coordinator
+assert 'if (runVideo) runCatching { context.startForegroundService(videoIntent) }' in coordinator
+assert 'if (runResearch) runCatching { context.startForegroundService(researchIntent) }' in coordinator
+assert 'if (runImages) runCatching { context.startForegroundService(imageIntent) }' in coordinator
+assert 'not_selected' in coordinator
+assert 'if (now.hour in 0..5) return' not in (APP / 'NightRunCoordinator.kt').read_text(encoding='utf-8')
+assert 'MODELLDATEN ANZEIGEN' in activity
+assert 'model_parameter_count' in activity
+assert 'model_sha256' in activity
+assert 'model_persistence_verified' in activity
 assert 'GESAMTTRAINING STOPPEN' in activity
 assert 'ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN' in activity
 assert 'Bericht kopieren' in activity
