@@ -38,6 +38,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/zypher-training-extension-report
           key: zypher-executorch-training-vulkan-${{ runner.os }}-arm64-ndk27.2-cmake3.31-vulkan1.4.341.1-executorch1.5.1-fbjni0.7.0-${{ hashFiles('.github/workflows/android-render-node.yml') }}
+          restore-keys: |
+            zypher-executorch-training-vulkan-${{ runner.os }}-arm64-ndk27.2-cmake3.31-vulkan1.4.341.1-executorch1.5.1-fbjni0.7.0-
       - name: Set up Python
         if: steps.native-aar-cache.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
