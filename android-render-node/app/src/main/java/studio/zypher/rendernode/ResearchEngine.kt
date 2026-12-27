@@ -47,7 +47,8 @@ object ResearchEngine {
         val licenseStatus: String,
         val updatedAt: String,
         val stars: Int,
-        val summary: String
+        val summary: String,
+        val attribution: String = ""
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("provider", provider)
@@ -59,6 +60,7 @@ object ResearchEngine {
             .put("updatedAt", updatedAt)
             .put("stars", stars)
             .put("summary", summary)
+            .put("attribution", attribution)
     }
 
     data class Report(
@@ -347,6 +349,7 @@ object ResearchEngine {
                                     .put("title", candidate.title)
                                     .put("sourceUrl", candidate.url)
                                     .put("license", candidate.license)
+                                    .put("attribution", candidate.attribution)
                                     .put("provider", candidate.provider)
                                     .put("abstract", candidate.summary)
                                     .put("capturedAtEpochMs", System.currentTimeMillis())
@@ -478,6 +481,11 @@ object ResearchEngine {
                     "cc-by-sa-2.0" -> "CC BY-SA 2.0"
                     else -> licenseRaw
                 }
+                val authorships = item.optJSONArray("authorships") ?: JSONArray()
+                val authors = (0 until authorships.length()).mapNotNull { authorIndex ->
+                    authorships.optJSONObject(authorIndex)?.optJSONObject("author")
+                        ?.optString("display_name")?.takeIf { !it.isNullOrBlank() }
+                }.distinct().take(20).joinToString("; ")
                 val abstractIndex = item.optJSONObject("abstract_inverted_index") ?: continue
                 val words = sortedMapOf<Int, String>()
                 val keys = abstractIndex.keys()
@@ -506,7 +514,8 @@ object ResearchEngine {
                     licenseStatus = if (allowed) "APPROVED_FOR_REVIEW" else "REVIEW_REQUIRED",
                     updatedAt = item.optString("publication_year"),
                     stars = 0,
-                    summary = abstractText
+                    summary = abstractText,
+                    attribution = authors
                 )
             }
         }
