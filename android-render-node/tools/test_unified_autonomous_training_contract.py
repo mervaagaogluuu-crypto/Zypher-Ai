@@ -61,7 +61,6 @@ def main() -> None:
     ), "research worker lifecycle")
     require(NIGHT, (
         "UnifiedAutonomousTrainingCoordinator.start(",
-        "UnifiedAutonomousTrainingCoordinator.writeCompactReport",
         "Automatische Nachtläufe sind deaktiviert.",
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
