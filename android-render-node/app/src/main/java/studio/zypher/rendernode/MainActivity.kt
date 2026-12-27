@@ -513,7 +513,6 @@ class MainActivity : Activity() {
             )
             val measuredProgress = selectedProgress.average().toInt().coerceIn(0, 100)
             trainingProgressView?.progress = if (unifiedState == "stopped") 0 else measuredProgress
-            val budget = UnifiedAutonomousTrainingCoordinator.snapshot(this)
             val videoUsedMb = unified.getLong("downloaded_media_bytes_video", 0L) / (1024L * 1024L)
             val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
             val workerProgress = listOfNotNull(
@@ -544,7 +543,10 @@ class MainActivity : Activity() {
             trainingStorageView?.text = "Downloads: Video $videoUsedMb/$videoLimitMb MB · Bilder $imageUsedMb/$imageLimitMb MB\nBereinigung: $cleanedFiles Dateien · ${cleanedBytes / (1024L * 1024L)} MB · Video $videoCleanup / Bild $imageCleanup"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
-            if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
+            val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
+                (!runImages || imagePrefs.getString("last_cleanup_status", "") == "completed")
+            if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId &&
+                (!unified.getBoolean("stop_requested", false) || cleanupReady)) {
                 val successful = (!runVideo || trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training")) &&
                     (!runImages || (imagePrefs.getString("status", "") in setOf("completed", "completed_without_learning") && imagePrefs.getInt("images_processed", 0) > 0)) &&
                     (!runResearch || researchPrefs.getString("status", "") == "completed")
