@@ -60,6 +60,7 @@ class OnDeviceVideoTrainingService : Service() {
                 cancelled.set(true)
                 update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
+                runCatching { cleanupLegacyVideoArtifacts() }
                 update("Gesamttraining gestoppt", "Kein aktiver Video-Worker. Checkpoints bleiben erhalten.", 0, "stopped_partial")
                 prefs.edit().putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime()).apply()
                 activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
@@ -347,6 +348,9 @@ class OnDeviceVideoTrainingService : Service() {
                 update(failureTitle, failureMessage, prefs.getInt("progress", 0), "failed")
             }
         } finally {
+            runCatching { cleanupLegacyVideoArtifacts() }.onFailure { error ->
+                prefs.edit().putString("last_cleanup_error", error.message ?: error.javaClass.simpleName).apply()
+            }
             workerActive = false
             workerThread = null
             activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
