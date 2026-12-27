@@ -8,7 +8,7 @@ checks = {
     "research engine is native Kotlin in the Android app": "object ResearchEngine" in source,
     "GitHub repository metadata discovery exists": "api.github.com/search/repositories" in source,
     "Hugging Face text-to-video model metadata discovery exists": "huggingface.co/api/models?pipeline_tag=text-to-video" in source,
-    "OpenAlex open-access paper discovery exists": "api.openalex.org/works" in source and "discoverOpenAlex" in source,
+    "OpenAlex open-access paper discovery exists": "api.openalex.org/works" in source and "discoverOpenAlex" in source and "authorships,abstract_inverted_index" in source,
     "abstract inverted indexes are reconstructed into readable research text": "abstract_inverted_index" in source and "joinToString" in source,
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
     "author attribution is retained with research abstracts": "authorships" in source and '"attribution", candidate.attribution' in source,
