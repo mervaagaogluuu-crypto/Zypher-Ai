@@ -85,6 +85,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putString("phase", phase).apply()
     }
 
+    private fun durationBudgetBytes(durationMs: Long): Long {
+        val sixHours = 6L * 60L * 60L * 1000L
+        return (MAX_MEDIA_BYTES * durationMs.coerceIn(5L * 60_000L, sixHours) / sixHours)
+            .coerceIn(32L * 1024L * 1024L, MAX_MEDIA_BYTES)
+    }
+
     fun start(
         context: Context,
         durationMs: Long,
@@ -95,80 +101,61 @@ internal object UnifiedAutonomousTrainingCoordinator {
         runResearch: Boolean = true,
         runImages: Boolean = true
     ): String? {
+        if (!runVideo && !runResearch && !runImages) return "Bitte einen Lernbereich auswählen."
+        if (nightRun) return "Automatische Nachtläufe sind deaktiviert."
         val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
         val researchPrefs = context.getSharedPreferences("zypher_research_runs", Context.MODE_PRIVATE)
         val imagePrefs = context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
-        val unifiedPrefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val activeStates = setOf("starting", "running", "cancelling", "stopping")
-        val existingRunId = unifiedPrefs.getString("run_id", "").orEmpty()
-        val existingState = unifiedPrefs.getString("status", "idle") ?: "idle"
-        val existingMode = unifiedPrefs.getString("mode", "").orEmpty()
+        val existingRunId = unified.getString("run_id", "").orEmpty()
+        val existingState = unified.getString("status", "idle").orEmpty()
+        val joining = existingState in activeStates
+        if (joining && unified.getString("mode", "") != "manual") return "Ein anderer Trainingsmodus ist noch aktiv."
+        if (joining && unified.getBoolean("stop_requested", false)) return "Der aktuelle Lauf wird gerade gestoppt."
 
-        val deadline = unifiedPrefs.getLong("deadline_epoch_ms", 0L)
-        val startedAt = unifiedPrefs.getLong("started_at_epoch_ms", 0L)
         val now = System.currentTimeMillis()
-        // Repair orphaned worker flags left behind after the unified run has already
-        // reached a terminal state, or when a worker belongs to a different run.
-        // Never touch checkpoints or model weights during state reconciliation.
-        val unifiedIsActive = existingState in activeStates
-        listOf(videoPrefs, researchPrefs, imagePrefs).forEach { workerPrefs ->
-            val workerState = workerPrefs.getString("status", "idle") ?: "idle"
-            val workerRunId = workerPrefs.getString("run_id", "").orEmpty()
-            val belongsToCurrentRun = existingRunId.isNotBlank() && workerRunId == existingRunId
-            val orphaned = workerState in activeStates &&
-                (!unifiedIsActive || !belongsToCurrentRun)
-            if (orphaned) {
-                workerPrefs.edit()
-                    .putString("status", "interrupted_partial")
-                    .putString("message", "Verwaister Dienststatus bereinigt; gespeicherte Lerndaten und Checkpoints bleiben erhalten.")
-                    .putLong("finished_at", now)
-                    .apply()
-            }
+        if (!joining && listOf(videoPrefs, researchPrefs, imagePrefs).any { it.getString("status", "idle") in activeStates }) {
+            return "Ein Worker meldet noch einen alten aktiven Status. Bitte erst den tatsächlichen Dienststatus prüfen."
         }
-        val expiredOrphan = existingState in activeStates && (
-            (deadline > 0L && now > deadline + 120_000L) ||
-            (deadline <= 0L && startedAt > 0L && now - startedAt > 6L * 60L * 60L * 1000L + 5L * 60L * 1000L)
-        )
-        if (expiredOrphan && existingRunId.isNotBlank()) {
-            listOf(videoPrefs, researchPrefs, imagePrefs).forEach { workerPrefs ->
-                if (workerPrefs.getString("run_id", "") == existingRunId &&
-                    workerPrefs.getString("status", "") in activeStates) {
-                    workerPrefs.edit().putString("status", "interrupted_partial")
-                        .putString("message", "Vorheriger Lauf hatte seine Laufzeit überschritten und wurde als unterbrochen markiert.")
-                        .putLong("finished_at", now).apply()
-                }
-            }
-            unifiedPrefs.edit().putString("status", "interrupted_partial")
-                .putString("phase", "Vorheriger Lauf als unterbrochen erkannt")
-                .putString("last_error", "Der gespeicherte Lauf war nach Ablauf seiner Frist nicht mehr aktiv.")
-                .putLong("finished_at_epoch_ms", now)
-                .putLong("finished_at_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
-            if (existingMode == "night") {
-                context.getSharedPreferences("zypher_night_run", Context.MODE_PRIVATE).edit()
-                    .putString("status", "partial_or_interrupted").apply()
-            }
-        }
-        val unifiedActive = unifiedPrefs.getString("status", "idle") in activeStates
-        if (unifiedActive || videoPrefs.getString("status", "idle") in activeStates ||
-            researchPrefs.getString("status", "idle") in activeStates ||
-            imagePrefs.getString("status", "idle") in activeStates) {
-            return if (unifiedActive && existingMode == "night") {
-                "Der automatische Nachtlauf ist gerade aktiv. Ein manueller Lauf kann wegen gemeinsam genutzter Trainingsdienste und Checkpoints nicht parallel starten. Bitte den Nachtlauf erst beenden lassen oder stoppen."
-            } else {
-                "Ein autonomer Trainings- oder Forschungslauf ist bereits aktiv. Bitte zuerst den laufenden Auftrag beenden oder stoppen."
-            }
+        val safeDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
+        val runId = if (joining) existingRunId else requestedRunId?.takeIf { it.isNotBlank() } ?: ("manual-" + UUID.randomUUID())
+        if (runId.isBlank()) return "Die Lauf-ID konnte nicht erstellt werden."
+
+        val wasVideo = joining && unified.getBoolean("selected_video", false)
+        val wasResearch = joining && unified.getBoolean("selected_research", false)
+        val wasImage = joining && unified.getBoolean("selected_images", false)
+        val startVideo = runVideo && !wasVideo
+        val startResearch = runResearch && !wasResearch
+        val startImages = runImages && !wasImage
+        if (!startVideo && !startResearch && !startImages) return "Dieser Lernbereich wurde für den aktuellen Lauf bereits gestartet."
+        if ((startVideo && videoPrefs.getString("status", "") in activeStates) ||
+            (startResearch && researchPrefs.getString("status", "") in activeStates) ||
+            (startImages && imagePrefs.getString("status", "") in activeStates)) {
+            return "Ein ausgewählter Worker ist noch aktiv. Es wurde nichts doppelt gestartet."
         }
 
-        if (!runVideo && !runResearch && !runImages) return "Bitte mindestens einen Lernbereich auswählen."
-        val safeDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
-        val runId = requestedRunId?.takeIf { it.isNotBlank() } ?: "unified-${UUID.randomUUID()}"
-        begin(context, runId, if (nightRun) "night" else "manual")
-        unifiedPrefs.edit().putBoolean("selected_video", runVideo)
-            .putBoolean("selected_research", runResearch).putBoolean("selected_images", runImages).apply()
-        if (!runVideo) videoPrefs.edit().putString("status", "not_selected").putInt("progress", 0).apply()
-        if (!runResearch) researchPrefs.edit().putString("status", "not_selected").putInt("progress", 0).apply()
-        if (!runImages) context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
-            .edit().putString("status", "not_selected").putInt("progress", 0).apply()
+        if (!joining) {
+            begin(context, runId, "manual")
+            videoPrefs.edit().putString("status", if (startVideo) "starting" else "not_selected").putInt("progress", 0).apply()
+            researchPrefs.edit().putString("status", if (startResearch) "starting" else "not_selected").putInt("progress", 0).apply()
+            imagePrefs.edit().putString("status", if (startImages) "starting" else "not_selected").putInt("progress", 0).apply()
+            unified.edit().putBoolean("selected_video", false).putBoolean("selected_research", false)
+                .putBoolean("selected_images", false).putBoolean("stop_requested", false)
+                .putLong("downloaded_media_bytes_video", 0L).putLong("downloaded_media_bytes_image", 0L).apply()
+        }
+
+        val editor = unified.edit()
+            .putBoolean("selected_video", wasVideo || startVideo)
+            .putBoolean("selected_research", wasResearch || startResearch)
+            .putBoolean("selected_images", wasImage || startImages)
+            .putLong("deadline_epoch_ms", maxOf(unified.getLong("deadline_epoch_ms", 0L), now + safeDuration))
+            .putString("status", "running")
+            .putString("phase", "Manuell gestartete Lernbereiche laufen unabhängig")
+            .putString("last_error", "")
+        if (startVideo) editor.putLong("max_media_bytes_video", durationBudgetBytes(safeDuration))
+        if (startImages) editor.putLong("max_media_bytes_image", durationBudgetBytes(safeDuration))
+        editor.apply()
 
         val videoIntent = Intent(context, OnDeviceVideoTrainingService::class.java)
             .setAction(OnDeviceVideoTrainingService.ACTION_START)
@@ -176,11 +163,11 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, safeDuration)
             .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
-            .putExtra(OnDeviceVideoTrainingService.EXTRA_NIGHT_RUN, nightRun)
+            .putExtra(OnDeviceVideoTrainingService.EXTRA_NIGHT_RUN, false)
         val researchIntent = Intent(context, ResearchRunService::class.java)
             .setAction(ResearchRunService.ACTION_START)
             .putExtra(ResearchRunService.EXTRA_DURATION_MS, safeDuration)
-            .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, nightRun)
+            .putExtra(ResearchRunService.EXTRA_NIGHT_RUN, false)
             .putExtra(ResearchRunService.EXTRA_RUN_ID, runId)
             .putExtra(ResearchRunService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
         val imageIntent = Intent(context, AutonomousImageTrainingService::class.java)
@@ -189,45 +176,22 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)
             .putExtra(AutonomousImageTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
 
-        var videoError: String? = null
-        var researchError: String? = null
-        var imageError: String? = null
-        if (runVideo) runCatching { context.startForegroundService(videoIntent) }
-            .onFailure { videoError = it.message ?: it.javaClass.simpleName }
-        if (runResearch) runCatching { context.startForegroundService(researchIntent) }
-            .onFailure { researchError = it.message ?: it.javaClass.simpleName }
-        if (runImages) runCatching { context.startForegroundService(imageIntent) }
-            .onFailure { imageError = it.message ?: it.javaClass.simpleName }
-
-        val error = when {
-            videoError != null && researchError != null && imageError != null -> "Alle drei Worker konnten nicht starten. Video: $videoError · Forschung: $researchError · Bild: $imageError"
-            videoError != null || researchError != null || imageError != null ->
-                "Gesamttraining wurde nur teilweise gestartet. Video: ${videoError ?: "OK"} · Forschung: ${researchError ?: "OK"} · Bild: ${imageError ?: "OK"}"
-            else -> null
+        val failures = mutableListOf<String>()
+        if (startVideo) runCatching { context.startForegroundService(videoIntent) }
+            .onFailure { failures += "Video: " + (it.message ?: it.javaClass.simpleName) }
+        if (startResearch) runCatching { context.startForegroundService(researchIntent) }
+            .onFailure { failures += "KI-Forschung: " + (it.message ?: it.javaClass.simpleName) }
+        if (startImages) runCatching { context.startForegroundService(imageIntent) }
+            .onFailure { failures += "Bildlernen: " + (it.message ?: it.javaClass.simpleName) }
+        if (failures.isNotEmpty()) {
+            val message = failures.joinToString(" · ")
+            unified.edit().putString("last_error", message).putString("status", "partial").apply()
+            if (startVideo && failures.any { it.startsWith("Video:") }) videoPrefs.edit().putString("status", "failed_partial").apply()
+            if (startResearch && failures.any { it.startsWith("KI-Forschung:") }) researchPrefs.edit().putString("status", "failed_partial").apply()
+            if (startImages && failures.any { it.startsWith("Bildlernen:") }) imagePrefs.edit().putString("status", "failed_partial").apply()
+            return message
         }
-        if (videoError != null) videoPrefs.edit().putString("status", "failed_partial").apply()
-        if (researchError != null) researchPrefs.edit().putString("status", "failed_partial").apply()
-        if (imageError != null) context.getSharedPreferences("zypher_autonomous_image_training", Context.MODE_PRIVATE)
-            .edit().putString("status", "failed_partial").apply()
-        unifiedPrefs.edit()
-            .putString("status", if (error == null) "running" else "partial")
-            .putString("phase", if (error == null) "KI-Forschung, Bildsuche und Videolernen laufen parallel" else "Teilstart")
-            .putString("last_error", error ?: "")
-            .putLong("deadline_epoch_ms", System.currentTimeMillis() + safeDuration)
-            .apply()
-        if (error != null) {
-            if (videoError != null) runCatching {
-                context.startService(Intent(context, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
-            }
-            if (researchError != null) runCatching {
-                context.startService(Intent(context, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
-            }
-            if (imageError != null) runCatching {
-                context.startService(Intent(context, AutonomousImageTrainingService::class.java).setAction(AutonomousImageTrainingService.ACTION_STOP))
-            }
-        }
-        if (!nightRun) tryFinalizeManual(context, runId)
-        return error
+        return null
     }
 
     fun stop(context: Context) {
