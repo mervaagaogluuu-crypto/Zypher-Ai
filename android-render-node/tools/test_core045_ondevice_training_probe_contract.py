@@ -10,7 +10,7 @@ def main() -> None:
     exporter = EXPORTER.read_text()
     workflow = WORKFLOW.read_text()
     for token in [
-        "TrainingModule.load", "executeForwardBackward", "namedParameters",
+        "TrainingModule.load", 'val method = "forward"', "executeForwardBackward", "namedParameters",
         "namedGradients", "SGD.create", "optimizer.step", "modelSha256",
         "diagnostic_training_runtime_passed", "does not prove video-model training",
     ]:
