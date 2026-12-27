@@ -47,6 +47,7 @@ internal class AutonomousImageTrainingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             cancelled.set(true)
+            thread?.interrupt()
             prefs.edit().putString("status", "stopping").apply()
             if (!active) {
                 val runId = prefs.getString("run_id", "").orEmpty()
