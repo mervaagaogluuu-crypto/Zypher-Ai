@@ -194,7 +194,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile zypher_build_guard.py
           python zypher_build_guard.py
-          python test_release_metadata_contract.py
+      - name: Validate release metadata contract
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_release_metadata_contract
+          test-file: test_release_metadata_contract.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_release_metadata_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate Zypher Research Engine metadata-only safety contract
         uses: ./.github/actions/cached-python-test
         with:
@@ -228,43 +233,48 @@ jobs:
           python test_next_update_native_training_scope.py
           python test_native_training_proof_contract.py
           python test_unseen_video_learning_proof.py
-      - name: Validate Zypher Core 0.09 own video model and training pipeline
+      - name: Validate Zypher Core 0.09 own video model contract
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: core009-video-model-contract
+          test-file: test_zypher_video_v001.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_zypher_video_v001.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
+      - name: Smoke-test Core 0.09 training script
         run: |
           set -euo pipefail
           cd android-render-node/tools
-          python test_zypher_video_v001.py
           python train_zypher_video_v001.py --dataset unused.pt --smoke-test --steps 2 --output /tmp/zypher_video_v001_smoke.pt
           test -s /tmp/zypher_video_v001_smoke.pt
       - name: Validate Core 0.10 licensed video data pipeline
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile prepare_zypher_video_data.py test_zypher_video_data_v010.py
-          python test_zypher_video_data_v010.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_zypher_video_data_v010
+          test-file: test_zypher_video_data_v010.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_zypher_video_data_v010.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate Core 0.11 Zypher-owned video and conditioning encoders
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile zypher_video_encoders_v001.py test_zypher_video_encoders_v001.py
-          python test_zypher_video_encoders_v001.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_zypher_video_encoders_v001
+          test-file: test_zypher_video_encoders_v001.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_zypher_video_encoders_v001.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate Core 0.12 resumable video data ingestion
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile zypher_video_ingestion_v012.py test_zypher_video_ingestion_v012.py
-          python test_zypher_video_ingestion_v012.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_zypher_video_ingestion_v012
+          test-file: test_zypher_video_ingestion_v012.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_zypher_video_ingestion_v012.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate independent Zypher video quality cohorts
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile test_zypher_video_quality_cohorts_contract.py
-          python test_zypher_video_quality_cohorts_contract.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_zypher_video_quality_cohorts_contract
+          test-file: test_zypher_video_quality_cohorts_contract.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_zypher_video_quality_cohorts_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate unified autonomous AI, image and video training
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile test_unified_autonomous_training_contract.py
-          python test_unified_autonomous_training_contract.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_unified_autonomous_training_contract
+          test-file: test_unified_autonomous_training_contract.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_unified_autonomous_training_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       # Each contract has its own exact-input cache. A changed test reruns alone;
       # shared source/config changes invalidate every contract that depends on that tree.
       - name: Validate core015 streaming contract.py
@@ -653,22 +663,24 @@ jobs:
           test -s third_party/executorch/cmake-out-android-arm64-v8a/lib/libvulkan_backend.a
           echo "Verified arm64 ExecuTorch JNI runtime, Vulkan backend, ETDump API, TrainingModule, SGD, and native training JNI implementation."
       - name: Validate Core 0.37 independent learning validation
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile test_core037_independent_learning_validation.py
-          python test_core037_independent_learning_validation.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_core037_independent_learning_validation
+          test-file: test_core037_independent_learning_validation.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_core037_independent_learning_validation.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
       - name: Validate Core 0.39 GPU delegate proof contract
-        working-directory: android-render-node/tools
-        run: |
-          python -m py_compile test_core039_gpu_delegate_contract.py
-          python test_core039_gpu_delegate_contract.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_core039_gpu_delegate_contract
+          test-file: test_core039_gpu_delegate_contract.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_core039_gpu_delegate_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
 
       - name: Validate Core 0.39 nightly run contract
-        working-directory: android-render-node/tools
-        run: |
-          python -m py_compile test_core039_night_run_contract.py
-          python test_core039_night_run_contract.py
+        uses: ./.github/actions/cached-python-test
+        with:
+          name: test_core039_night_run_contract
+          test-file: test_core039_night_run_contract.py
+          fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_core039_night_run_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
 
       - name: Build debug APK
         env:
