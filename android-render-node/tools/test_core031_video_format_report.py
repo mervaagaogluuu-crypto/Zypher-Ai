@@ -47,7 +47,7 @@ checks = {
         '"generation_readiness_percent", 35' in service and
         '"generation_readiness_is_intelligence_score", false' in service and
         '"generation_milestones"' in service and
-        '"name", "Trainiertes Video-Encoder und Decoder"' in service and
+        '"name", "Trainierter Video-Encoder und Decoder"' in service and
         '"name", "Trainiertes Video-Diffusionsmodell"' in service and
         '"name", "Prompt-Konditionierung integriert"' in service and
         '"name", "On-Device-Generierung ausgeführt"' in service and
