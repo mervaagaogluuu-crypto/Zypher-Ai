@@ -61,7 +61,11 @@ def main():
     assert "Android CPU" in image
     assert "val generationReady: Boolean = false" in image
     assert "no GPU training claim" in service
-    assert "GPU-Trainingsnachweis" in main_activity
+    # The UI exposes a separate Vulkan inference delegate proof, not GPU training proof.
+    # Keep the exact existing action label and explicit boundary text in the diagnostics UI.
+    assert 'GPU-DELEGATE-NACHWEIS STARTEN' in main_activity
+    assert "weist weder Video-Modelltraining noch GPU-/Vulkan-Backpropagation nach" in main_activity
+    assert "Nur Runtime-Diagnose, kein Video-Modelltraining und kein GPU-Nachweis." in main_activity
 
     # Training Extension ON is built in a separate experimental job; the
     # production inference AAR remains independently pinned to OFF.
