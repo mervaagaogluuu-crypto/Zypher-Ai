@@ -211,8 +211,8 @@ internal class AutonomousImageTrainingService : Service() {
                     val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
                     try {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
-                        totalTrainingSteps += trainingReport.optLong("training_steps", 0L)
-                        totalOptimizerUpdates += trainingReport.optLong("optimizer_updates", 0L)
+                        totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
+                        totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
                         totalLossBefore += trainingReport.optDouble("loss_before", 0.0)
                         totalLossAfter += trainingReport.optDouble("loss_after", 0.0)
                         allCheckpointReloadsVerified = allCheckpointReloadsVerified &&
