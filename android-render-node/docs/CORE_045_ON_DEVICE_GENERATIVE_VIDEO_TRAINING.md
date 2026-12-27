@@ -22,6 +22,15 @@ A probe PASS proves only that the Android Training Extension can execute this sm
 
 No diagnostic weights may be copied into zypher_video_v001/, included in its manifest, or used to unlock the generator.
 
+## Autonomous training controls in Core 0.45
+
+- KI-Forschung, Videolernen and Bildlernen are separate user-started workers. Each has its own duration and network-consent choice; multiple workers may join the same manual session.
+- A single global stop signals only the selected workers. The session is not marked stopped until every selected worker reaches a terminal state and disposable video/image ingestion data has been successfully deleted and counted.
+- Video and image media allowances are independent and scale from 32 MiB at five minutes to 2 GiB at six hours. Research is metadata-only and does not download model/media payloads.
+- The automatic 00:00–06:00 overnight schedule is disabled. Legacy alarms are cancelled on app start and package replacement.
+- The Training screen keeps model data and the compact final report; operational diagnostics remain in code/report storage, not as extra user-facing buttons.
+- Video/image weights, checkpoints, provenance and research reports are persistent learning records and must never be removed by temporary-cache cleanup.
+
 ## Required next implementation
 
 1. Build a Zypher-owned video autoencoder training graph with reconstruction and temporal-consistency losses.
