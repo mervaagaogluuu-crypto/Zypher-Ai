@@ -454,7 +454,7 @@ object ResearchEngine {
         val results = mutableListOf<Candidate>()
         for (topic in topics) {
             val query = URLEncoder.encode(topic, "UTF-8")
-            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,abstract_inverted_index"
+            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
             val root = JSONObject(getOpenAlex(address))
             val items = root.optJSONArray("results") ?: JSONArray()
             for (index in 0 until items.length()) {
