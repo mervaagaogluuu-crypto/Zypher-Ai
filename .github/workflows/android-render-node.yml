@@ -18,6 +18,7 @@ on:
     paths:
       - "android-render-node/**"
       - ".github/workflows/android-render-node.yml"
+      - ".github/actions/**"
   workflow_dispatch:
 
 permissions:
