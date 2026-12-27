@@ -310,7 +310,6 @@ class MainActivity : Activity() {
     private var permissionRequestSoak = false
     private var lastReport = "Noch kein Testergebnis vorhanden."
     private var lastProfilingReport = ""
-    private val advancedExperimentsCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val trainingPrefs by lazy { getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE) }
     private var trainingStatusView: TextView? = null
     private var trainingElapsedView: TextView? = null
