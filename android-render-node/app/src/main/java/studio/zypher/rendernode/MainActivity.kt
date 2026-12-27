@@ -932,7 +932,7 @@ class MainActivity : Activity() {
                 append("\nBILDERTRAINING\n")
                 append("Eigenständige Bild-Lernpipeline: derzeit nicht implementiert/nicht nachgewiesen. Es werden daher keine Bild-Lernfortschritte behauptet.\n")
                 append("\nWISSENSCHAFTLICHE EINORDNUNG\n")
-                append("Als gelernt zählen nur Quellen/Clips mit dokumentierter Parameteränderung bzw. bestätigtem Checkpoint. Inventarisierung, Codec-Erkennung oder Metadatenanalyse allein gelten nicht als Lernen. Rohvideos und temporäre Frames werden nicht als dauerhafte Trainingsdaten benötigt; Modellgewichte, Checkpoints und kompakte Provenienz-/Validierungsnachweise bleiben erhalten.")
+                append("Als gelernt zählen nur Quellen/Clips mit dokumentierter Parameteränderung bzw. bestätigtem Checkpoint. Inventarisierung, Codec-Erkennung oder Metadatenanalyse allein gelten nicht als Lernen. Vollständige Rohvideos und Frames werden nach Verarbeitung gelöscht; abgebrochene .part-Downloads bleiben zur Fortsetzung höchstens 7 Tage. Dauerhaft bleiben Modellgewichte, Checkpoints und kompakte Provenienz-/Validierungsnachweise.")
             }
             AlertDialog.Builder(this).setTitle("Autonomer Abschlussbericht").setMessage(report)
                 .setPositiveButton("Schließen", null)
