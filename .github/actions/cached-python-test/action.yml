@@ -1,3 +1,4 @@
+# Cache only deterministic source-level contracts; physical-device runtime tests are never represented by this cache.
 name: Cached Python contract test
 description: Reuse a passing contract test only when its exact source fingerprint is unchanged.
 inputs:
