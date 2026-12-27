@@ -17,8 +17,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Metadata-only research discovery. It never downloads model weights or executes source code.
- * Call discover() from a worker thread; all network responses are size- and time-bounded.
+ * License-gated public research discovery with a local abstract retrieval corpus.
+ * It never downloads model weights or executes source code. All network responses are bounded.
  */
 object ResearchEngine {
     private const val MAX_RESPONSE_BYTES = 1_500_000
@@ -69,7 +69,7 @@ object ResearchEngine {
         fun toJson(): JSONObject = JSONObject()
             .put("schemaVersion", 1)
             .put("engine", "Zypher Research Engine")
-            .put("mode", "metadata_only")
+            .put("mode", "metadata_plus_licensed_abstract_corpus")
             .put("candidateCount", candidates.size)
             .put("approvedCount", candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" })
             .put("reviewRequiredCount", candidates.count { it.licenseStatus == "REVIEW_REQUIRED" })
@@ -113,7 +113,7 @@ object ResearchEngine {
         val bytes = JSONObject()
             .put("schemaVersion", 2)
             .put("createdAtEpochMs", System.currentTimeMillis())
-            .put("mode", "metadata_only")
+            .put("mode", "metadata_plus_licensed_abstract_corpus")
             .put("candidateCount", mergedCatalog.size)
             .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
             .put("lastScanErrors", JSONArray(errors))
@@ -286,7 +286,7 @@ object ResearchEngine {
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Detaillierte Quellenmetadaten bleiben im separaten Forschungskatalog. Technische Signale sind heuristisch; Modellgewichte und ausführbarer Fremdcode werden nicht heruntergeladen oder ausgeführt.")
+                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte OpenAlex-Abstracts werden als lokales Retrieval-Korpus mit Quellenprovenienz gespeichert. Dies trainiert oder aktualisiert keine neuronalen Modellgewichte; technische Signale bleiben heuristisch.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
