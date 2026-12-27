@@ -16,7 +16,7 @@ checks = {
         "ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN",
         "EIGENES TESTVIDEO IMPORTIEREN",
         "WEITERE IMPORTOPTIONEN ANZEIGEN",
-    )),
+    )) and "ACTION_OPEN_DOCUMENT" not in main and "trainingVideoRequestCode" not in main,
     "duplicate standalone research and legacy model-status controls are removed": "ÖFFENTLICHE KI-FORSCHUNG STARTEN" not in main and "LETZTEN FORSCHUNGSBERICHT ANZEIGEN" not in main and "MODELLSTATUS ANZEIGEN" not in main,
     "old experiment 106-115 launch controls are absent from Training": "EXPERIMENTE 106–115 STARTEN" not in main and "EXPERIMENT-LAUF ABBRECHEN" not in main,
     "training page exposes one combined stop action for both workers": 'GESAMTTRAINING STOPPEN' in main and "OnDeviceVideoTrainingService.ACTION_STOP" in main and "ResearchRunService.ACTION_STOP" in main,
