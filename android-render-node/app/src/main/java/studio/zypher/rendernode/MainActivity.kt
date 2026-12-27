@@ -909,6 +909,16 @@ class MainActivity : Activity() {
                 append("3. Bereits bekannte Quellen: ").append(researchReport.optInt("sourcesPreviouslyKnown", 0)).append("\n")
                 append("4. Übersprungen / abgelehnt: ").append(researchReport.optInt("sourcesSkippedOrRejected", 0)).append("\n")
                 append("5. Technische Analysen: ").append(technical.length()).append(" · öffentliche Metadaten-Heuristik\n")
+                val researchSignals = linkedSetOf<String>()
+                for (index in 0 until technical.length()) {
+                    val item = technical.optJSONObject(index) ?: continue
+                    val signals = item.optJSONArray("technicalSignals") ?: JSONArray()
+                    for (signalIndex in 0 until signals.length()) {
+                        val signal = signals.optString(signalIndex)
+                        if (signal.isNotBlank()) researchSignals += signal
+                    }
+                }
+                append("   Themen: ").append(researchSignals.take(6).joinToString(", ").ifBlank { "keine klassifizierten Signale" }).append("\n")
                 append("6. Extrahierte Trainingsbeispiele: ").append(researchReport.optInt("validatedLearningExamples", 0)).append("\n")
                 append("7. Trainingsschritte: ").append(textModel.optLong("trainingSteps", 0L)).append(" · verifiziert gelernt: ").append(learnedSources).append("\n")
                 append("8. Checkpoint gespeichert und verifiziert: ").append(if (researchReport.optBoolean("textModelCheckpointVerified", false)) "JA" else "NEIN / NICHT NACHGEWIESEN").append("\n")
