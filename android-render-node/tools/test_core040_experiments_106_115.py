@@ -8,7 +8,7 @@ APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
 RUNNER_PATH = ROOT.parent / "docs/archive/experiments/Core040AdvancedExperimentRunner.kt.txt"
 RUNNER = RUNNER_PATH.read_text(encoding="utf-8")
 ACTIVITY = (APP / "MainActivity.kt").read_text(encoding="utf-8")
-SPEC = (ROOT / "docs/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
+SPEC = (ROOT.parent / "docs/archive/experiments/CORE_040_EXPERIMENTS_106_115.md").read_text(encoding="utf-8")
 META = (ROOT / "release.properties").read_text(encoding="utf-8")
 
 # This contract protects the Core 0.40 experiment runner, not a particular app
