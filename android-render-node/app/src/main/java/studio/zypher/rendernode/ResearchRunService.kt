@@ -37,6 +37,7 @@ class ResearchRunService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopRequested.set(true)
+            worker.shutdownNow()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("status", "stopping")
                 .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
