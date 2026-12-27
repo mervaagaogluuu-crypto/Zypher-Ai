@@ -932,25 +932,7 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Modellstatus", details))
                 }.show()
         })
-        val nightRunPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
-        // The shared 00:00–06:00 run is enabled by default; no extra activation switch.
-        nightRunPrefs.edit().putBoolean("enabled", true).apply()
-        onDeviceCard.addView(text("AUTONOMER NACHTLAUF · STANDARDMÄSSIG AKTIV", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Videolernen und öffentliche KI-Forschung sind täglich für 00:00 bis 06:00 Uhr (Europe/Berlin) gemeinsam eingeplant. WLAN wird standardmäßig verwendet; mobile Daten bleiben gesperrt. Android-Energiesparregeln oder fehlende Systemberechtigungen können den Start verzögern. Der gemeinsame Abschlussbericht erscheint nach dem Nachtlauf.", 12f))
-        onDeviceCard.addView(action("LETZTEN GEMEINSAMEN NACHTBERICHT ANZEIGEN") {
-            val reports = File(filesDir, "zypher-night-reports").listFiles()
-                ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
-                ?.sortedByDescending { it.lastModified() }.orEmpty()
-            val details = reports.firstOrNull()?.let { runCatching { JSONObject(it.readText()).toString(2) }.getOrElse { error -> "Nachtbericht konnte nicht gelesen werden: ${error.message}" } }
-                ?: "Noch kein gemeinsamer Nachtlauf abgeschlossen."
-            AlertDialog.Builder(this).setTitle("Gemeinsamer Nachtbericht").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Bericht kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher gemeinsamer Nachtbericht", details))
-                }.show()
-        })
-        val trainingStatus = text("Noch kein Streaming-Lernlauf gestartet.", 12f)
+        val trainingStatus = text("Noch kein autonomer Lernlauf gestartet.", 12f)
         trainingStatusView = trainingStatus
         val trainingElapsed = text("Laufzeit: --:--:--", 14f, 0xFFE6EDF7.toInt())
         trainingElapsedView = trainingElapsed
@@ -959,507 +941,150 @@ class MainActivity : Activity() {
             progress = trainingPrefs.getInt("progress", 0)
         }
         trainingProgressView = trainingProgress
-        val trainingDetail = text(trainingPrefs.getString("message", "") ?: "", 11f, 0xFF9BAAC0.toInt())
+        val trainingDetail = text("", 12f, 0xFF9BAAC0.toInt())
         trainingDetailView = trainingDetail
         val trainingStorage = text(temporaryTrainingStorageSummary(), 11f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
 
-        onDeviceCard.addView(text("ADVANCED VALIDATION · EXPERIMENTE 106–115", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text("Expliziter synthetischer Belastungstest. Läuft isoliert auf dem Smartphone, verändert nicht das produktive Hauptmodell und startet nicht im Nachtlauf. Hohe Last kann Akku und Temperatur beeinflussen.", 12f))
-        onDeviceCard.addView(action("EXPERIMENTE 106–115 STARTEN") {
-            if (trainingPrefs.getString("status", "idle") in listOf("starting", "running", "cancelling")) {
-                Toast.makeText(this, "Bitte zuerst den aktiven Video-Lernlauf beenden.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            advancedExperimentsCancelled.set(false)
-            val dialogText = TextView(this).apply {
-                text = "Experimente werden vorbereitet …"
-                setTextColor(0xFFD0D8E2.toInt())
-                setPadding(24, 20, 24, 20)
-            }
-            val dialog = AlertDialog.Builder(this).setTitle("Core 0.40 · Experimente 106–115")
-                .setView(ScrollView(this).apply { addView(dialogText) })
-                .setNegativeButton("Abbrechen") { _, _ -> advancedExperimentsCancelled.set(true) }
-                .setCancelable(false).create()
-            dialog.show()
-            worker.execute {
-                val report = runCatching {
-                    Core040AdvancedExperimentRunner.run(this, advancedExperimentsCancelled) { phase ->
-                        mainHandler.post { if (!isFinishing && dialog.isShowing) dialogText.text = phase }
-                    }
-                }.getOrElse { error ->
-                    JSONObject().put("status", "FAIL").put("error", error.message ?: error.javaClass.simpleName)
-                }
-                mainHandler.post {
-                    if (!isFinishing && dialog.isShowing) {
-                        dialog.setCancelable(true)
-                        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", report.toString(2)))
-                        }
-                        dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Schließen") { _, _ -> dialog.dismiss() }
-                        dialogText.text = report.toString(2)
-                    }
-                }
-            }
-        })
-        onDeviceCard.addView(action("EXPERIMENT-LAUF ABBRECHEN") {
-            advancedExperimentsCancelled.set(true)
-            Toast.makeText(this, "Sicherer Abbruch angefordert. Der aktuelle Checkpoint bleibt erhalten.", Toast.LENGTH_LONG).show()
-        })
-
-        onDeviceCard.addView(action("LETZTEN EXPERIMENTBERICHT KOPIEREN") {
-            val reportDirectory = File(filesDir, "zypher-training/experiments/continuous-learning-106-115")
-            val latestReport = File(reportDirectory, "suite-latest.json")
-            val reportText = runCatching {
-                if (latestReport.isFile && latestReport.length() > 0L) {
-                    JSONObject(latestReport.readText()).toString(2)
-                } else {
-                    val stageReport = reportDirectory.listFiles()
-                        ?.filter { it.isFile && it.name.matches(Regex("experiment-\\d+\\.json")) }
-                        ?.maxByOrNull { it.lastModified() }
-                    stageReport?.let { JSONObject(it.readText()).toString(2) }
-                }
-            }.getOrNull()
-            if (reportText.isNullOrBlank()) {
-                Toast.makeText(this, "Noch kein Experimentbericht vorhanden.", Toast.LENGTH_LONG).show()
-            } else {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Experimente 106–115", reportText))
-                Toast.makeText(this, "Experimentbericht kopiert", Toast.LENGTH_SHORT).show()
-            }
-        })
-
-        onDeviceCard.addView(action("EIGENES TESTVIDEO IMPORTIEREN") {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Trainingsdatensatz kennzeichnen")
-                .setItems(arrayOf(
-                    "Qualitätsvergleich · wird trainiert",
-                    "Normales Testvideo · wird trainiert"
-                )) { _, selected ->
-                    pendingLocalDatasetRole = if (selected == 0) {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_QUALITY
-                    } else {
-                        OnDeviceVideoTrainingService.DATASET_ROLE_STANDARD
-                    }
-                    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "video/*"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                    }
-                    try {
-                        startActivityForResult(picker, trainingVideoRequestCode)
-                    } catch (error: Exception) {
-                        trainingStatus.text = "Videoauswahl konnte nicht geöffnet werden: ${error.message}"
-                    }
-                }
-                .setNegativeButton("Abbrechen", null)
-                .show()
-        })
+        onDeviceCard.addView(text("AUTONOMES GESAMTTRAINING", 12f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text(
-            "Qualitätsvergleich speichert eine eigene Kohortenkennung. Die unabhängigen Frame-Paare werden separat zurückgehalten und vor/nach dem Training verglichen.",
-            11f, 0xFF9BAAC0.toInt()
+            "Zypher recherchiert selbstständig geeignete öffentliche KI-Quellen und Trainingsvideos, prüft Nutzungsrechte, verarbeitet Material lokal und speichert nur verifizierte Modellfortschritte sowie notwendige Nachweise. WLAN wird standardmäßig genutzt. Manuelle URL- und Testvideoimporte sind deaktiviert.",
+            12f
         ))
-
-        onDeviceCard.addView(action("AUTONOMES WEB-TRAINING STARTEN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            val wifiOption = android.widget.RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Nur WLAN verwenden"
-                isChecked = true
-            }
-            val mobileOption = android.widget.RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Mobile Daten für diesen Lauf erlauben"
-            }
-            val networkChoices = android.widget.RadioGroup(this).apply {
-                orientation = android.widget.RadioGroup.VERTICAL
-                addView(wifiOption)
-                addView(mobileOption)
-                check(wifiOption.id)
-            }
-            var selectedMinutes = 60
-            val durationLabel = TextView(this).apply {
-                text = "Gewünschte Lernzeit: 1 Std. 0 Min."
-                textSize = 16f
-                setPadding(0, dp(12), 0, dp(4))
-            }
-            val durationSlider = android.widget.SeekBar(this).apply {
-                max = 355
-                progress = 55
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                        selectedMinutes = progress + 5
-                        val hours = selectedMinutes / 60
-                        val minutes = selectedMinutes % 60
-                        durationLabel.text = "Gewünschte Lernzeit: " +
-                            (if (hours > 0) hours.toString() + " Std. " else "") + minutes.toString() + " Min."
-                    }
-                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                })
-            }
-            val networkDialogContent = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                val padding = (24 * resources.displayMetrics.density).toInt()
-                setPadding(padding, (8 * resources.displayMetrics.density).toInt(), padding, 0)
-                addView(TextView(this@MainActivity).apply {
-                    text = "Zypher sucht fortlaufend nach neuen, geeigneten Videos. Bereits gelernte Dateien werden übersprungen. Die Lernzeit bestimmst du selbst. Mobile Daten können je nach Videogröße dein Datenvolumen belasten."
-                    textSize = 16f
-                })
-                addView(durationLabel)
-                addView(durationSlider)
-                addView(TextView(this@MainActivity).apply { text = "5 Minuten                                      6 Stunden"; textSize = 12f })
-                addView(networkChoices)
-            }
-            AlertDialog.Builder(this)
-                .setTitle("Netzwerkfreigabe für Web-Training")
-                .setView(networkDialogContent)
-                .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Suche und Lernen starten") { _, _ ->
-                    val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
-                    beginTrainingStatus("Autonomes Web-Training", "Öffentliche Kataloge werden durchsucht. Geeignete Videos werden automatisch geladen und lokal gelernt …")
-                    val catalogIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, allowMobileData)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, selectedMinutes.toLong() * 60_000L)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
-                    try {
-                        startForegroundService(catalogIntent)
-                    } catch (error: Exception) {
-                        setTrainingStartFailure(error.message ?: "Autonomes Web-Training konnte nicht gestartet werden.")
-                    }
-                }
-                .show()
-        })
-
-        val advancedTrainingOptions = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        advancedTrainingOptions.addView(action("ÖFFENTLICHE WEB-VIDEO-URL IMPORTIEREN") {
-            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
-            if (currentState == "starting" || currentState == "running" || currentState == "cancelling") {
-                Toast.makeText(this, "Ein Video-/Streaming-Lauf ist bereits aktiv.", Toast.LENGTH_LONG).show()
-                return@action
-            }
-            val urlInput = EditText(this).apply {
-                hint = "https://example.org/animation.mp4"
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-                setSingleLine(true)
-            }
-            AlertDialog.Builder(this)
-                .setTitle("Öffentliches Webvideo importieren")
-                .setMessage("Füge eine direkte, öffentlich abrufbare Video-Datei-URL ein (MP4, WebM oder andere Android-kompatible Videodatei). Geschützte Plattformstreams, Login-Inhalte und DRM werden nicht umgangen.")
-                .setView(urlInput)
-                .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Lokal herunterladen und lernen") { _, _ ->
-                    val videoUrl = urlInput.text?.toString()?.trim().orEmpty()
-                    if (videoUrl.isBlank()) {
-                        Toast.makeText(this, "Bitte eine Video-URL einfügen.", Toast.LENGTH_LONG).show()
-                        return@setPositiveButton
-                    }
-                    beginTrainingStatus("Webvideo wird vorbereitet", "Öffentliche Video-URL angenommen. Quelle und Abrufbarkeit werden geprüft …")
-                    val webIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_WEB_VIDEO_URL, videoUrl)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_TEST_MODE, true)
-                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, trainingPrefs.getString("run_id", ""))
-                    try {
-                        startForegroundService(webIntent)
-                    } catch (error: Exception) {
-                        setTrainingStartFailure(error.message ?: "Webvideo-Dienst konnte nicht gestartet werden.")
-                    }
-                }
-                .show()
-        })
-        advancedTrainingOptions.addView(text(
-            "Webimport: direkte öffentliche Video-Datei-URLs. Die Quelle wird temporär heruntergeladen, lokal dekodiert und danach gelöscht. Normale Webseiten-Links und Plattformseiten benötigen eigene, erlaubte Quelladapter.",
-            12f, 0xFF9BAAC0.toInt()
-        ))
-
-        onDeviceCard.addView(action("WEITERE IMPORTOPTIONEN ANZEIGEN") {
-            val show = advancedTrainingOptions.visibility != View.VISIBLE
-            advancedTrainingOptions.visibility = if (show) View.VISIBLE else View.GONE
-        })
-        onDeviceCard.addView(advancedTrainingOptions)
-        onDeviceCard.addView(action("LERNLAUF PAUSIEREN") {
-            val stopIntent = Intent(this, OnDeviceVideoTrainingService::class.java)
-                .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
-            try {
-                startService(stopIntent)
-                trainingStatus.text = "Pause angefordert …"
-            } catch (error: Exception) {
-                trainingStatus.text = "Pause fehlgeschlagen: ${error.message}"
-            }
-        })
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingElapsed)
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingDetail)
-        onDeviceCard.addView(action("QUELLEN- & FEHLERDETAILS ANZEIGEN") {
-            val details = buildString {
-                append("Video: ").append(trainingPrefs.getString("last_source_title", "Noch keine Quelle")).append('\n')
-                append("Quelle: ").append(trainingPrefs.getString("last_source", "–")).append('\n')
-                append("Fundseite: ").append(trainingPrefs.getString("last_source_page", "–")).append('\n')
-                append("Medienadresse: ").append(trainingPrefs.getString("last_media_url", "–")).append('\n')
-                append("Container: ").append(trainingPrefs.getString("last_container", "–")).append('\n')
-                append("MIME: ").append(trainingPrefs.getString("last_mime", "–")).append('\n')
-                append("Download: ").append(trainingPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
-                append("HTTP-Status: ").append(trainingPrefs.getString("last_download_http", "–")).append('\n')
-                append("Antwort-MIME: ").append(trainingPrefs.getString("last_download_mime", "–")).append('\n')
-                append("Finale URL: ").append(trainingPrefs.getString("last_download_final_url", "–")).append('\n')
-                append("Deklarierte Bytes: ").append(trainingPrefs.getLong("last_download_declared_bytes", -1L)).append('\n')
-                append("Download-Ausnahme: ").append(trainingPrefs.getString("last_download_exception", "–")).append('\n')
-                val downloadError = trainingPrefs.getString("last_download_error", "").orEmpty()
-                if (downloadError.isNotBlank()) append("Download-Fehler: ").append(downloadError).append('\n')
-                val probe = runCatching { org.json.JSONObject(trainingPrefs.getString("last_video_probe", "{}") ?: "{}") }.getOrElse { org.json.JSONObject() }
-                if (probe.length() > 0) {
-                    append("Videoformat-Analyse: ").append(probe.optString("container", "unbekannt"))
-                        .append(" · Tracks: ").append(probe.optInt("trackCount")).append("\n")
-                    val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
-                    for (index in 0 until tracks.length()) {
-                        val track = tracks.optJSONObject(index) ?: continue
-                        append("  ").append(track.optString("kind")).append(": ").append(track.optString("mime"))
-                        if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
-                        if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
-                        if (track.has("decoderAvailable")) append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) "vorhanden" else "nicht gefunden")
-                        append("\n")
-                    }
-                    val probeError = probe.optString("extractorError").ifBlank { probe.optString("retrieverError") }
-                    if (probeError.isNotBlank()) append("Analysehinweis: ").append(probeError).append("\n")
+
+        onDeviceCard.addView(action("AUTONOMES GESAMTTRAINING STARTEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState in listOf("starting", "running", "cancelling")) {
+                Toast.makeText(this, "Das autonome Gesamttraining läuft bereits.", Toast.LENGTH_SHORT).show()
+                return@action
+            }
+            val runDurationMs = 60L * 60L * 1000L
+            beginTrainingStatus(
+                "Autonomes Gesamttraining",
+                "Video-Lernen und öffentliche KI-Forschung werden gestartet. Mobile Daten bleiben gesperrt."
+            )
+            val runId = trainingPrefs.getString("run_id", "") ?: ""
+            try {
+                startForegroundService(
+                    Intent(this, OnDeviceVideoTrainingService::class.java)
+                        .setAction(OnDeviceVideoTrainingService.ACTION_START)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_AUTONOMOUS_CATALOG, true)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_ALLOW_MOBILE_DATA, false)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_DURATION_MS, runDurationMs)
+                        .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, runId)
+                )
+                startForegroundService(
+                    Intent(this, ResearchRunService::class.java)
+                        .setAction(ResearchRunService.ACTION_START)
+                        .putExtra(ResearchRunService.EXTRA_DURATION_MS, runDurationMs)
+                )
+                trainingPrefs.edit()
+                    .putString("title", "Autonomes Gesamttraining")
+                    .putString("message", "Autonomes Videotraining und öffentliche KI-Forschung laufen. Bildertraining ist derzeit noch nicht als eigenständige Lernpipeline verfügbar.")
+                    .apply()
+                refreshOnDeviceStatus()
+            } catch (error: Exception) {
+                setTrainingStartFailure(error.message ?: "Gesamttraining konnte nicht vollständig gestartet werden.")
+                runCatching {
+                    startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
                 }
-                val error = trainingPrefs.getString("last_error", "").orEmpty()
-                if (error.isNotBlank()) append("\nLetzter Fehler:\n").append(error)
-                val failures = runCatching { org.json.JSONArray(trainingPrefs.getString("web_catalog_failures", "[]") ?: "[]") }.getOrNull()
-                if (failures != null && failures.length() > 0) {
-                    append("\n\nLetzte fehlgeschlagene Quellen: ").append(failures.length()).append('\n')
-                    val firstFailure = (failures.length() - 20).coerceAtLeast(0)
-                    for (index in firstFailure until failures.length()) {
-                        val failure = failures.optJSONObject(index) ?: continue
-                        append(index + 1).append(". ").append(failure.optString("title", "Unbekannte Quelle"))
-                            .append(" · ").append(failure.optString("source", "unbekannt")).append('\n')
-                        append("Fehler: ").append(failure.optString("error", "Keine Fehlerdetails gespeichert").take(700)).append('\n')
-                    }
+                runCatching {
+                    startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
                 }
             }
-            AlertDialog.Builder(this).setTitle("Quellen- und Fehlerdiagnose").setMessage(details)
-                .setPositiveButton("Schließen", null).setNeutralButton("Details kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Quellen- und Fehlerdiagnose", details))
-                }.show()
         })
-        onDeviceCard.addView(action("VIDEOFORMAT-INVENTAR ANZEIGEN") {
-            val inventory = runCatching {
-                org.json.JSONArray(trainingPrefs.getString("video_format_inventory", "[]") ?: "[]")
-            }.getOrElse { org.json.JSONArray() }
-            val details = buildString {
-                append("Erfasste Videodateien: ").append(inventory.length()).append("\n\n")
-                if (inventory.length() == 0) {
-                    append("Noch keine Videodatei wurde technisch untersucht.")
-                } else {
-                    val start = (inventory.length() - 30).coerceAtLeast(0)
-                    for (index in start until inventory.length()) {
-                        val item = inventory.optJSONObject(index) ?: continue
-                        val probe = item.optJSONObject("probe") ?: org.json.JSONObject()
-                        append(index + 1).append(". ").append(item.optString("title")).append("\n")
-                        append("Quelle: ").append(item.optString("source")).append(" · Status: ").append(item.optString("status")).append("\n")
-                        append("Container: ").append(probe.optString("container", "unbekannt"))
-                            .append(" · MIME: ").append(probe.optString("declaredMime", "unbekannt")).append("\n")
-                        append("Größe: ").append(probe.optLong("fileBytes")).append(" Bytes · Tracks: ").append(probe.optInt("trackCount")).append("\n")
-                        append("Dauer: ").append(probe.optString("durationMs", "unbekannt")).append(" ms · Auflösung: ")
-                            .append(probe.optString("width", "?")).append("×").append(probe.optString("height", "?"))
-                            .append(" · Bitrate: ").append(probe.optString("bitRate", "unbekannt")).append(" Bit/s\n")
-                        if (probe.has("nativeTheoraFrameRate")) {
-                            append("Native Theora-Metadaten: ").append(probe.optString("nativeTheoraFrameRate"))
-                                .append(" FPS · Zeitbasis aus Ogg-Granule-Positionen · Dauer ")
-                                .append(probe.optLong("durationMs")).append(" ms\n")
-                        }
-                        val tracks = probe.optJSONArray("tracks") ?: org.json.JSONArray()
-                        for (trackIndex in 0 until tracks.length()) {
-                            val track = tracks.optJSONObject(trackIndex) ?: continue
-                            append("  ").append(track.optString("kind")).append(": ").append(track.optString("mime"))
-                            if (track.has("width") || track.has("height")) append(" · ").append(track.optInt("width")).append("×").append(track.optInt("height"))
-                            if (track.has("frameRate")) append(" · ").append(track.optInt("frameRate")).append(" FPS")
-                            if (track.has("bitRate")) append(" · ").append(track.optInt("bitRate")).append(" Bit/s")
-                            if (track.has("sampleRate")) append(" · ").append(track.optInt("sampleRate")).append(" Hz")
-                            if (track.has("channels")) append(" · ").append(track.optInt("channels")).append(" Kanäle")
-                            if (track.has("decoderAvailable")) {
-                                val decoders = track.optJSONArray("decoderNames") ?: org.json.JSONArray()
-                                append(" · Decoder: ").append(if (track.optBoolean("decoderAvailable")) {
-                                    (0 until decoders.length()).mapNotNull { decoders.optString(it).takeIf { name -> name.isNotBlank() } }.joinToString(", ")
-                                } else "nicht gefunden")
-                            }
-                            append("\n")
-                        }
-                        val ogg = probe.optJSONObject("oggAnalysis")
-                        if (ogg != null) {
-                            append("Ogg-Analyse: ").append(ogg.optInt("streamCount")).append(" logische Streams · ")
-                                .append(ogg.optInt("pagesScanned")).append(" Seiten untersucht · ")
-                                .append(ogg.optInt("bytesScanned")).append(" / ").append(ogg.optLong("fileBytes", probe.optLong("fileBytes"))).append(" Bytes gelesen · Scanlimit: 64 MiB\n")
-                            append("Lesevorgang: ").append(ogg.optInt("readCalls")).append(" Lesezugriffe · angefordert: ")
-                                .append(ogg.optLong("requestedBytes")).append(" Bytes · Parserposition: ")
-                                .append(ogg.optInt("parseOffsetBytes")).append(" Bytes · Seitenlimit erreicht: ")
-                                .append(ogg.optBoolean("pageLimitReached")).append('\n')
-                            if (ogg.optString("readError").isNotBlank()) append("Ogg-Lesefehler: ").append(ogg.optString("readError")).append('\n')
-                            append("Native Theora-Prüfung: ").append(if (ogg.optBoolean("nativeTheoraDecodeVerified")) {
-                                "bestanden · " + ogg.optInt("nativeTheoraFramesDecoded") + " echte Frames dekodiert"
-                            } else "nicht bestanden / nicht nachgewiesen").append("\n")
-                            if (!ogg.optBoolean("nativeTheoraDecodeVerified")) {
-                                append("Native Decoder-Fehler: ").append(ogg.optString("nativeTheoraDecodeError", "Kein Detail verfügbar")).append("\n")
-                            }
-                            val streams = ogg.optJSONArray("streams") ?: org.json.JSONArray()
-                            for (streamIndex in 0 until streams.length()) {
-                                val stream = streams.optJSONObject(streamIndex) ?: continue
-                                val decoderNames = stream.optJSONArray("decoderNames") ?: org.json.JSONArray()
-                                append("  Ogg-Codec: ").append(stream.optString("codec")).append(" · ")
-                                    .append(stream.optString("mime")).append(" · Decoder: ")
-                                    .append(if (stream.optBoolean("decoderAvailable")) {
-                                        (0 until decoderNames.length()).mapNotNull { decoderNames.optString(it).takeIf { name -> name.isNotBlank() } }.joinToString(", ")
-                                    } else "nicht gefunden")
-                                    .append(" · Header: ").append(stream.optString("headerHex")).append("\n")
-                            }
-                            if (!ogg.optBoolean("complete")) append("Ogg-Analyse unvollständig: ").append(ogg.optString("parseError", if (ogg.optBoolean("scanLimitReached")) "64-MiB-Scanlimit erreicht" else "Kein vollständiger Codec-Scan")).append("\n")
-                        }
-                        val failure = item.optString("failure")
-                        if (failure.isNotBlank()) append("Fehler: ").append(failure).append("\n")
-                        append("\n")
-                    }
-                }
+
+        onDeviceCard.addView(action("GESAMTTRAINING STOPPEN") {
+            val currentState = trainingPrefs.getString("status", "idle") ?: "idle"
+            if (currentState !in listOf("starting", "running", "cancelling")) {
+                trainingPrefs.edit().putInt("progress", 0).apply()
+                refreshOnDeviceStatus()
+                Toast.makeText(this, "Kein aktiver Gesamttrainingslauf.", Toast.LENGTH_SHORT).show()
+                return@action
             }
-            AlertDialog.Builder(this).setTitle("Videoformat-Inventar · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
-                .setPositiveButton("Schließen", null).setNeutralButton("Bericht kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Videoformat-Inventar", details))
-                }.show()
+            trainingPrefs.edit()
+                .putString("status", "cancelling")
+                .putString("title", "Gesamttraining wird gestoppt")
+                .putString("message", "Beide Worker erhalten das Stoppsignal. Bereits bestätigte Checkpoints bleiben erhalten.")
+                .apply()
+            refreshOnDeviceStatus()
+            runCatching {
+                startService(Intent(this, OnDeviceVideoTrainingService::class.java).setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+            }.onFailure { trainingPrefs.edit().putString("video_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
+            runCatching {
+                startService(Intent(this, ResearchRunService::class.java).setAction(ResearchRunService.ACTION_STOP))
+            }.onFailure { trainingPrefs.edit().putString("research_stop_error", it.message ?: "Stop fehlgeschlagen").apply() }
         })
-        onDeviceCard.addView(action("IMPORTIERTE VIDEOS & LERNERGEBNISSE ANZEIGEN") {
+
+        onDeviceCard.addView(action("KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN") {
             val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
-            val checkpoint = runCatching {
-                if (checkpointFile.isFile) org.json.JSONObject(checkpointFile.readText()) else org.json.JSONObject()
-            }.getOrElse { org.json.JSONObject() }
-            val records = checkpoint.optJSONArray("records") ?: org.json.JSONArray()
-            val details = buildString {
-                append("Gespeicherte Video-Lernnachweise: ").append(records.length()).append("\n")
-                append("Quelle: lokaler Streaming-Checkpoint · zypher-training/streaming-checkpoint.json\n")
-                append("Angezeigt werden die letzten maximal 10 verarbeiteten Videos. Rohvideos und Frames werden nicht dauerhaft gespeichert.\n\n")
-                if (records.length() == 0) {
-                    append("Noch kein erfolgreich verarbeitetes Video im Checkpoint gefunden. Importiere ein Video und öffne diese Anzeige nach Abschluss erneut.")
-                } else {
-                    for (index in records.length() - 1 downTo maxOf(0, records.length() - 10)) {
-                        val record = records.optJSONObject(index) ?: continue
-                        val before = if (record.isNull("validation_loss_before")) "n. v." else "%.6f".format(java.util.Locale.US, record.optDouble("validation_loss_before"))
-                        val after = if (record.isNull("validation_loss_after")) "n. v." else "%.6f".format(java.util.Locale.US, record.optDouble("validation_loss_after"))
-                        val durationSeconds = record.optLong("video_duration_ms", 0L) / 1000.0
-                        append("VIDEO ").append(index + 1).append(" · ").append(record.optString("source_title", "Unbenanntes Video")).append("\n")
-                        append("Datei/Quelle: ").append(record.optString("source_display_name", record.optString("source_id", "unbekannt"))).append("\n")
-                        append("Clip-ID: ").append(record.optString("clip_id", "–")).append("\n")
-                        append("SHA-256 Video: ").append(record.optString("video_sha256", "nicht gespeichert")).append("\n")
-                        append("Format: ").append(record.optString("video_container", "unbekannt")).append(" · ").append(record.optString("video_mime", "unbekannt"))
-                            .append(" · ").append(record.optInt("video_width")).append("×").append(record.optInt("video_height"))
-                            .append(" · ").append("%.1f".format(java.util.Locale.GERMANY, durationSeconds)).append(" s\n")
-                        append("Verarbeitete Frames: ").append(record.optInt("frame_count_processed")).append(" · Trainingsschritte gesamt: ")
-                            .append(record.optLong("training_steps_after_clip")).append("\n")
-                        append("Geänderte Parameter: ").append(record.optInt("model_changed_parameters")).append("/")
-                            .append(record.optInt("model_parameter_count")).append(" · L2-Änderung: ")
-                            .append(record.optDouble("model_delta_l2")).append("\n")
-                        append("Validierung: ").append(record.optInt("validation_samples")).append(" Paare · ")
-                            .append(before).append(" → ").append(after).append(" · verbessert: ")
-                            .append(if (record.optBoolean("validation_improved")) "ja" else "nein / nicht nachgewiesen").append("\n")
-                        append("Modellhash vorher: ").append(record.optString("model_sha256_before", "–")).append("\n")
-                        append("Modellhash nachher: ").append(record.optString("model_sha256_after", "–")).append("\n")
-                        append("Checkpoint gespeichert: ").append(if (record.optBoolean("model_persistence_verified")) "ja" else "nicht bestätigt")
-                            .append(" · Split: ").append(record.optString("split", "–")).append("\n")
-                        append("Datensatzrolle: ").append(record.optString("dataset_role", "standard"))
-                            .append(" · Rohvideo dauerhaft gespeichert: ").append(if (record.optBoolean("raw_video_saved")) "ja" else "nein")
-                            .append(" · Frames dauerhaft gespeichert: ").append(if (record.optBoolean("frames_saved")) "ja" else "nein").append("\n")
-                        val sourceUrl = record.optString("source_url")
-                        if (sourceUrl.isNotBlank()) append("Fundseite: ").append(sourceUrl).append("\n")
-                        val formatSummary = record.optString("video_format_summary")
-                        if (formatSummary.isNotBlank()) append("Formatprüfung: ").append(formatSummary).append("\n")
-                        append("────────────────────────\n")
+            val checkpoint = runCatching { if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject() }
+                .getOrElse { JSONObject() }
+            val records = checkpoint.optJSONArray("records") ?: JSONArray()
+            val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+            val researchReportFile = File(filesDir, "zypher-research/reports")
+                .listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
+                ?.maxByOrNull { it.lastModified() }
+            val researchReport = runCatching {
+                val path = researchPrefs.getString("latest_report_path", "").orEmpty()
+                val file = path.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile } ?: researchReportFile
+                file?.let { JSONObject(it.readText()) } ?: JSONObject()
+            }.getOrElse { JSONObject() }
+
+            fun compactHash(value: String): String =
+                if (value.length > 20) value.take(12) + "…" + value.takeLast(8) else value.ifBlank { "nicht verfügbar" }
+
+            val trainedRecords = (0 until records.length()).mapNotNull { records.optJSONObject(it) }
+                .filter { it.optLong("training_steps", 0L) > 0L || it.optInt("changed_parameters", 0) > 0 }
+            val learnedSources = researchReport.optInt("sourcesLearned", 0)
+            val report = buildString {
+                append("ZYPHER AI · AUTONOMER ABSCHLUSSBERICHT\n")
+                append("Zeitpunkt: ").append(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(java.util.Date())).append("\n")
+                append("Gesamtstatus: ").append(trainingPrefs.getString("status", "unbekannt")).append("\n\n")
+                append("VIDEO-LERNEN\n")
+                append("Checkpoint-Einträge: ").append(records.length()).append(" · mit Lernnachweis: ").append(trainedRecords.size).append("\n")
+                append("Trainingsschritte gesamt: ").append(checkpoint.optLong("training_steps", 0L)).append("\n")
+                append("Modellgröße: ").append(checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
+                append("Letzter Modellhash: ").append(compactHash(checkpoint.optString("model_sha256", checkpoint.optString("model_hash", "")))).append("\n")
+                append("Letzter Validierungsverlust: ").append(checkpoint.opt("last_loss")?.toString() ?: "nicht dokumentiert").append("\n")
+                if (trainedRecords.isNotEmpty()) {
+                    append("Letzte gelernte Clips:\n")
+                    trainedRecords.takeLast(4).forEach { item ->
+                        append("• ").append(item.optString("video_title", item.optString("video_id", "Clip")))
+                            .append(" · Schritte ").append(item.optLong("training_steps", 0L))
+                            .append(" · Parameter geändert ").append(item.optInt("changed_parameters", 0))
+                            .append(" · ΔL2 ").append(item.opt("l2_delta")?.toString() ?: "n/a").append("\n")
                     }
                 }
+                append("\nÖFFENTLICHE KI-FORSCHUNG\n")
+                append("Zyklen: ").append(researchReport.optInt("cyclesCompleted", 0))
+                    .append(" · Quellen gefunden: ").append(researchReport.optInt("sourcesFound", 0))
+                    .append(" · geprüft: ").append(researchReport.optInt("sourcesReviewed", 0))
+                    .append(" · verifiziert gelernt: ").append(learnedSources).append("\n")
+                append("Lernbeispiele: ").append(researchReport.optInt("validatedLearningExamples", 0))
+                    .append(" · Fehler/abgelehnt: ").append(researchReport.optInt("sourcesSkippedOrRejected", 0)).append("\n")
+                val textModel = researchReport.optJSONObject("textModel") ?: JSONObject()
+                append("Textmodell-Schritte: ").append(textModel.optLong("trainingSteps", 0L))
+                    .append(" · Checkpoint: ").append(if (researchReport.optBoolean("textModelCheckpointVerified", false)) "verifiziert" else "nicht verifiziert").append("\n")
+                append("Forschungsstatus: ").append(researchReport.optString("status", "noch kein Bericht")).append("\n")
+                append("\nBILDERTRAINING\n")
+                append("Eigenständige Bild-Lernpipeline: derzeit nicht implementiert/nicht nachgewiesen. Es werden daher keine Bild-Lernfortschritte behauptet.\n")
+                append("\nWISSENSCHAFTLICHE EINORDNUNG\n")
+                append("Als gelernt zählen nur Quellen/Clips mit dokumentierter Parameteränderung bzw. bestätigtem Checkpoint. Inventarisierung, Codec-Erkennung oder Metadatenanalyse allein gelten nicht als Lernen. Rohvideos und temporäre Frames werden nicht als dauerhafte Trainingsdaten benötigt; Modellgewichte, Checkpoints und kompakte Provenienz-/Validierungsnachweise bleiben erhalten.")
             }
-            AlertDialog.Builder(this).setTitle("Importierte Videos · Lernnachweise · Core ${BuildConfig.CORE_VERSION}")
-                .setMessage(details)
+            AlertDialog.Builder(this).setTitle("Autonomer Abschlussbericht").setMessage(report)
                 .setPositiveButton("Schließen", null)
                 .setNeutralButton("Bericht kopieren") { _, _ ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Video-Lernnachweise", details))
-                    Toast.makeText(this, "Video-Lernnachweise kopiert", Toast.LENGTH_SHORT).show()
-                }.show()
-        })
-        onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
-            val history = runCatching {
-                org.json.JSONArray(trainingPrefs.getString("autonomous_training_reports", "[]") ?: "[]")
-            }.getOrElse { org.json.JSONArray() }
-            val details = buildString {
-                append("Fortschritt bis zur ersten eigenen Videogenerierung: 35 %\n")
-                append("Messbasis: vorhandene Grundlagen sind Videoaufnahme, On-Device-Training, Holdout-Validierung, Checkpoint-Speicherung und autonome Quellensuche. Die trainierte Encoder/Decoder-, Diffusions-, Prompt-Inferenz- und Exportkette fehlt noch.\n")
-                append("Gespeicherte autonome Lernläufe: ").append(history.length()).append("\n")
-                append("Jeder Lauf vergleicht den Modellzustand vor und nach dem Training.\n")
-                append("Die Prozentzahl ist ein gewichteter Technik-Meilensteinstand, kein Intelligenz- oder Trainingsgrad.\n")
-                if (history.length() > 0) {
-                    val latest = history.optJSONObject(history.length() - 1) ?: org.json.JSONObject()
-                    val milestones = latest.optJSONArray("generation_milestones") ?: org.json.JSONArray()
-                    append("Meilensteine der ersten Generierung:\n")
-                    for (milestoneIndex in 0 until milestones.length()) {
-                        val milestone = milestones.optJSONObject(milestoneIndex) ?: continue
-                        append(if (milestone.optBoolean("complete")) "✓ " else "○ ")
-                            .append(milestone.optString("name")).append(" · ")
-                            .append(milestone.optInt("weight_percent")).append(" %\n")
-                    }
-                }
-                append("\n")
-                if (history.length() == 0) {
-                    append("Noch kein autonomer Web-Lernlauf abgeschlossen. Der erste Bericht wird nach dem nächsten Lauf hier gespeichert.")
-                } else {
-                    append("Angezeigt werden die letzten maximal 10 Lernläufe; die vollständige Historie bleibt gespeichert.\n\n")
-                    for (index in history.length() - 1 downTo maxOf(0, history.length() - 10)) {
-                        val report = history.optJSONObject(index) ?: continue
-                        val beforeLoss = if (report.isNull("validation_loss_before_avg")) "n. v." else "%.6f".format(java.util.Locale.US, report.optDouble("validation_loss_before_avg"))
-                        val afterLoss = if (report.isNull("validation_loss_after_avg")) "n. v." else "%.6f".format(java.util.Locale.US, report.optDouble("validation_loss_after_avg"))
-                        val improvement = if (report.isNull("validation_improvement_percent")) "n. v." else "%.2f %%".format(java.util.Locale.GERMANY, report.optDouble("validation_improvement_percent"))
-                        append("Lernlauf ").append(index + 1).append(" · ")
-                            .append(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.GERMANY).format(java.util.Date(report.optLong("finished_at")))).append("\n")
-                        append("Status: ").append(report.optString("status")).append(" · Laufzeit: ")
-                            .append(report.optLong("duration_ms") / 60000L).append(" Min.\n")
-                        append("Videos gelernt: ").append(report.optInt("videos_trained"))
-                            .append(" · übersprungen: ").append(report.optInt("videos_skipped"))
-                            .append(" · Fehler: ").append(report.optInt("failures")).append("\n")
-                        append("Lernschritte vorher/nachher: ").append(report.optLong("training_steps_before"))
-                            .append(" → ").append(report.optLong("training_steps_after"))
-                            .append(" (+").append(report.optLong("training_steps_delta")).append(")\n")
-                        append("Modellgröße vorher/nachher: ").append(report.optLong("model_bytes_before"))
-                            .append(" → ").append(report.optLong("model_bytes_after")).append(" Bytes\n")
-                        append("Modellhash geändert: ").append(if (report.optBoolean("model_hash_changed")) "ja" else "nein").append("\n")
-                        append("Geänderte Parameter (letzter Clip): ").append(report.optInt("parameters_changed_last_clip"))
-                            .append("/").append(report.optInt("parameter_count", 4160))
-                            .append(" · L2-Änderung: ").append(report.optDouble("parameter_delta_l2_last_clip")).append("\n")
-                        append("Validierung: ").append(report.optInt("validation_pairs")).append(" Paare · ")
-                            .append(beforeLoss).append(" → ").append(afterLoss)
-                            .append(" · Verbesserung: ").append(improvement).append("\n")
-                        if (report.optString("last_failure").isNotBlank()) append("Letzter Fehler: ").append(report.optString("last_failure")).append("\n")
-                        append("Erste Videogenerierung: ").append(report.optInt("generation_readiness_percent", 35)).append(" %\n")
-                        append("────────────────────────\n")
-                    }
-                }
-            }
-            AlertDialog.Builder(this).setTitle("Autonomes Lernprotokoll · Core ${BuildConfig.CORE_VERSION}").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Bericht kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI autonomes Lernprotokoll", details))
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Abschlussbericht", report))
+                    Toast.makeText(this, "Kompakter Abschlussbericht kopiert.", Toast.LENGTH_SHORT).show()
                 }.show()
         })
         onDeviceCard.addView(trainingStorage)
-
         trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         val trainingState = trainingPrefs.getString("status", "idle") ?: "idle"
