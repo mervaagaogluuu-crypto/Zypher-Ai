@@ -35,7 +35,7 @@ checks = {
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
 
 
-    "research duration and stop control are exposed in the app": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("Laufzeit:", "durationSlider", "max = 355", "selectedMinutes = progress + 5", "GESAMTTRAINING STOPPEN", "NightRunCoordinator.startManual")),
+    "research duration and stop control are exposed in the app": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("Laufzeit:", "durationSlider", "max = 355", "selectedMinutes = progress + 5", "ALLE AKTIVEN LERNBEREICHE STOPPEN", "NightRunCoordinator.startManual")),
 
 }
 failed = [name for name, passed in checks.items() if not passed]
