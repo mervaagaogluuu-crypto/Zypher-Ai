@@ -897,6 +897,9 @@ class MainActivity : Activity() {
                 addView(mobileOption)
                 check(wifiOption.id)
             }
+            val videoChoice = android.widget.CheckBox(this).apply { text = "Videolernen"; isChecked = true }
+            val imageChoice = android.widget.CheckBox(this).apply { text = "Bildlernen"; isChecked = true }
+            val researchChoice = android.widget.CheckBox(this).apply { text = "KI-Forschung"; isChecked = true }
             val dialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
@@ -910,6 +913,10 @@ class MainActivity : Activity() {
                     text = "5 Minuten                                      6 Stunden"
                     textSize = 12f
                 })
+                addView(TextView(this@MainActivity).apply { text = "Lernbereiche einzeln auswählen:"; textSize = 14f })
+                addView(videoChoice)
+                addView(imageChoice)
+                addView(researchChoice)
                 addView(networkChoices)
             }
             AlertDialog.Builder(this)
@@ -918,11 +925,21 @@ class MainActivity : Activity() {
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Jetzt starten") { _, _ ->
                     val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
-                    val error = NightRunCoordinator.startManual(this, selectedMinutes.toLong() * 60_000L, allowMobileData)
+                    val error = NightRunCoordinator.startManual(
+                        this, selectedMinutes.toLong() * 60_000L, allowMobileData,
+                        runVideo = videoChoice.isChecked,
+                        runResearch = researchChoice.isChecked,
+                        runImages = imageChoice.isChecked
+                    )
                     if (error == null) {
                         startTrainingStatusPolling()
                         refreshOnDeviceStatus()
-                        Toast.makeText(this, "Gesamttraining gestartet: Bilder, Videos und KI-Forschung.", Toast.LENGTH_LONG).show()
+                        val selected = listOfNotNull(
+                            "Videos".takeIf { videoChoice.isChecked },
+                            "Bilder".takeIf { imageChoice.isChecked },
+                            "KI-Forschung".takeIf { researchChoice.isChecked }
+                        ).joinToString(", ")
+                        Toast.makeText(this, "Training gestartet: $selected.", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                     }
@@ -945,6 +962,43 @@ class MainActivity : Activity() {
         onDeviceCard.addView(trainingProgress)
         onDeviceCard.addView(trainingDetail)
         onDeviceCard.addView(trainingStorage)
+
+        onDeviceCard.addView(action("MODELLDATEN ANZEIGEN") {
+            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
+            val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
+            val checkpoint = runCatching {
+                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
+            }.getOrElse { JSONObject() }
+            val report = runCatching {
+                JSONObject(getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                    .getString("autonomous_training_latest_report", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
+            val details = buildString {
+                append("MODELLDATEN · LOKALES VIDEO-MODELL\n")
+                append("Pipeline: ").append(checkpoint.optString("pipeline", "nicht gespeichert")).append("\n")
+                append("Modell-Datei: ").append(checkpoint.optString("model_file", weightsFile.name)).append("\n")
+                append("Gewichtsdatei vorhanden: ").append(if (weightsFile.isFile) "ja" else "nein").append("\n")
+                append("Dateigröße: ").append(if (weightsFile.isFile) weightsFile.length() else checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
+                append("Parameter: ").append(checkpoint.optInt("model_parameter_count", report.optInt("parameter_count", 0))).append("\n")
+                append("Geänderte Parameter letzter Clip: ").append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("\n")
+                append("Trainingsschritte: ").append(checkpoint.optLong("training_steps", report.optLong("training_steps_after", 0L))).append("\n")
+                append("Letzter Loss: ").append(checkpoint.opt("last_loss")?.takeUnless { it == JSONObject.NULL } ?: "n. v.").append("\n")
+                append("Gradient endlich: ").append(if (checkpoint.has("gradient_finite_last_clip")) checkpoint.optBoolean("gradient_finite_last_clip").toString() else "nicht erfasst").append("\n")
+                append("Optimizer-Updates letzter Clip: ").append(checkpoint.optInt("optimizer_updates_last_clip", 0)).append("\n")
+                append("SHA-256: ").append(checkpoint.optString("model_sha256", "nicht verfügbar")).append("\n")
+                append("Checkpoint gespeichert: ").append(if (checkpointFile.isFile) "ja (${checkpointFile.length()} Bytes)" else "nein").append("\n")
+                append("Persistenzprüfung: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n")
+                append("Ausführung: ").append(checkpoint.optString("training_execution_device", "nicht erfasst")).append("\n")
+                append("Hinweis: Diese Daten beschreiben das lokale Lernmodell. Sie sind kein Nachweis einer generativen Videofähigkeit.")
+            }.take(16000)
+            AlertDialog.Builder(this).setTitle("Modelldaten").setMessage(details)
+                .setPositiveButton("Schließen", null)
+                .setNeutralButton("Daten kopieren") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Modelldaten", details))
+                    Toast.makeText(this, "Modelldaten kopiert.", Toast.LENGTH_SHORT).show()
+                }.show()
+        })
 
         onDeviceCard.addView(action("AUTONOMES LERNPROTOKOLL ANZEIGEN") {
             val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
