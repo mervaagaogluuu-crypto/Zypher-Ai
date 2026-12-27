@@ -40,6 +40,8 @@ def main() -> None:
         "gsroffset=$pageOffset",
         "searchQuery",
         "candidatesFound",
+        "publishProgress(index)",
+        '"images_skipped", skipped',
         "LicenseUrl",
         "publicDomainVerified",
         "licenseNeedsAttribution",
