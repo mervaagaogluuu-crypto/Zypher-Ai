@@ -33,6 +33,10 @@ assert 'model_parameter_count' in activity
 assert 'model_sha256' in activity
 assert 'model_persistence_verified' in activity
 assert 'GESAMTTRAINING STOPPEN' in activity
+assert 'val runVideo = unified.getBoolean("selected_video", true)' in activity
+assert 'val runResearch = unified.getBoolean("selected_research", true)' in activity
+assert 'val runImages = unified.getBoolean("selected_images", true)' in activity
+assert '(!runVideo || trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training"))' in activity
 assert 'ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN' in activity
 assert 'Bericht kopieren' in activity
 
