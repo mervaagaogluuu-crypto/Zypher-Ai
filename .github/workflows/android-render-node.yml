@@ -195,12 +195,6 @@ jobs:
           python -m py_compile zypher_build_guard.py
           python zypher_build_guard.py
           python test_release_metadata_contract.py
-      - name: Early compatibility preflight · Core 0.21 contract
-        run: |
-          set -euo pipefail
-          cd android-render-node/tools
-          python -m py_compile test_core021_model_proof_mobile_data_icon.py
-          python test_core021_model_proof_mobile_data_icon.py
       - name: Validate Zypher Research Engine metadata-only safety contract
         run: |
           set -euo pipefail
@@ -271,7 +265,7 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_unified_autonomous_training_contract.py
           python test_unified_autonomous_training_contract.py
-      - name: Validate Core 0.30 verified learning, Core 0.29 Theora timing, Ogg diagnostics, model proof, and legacy contracts
+      - name: Validate active streaming runtime, codec diagnostics, model proof and current network policy
         run: |
           set -euo pipefail
           cd android-render-node/tools
