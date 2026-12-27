@@ -106,7 +106,7 @@ internal class AutonomousImageTrainingService : Service() {
             while (iterator.hasNext()) pages.optJSONObject(iterator.next())?.let(candidates::add)
             for ((index, page) in candidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
-                    UnifiedAutonomousTrainingCoordinator.snapshot(this).remainingBytes <= 0L) break
+                    UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) { skipped++; continue }
                 val meta = info.optJSONObject("extmetadata")
@@ -155,7 +155,7 @@ internal class AutonomousImageTrainingService : Service() {
                 } catch (error: Throwable) {
                     failures++
                     reports.put(JSONObject().put("title", page.optString("title")).put("error", error.message ?: error.javaClass.simpleName))
-                    if (UnifiedAutonomousTrainingCoordinator.snapshot(this).remainingBytes <= 0L) break
+                    if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 } finally {
                     temp.delete()
                 }
