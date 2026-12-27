@@ -877,6 +877,9 @@ class MainActivity : Activity() {
             val checkpoint = runCatching { if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject() }
                 .getOrElse { JSONObject() }
             val records = checkpoint.optJSONArray("records") ?: JSONArray()
+            val autonomousReport = runCatching {
+                JSONObject(trainingPrefs.getString("autonomous_training_latest_report", "{}") ?: "{}")
+            }.getOrElse { JSONObject() }
             val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
             val researchReportFile = File(filesDir, "zypher-research/reports")
                 .listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension == "json" }
@@ -903,6 +906,18 @@ class MainActivity : Activity() {
                 append("Modellgröße: ").append(checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
                 append("Letzter Modellhash: ").append(compactHash(trainedRecords.lastOrNull()?.optString("model_sha256_after").orEmpty())).append("\n")
                 append("Letzter Validierungsverlust: ").append(checkpoint.opt("last_loss")?.toString() ?: "nicht dokumentiert").append("\n")
+                append("Letzter autonomer Lauf: ").append(autonomousReport.optInt("videos_trained", 0)).append(" Videos gelernt · ")
+                    .append(autonomousReport.optInt("videos_skipped", 0)).append(" übersprungen · ")
+                    .append(autonomousReport.optInt("failures", 0)).append(" Fehler\n")
+                append("Lernschritte im Lauf: ").append(autonomousReport.optLong("training_steps_before", 0L))
+                    .append(" → ").append(autonomousReport.optLong("training_steps_after", 0L))
+                    .append(" (+").append(autonomousReport.optLong("training_steps_delta", 0L)).append(")\n")
+                append("Validierung: ").append(autonomousReport.optInt("validation_pairs", 0)).append(" Paare · ")
+                    .append(autonomousReport.opt("validation_loss_before_avg")?.toString() ?: "n/a")
+                    .append(" → ").append(autonomousReport.opt("validation_loss_after_avg")?.toString() ?: "n/a")
+                    .append(" · Verbesserung ").append(autonomousReport.opt("validation_improvement_percent")?.toString() ?: "n/a").append("%\n")
+                append("Video-Generierungs-Meilenstein: ").append(autonomousReport.optInt("generation_readiness_percent", 0))
+                    .append("% · technischer Projektfortschritt, kein Intelligenzgrad\n")
                 if (trainedRecords.isNotEmpty()) {
                     append("Letzte gelernte Clips:\n")
                     trainedRecords.takeLast(4).forEach { item ->
@@ -910,6 +925,8 @@ class MainActivity : Activity() {
                             .append(" · Schritte ").append(item.optLong("training_steps_after_clip", 0L))
                             .append(" · Parameter geändert ").append(item.optInt("model_changed_parameters", 0))
                             .append(" · ΔL2 ").append(item.opt("model_delta_l2")?.toString() ?: "n/a")
+                            .append(" · Frames ").append(item.optInt("frame_count_processed", 0))
+                            .append(" · Format ").append(item.optString("video_format_summary", item.optString("video_container", "n/a")))
                             .append(" · Validierung ").append(item.opt("validation_loss_before")?.toString() ?: "n/a")
                             .append(" → ").append(item.opt("validation_loss_after")?.toString() ?: "n/a").append("\n")
                     }
