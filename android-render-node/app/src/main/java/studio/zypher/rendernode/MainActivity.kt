@@ -483,27 +483,40 @@ class MainActivity : Activity() {
             else -> "Laufzeit: --:--:--"
         }
         if (isUnifiedRun) {
+            val runVideo = unified.getBoolean("selected_video", true)
+            val runResearch = unified.getBoolean("selected_research", true)
+            val runImages = unified.getBoolean("selected_images", true)
             val videoProgress = trainingPrefs.getInt("progress", 0).coerceIn(0, 100)
             val imageProgress = imagePrefs.getInt("progress", 0).coerceIn(0, 100)
             val researchProgress = researchPrefs.getInt("progress", 0).coerceIn(0, 100)
-            val measuredProgress = (videoProgress + imageProgress + researchProgress) / 3
+            val selectedProgress = listOfNotNull(
+                videoProgress.takeIf { runVideo },
+                researchProgress.takeIf { runResearch },
+                imageProgress.takeIf { runImages }
+            )
+            val measuredProgress = selectedProgress.average().toInt().coerceIn(0, 100)
             trainingProgressView?.progress = if (unifiedState == "stopped") 0 else measuredProgress
             val budget = UnifiedAutonomousTrainingCoordinator.snapshot(this)
             val usedMb = budget.downloadedBytes / (1024L * 1024L)
             val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
-            trainingDetailView?.text = if (unifiedState == "stopped") "Gestoppt · Checkpoints und bereits gelernte Gewichte bleiben erhalten." else "$phase · KI-Forschung $researchProgress % · Bilder $imageProgress % · Videos $videoProgress %"
+            val workerProgress = listOfNotNull(
+                "Video $videoProgress %".takeIf { runVideo },
+                "KI-Forschung $researchProgress %".takeIf { runResearch },
+                "Bild $imageProgress %".takeIf { runImages }
+            ).joinToString(" · ")
+            trainingDetailView?.text = if (unifiedState == "stopped") "Gestoppt · Checkpoints und bereits gelernte Gewichte bleiben erhalten." else "$phase · $workerProgress"
             trainingStorageView?.text = "Gemeinsames Downloadbudget: $usedMb / 2.048 MB"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             if (allStates.none { it in activeStates } && unified.getString("finalized_run_id", "") != unifiedRunId) {
-                val successful = trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training") &&
-                    imagePrefs.getString("status", "") in setOf("completed", "completed_without_learning") &&
-                    researchPrefs.getString("status", "") == "completed"
+                val successful = (!runVideo || trainingPrefs.getString("status", "") in setOf("completed", "completed_without_training")) &&
+                    (!runImages || (imagePrefs.getString("status", "") in setOf("completed", "completed_without_learning") && imagePrefs.getInt("images_processed", 0) > 0)) &&
+                    (!runResearch || researchPrefs.getString("status", "") == "completed")
                 val wasStopped = unified.getBoolean("stop_requested", false)
                 if (wasStopped) {
-                    trainingPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
-                    imagePrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
-                    researchPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                    if (runVideo) trainingPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                    if (runImages) imagePrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
+                    if (runResearch) researchPrefs.edit().putString("status", "stopped").putInt("progress", 0).apply()
                 }
                 unified.edit().putString("status", if (wasStopped) "stopped" else if (successful) "completed" else "partial")
                     .putLong("finished_at_elapsed_ms", SystemClock.elapsedRealtime())
