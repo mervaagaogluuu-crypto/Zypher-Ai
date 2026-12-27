@@ -49,6 +49,10 @@ internal class AutonomousImageTrainingService : Service() {
             cancelled.set(true)
             prefs.edit().putString("status", "stopping").apply()
             if (!active) {
+                val runId = prefs.getString("run_id", "").orEmpty()
+                prefs.edit().putString("status", "stopped_partial").putInt("progress", 0)
+                    .putString("phase", "Bildlernen gestoppt · Checkpoints bleiben erhalten.").apply()
+                if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
