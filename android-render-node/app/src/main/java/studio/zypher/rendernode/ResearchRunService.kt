@@ -64,14 +64,17 @@ class ResearchRunService : Service() {
                     }
                 }
                 result.onSuccess { report ->
-                    runPrefs.edit().putString("status", report.optString("status"))
-                        .putInt("progress", 100)
-                        .putString("message", "Forschung ${report.optString("status")} · ${report.optInt("sourcesFound")} Quellen · Bericht gespeichert.")
+                    val finalStatus = report.optString("status")
+                    val wasStopped = finalStatus.startsWith("stopped") || finalStatus.startsWith("interrupted")
+                    runPrefs.edit().putString("status", finalStatus)
+                        .putInt("progress", if (wasStopped) 0 else 100)
+                        .putString("message", "Forschung $finalStatus · ${report.optInt("sourcesFound")} Quellen · Teil-/Abschlussbericht gespeichert.")
                         .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }.onFailure { error ->
                     persistFailure(error)
                     runPrefs.edit().putString("status", "failed_partial")
+                        .putInt("progress", 0)
                         .putString("message", error.message ?: error.javaClass.simpleName)
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
