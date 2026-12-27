@@ -50,9 +50,10 @@ internal class AutonomousImageTrainingService : Service() {
             thread?.interrupt()
             prefs.edit().putString("status", "stopping").apply()
             if (!active) {
+                cleanupImageTempFiles()
                 val runId = prefs.getString("run_id", "").orEmpty()
                 prefs.edit().putString("status", "stopped_partial").putInt("progress", 0)
-                    .putString("phase", "Bildlernen gestoppt · Checkpoints bleiben erhalten.").apply()
+                    .putString("phase", "Bildlernen gestoppt · temporäre Dateien geprüft · Checkpoints bleiben erhalten.").apply()
                 if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
@@ -180,24 +181,43 @@ internal class AutonomousImageTrainingService : Service() {
             prefs.edit().putString("status", if (cancelled.get()) "paused" else "failed")
                 .putString("last_error", error.message ?: error.javaClass.simpleName).apply()
         } finally {
-            val remaining = tempDir.listFiles().orEmpty()
-            val cleanupBytes = remaining.filter { it.isFile }.sumOf { it.length() }
-            val cleanupCount = remaining.size
-            val cleanupOk = remaining.all { file -> !file.exists() || file.delete() } &&
-                (tempDir.listFiles()?.isEmpty() != false)
-            prefs.edit()
-                .putInt("last_cleanup_files", cleanupCount)
-                .putLong("last_cleanup_bytes", cleanupBytes)
-                .putLong("last_cleanup_at", System.currentTimeMillis())
-                .putString("last_cleanup_status", if (cleanupOk) "completed" else "failed")
-                .putString("last_cleanup_error", if (cleanupOk) "" else "Mindestens eine temporäre Bilddatei blieb bestehen.")
-                .apply()
+            cleanupImageTempFiles()
             active = false
             if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
+        }
+    }
+
+    private fun cleanupImageTempFiles() {
+        val tempDir = File(cacheDir, "zypher-image-ingestion")
+        var deletedFiles = 0
+        var deletedBytes = 0L
+        try {
+            val files = tempDir.walkTopDown().filter { it.isFile }.toList()
+            deletedFiles = files.size
+            deletedBytes = files.sumOf { it.length() }
+            val removed = !tempDir.exists() || tempDir.deleteRecursively()
+            if (!removed || tempDir.exists()) {
+                throw IllegalStateException("Temporäre Bilddateien konnten nicht vollständig gelöscht werden.")
+            }
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "completed")
+                .putString("last_cleanup_error", "")
+                .apply()
+        } catch (error: Throwable) {
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "failed")
+                .putString("last_cleanup_error", error.message ?: error.javaClass.simpleName)
+                .apply()
         }
     }
 
