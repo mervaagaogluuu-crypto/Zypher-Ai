@@ -24,7 +24,11 @@ checks = {
     "final report distinguishes image learning from verified video and text learning": "BILDERTRAINING" in main and "nicht implementiert/nicht nachgewiesen" in main and "model_persistence_verified" in main,
     "video stop interrupts the worker and resets stopped progress": "workerThread?.interrupt()" in video_service and '0, "paused"' in video_service,
     "research stop stores a partial report and resets stopped progress": "wasStopped" in research_service and "if (wasStopped) 0 else 100" in research_service,
-    "training storage policy retains checkpoints but not raw media": "raw_video_saved" in video_service and "frames_saved" in video_service and "cleanupLegacyVideoArtifacts" in video_service,
+    "training storage policy retains checkpoints but cleans completed media and expires stale partials": (
+        "raw_video_saved" in video_service and "frames_saved" in video_service and
+        "cleanupLegacyVideoArtifacts" in video_service and "stalePartialCutoff" in video_service and
+        "7L * 24L * 60L * 60L * 1000L" in video_service
+    ),
     "render page owns prompt-based local video generation": 'pages["Rendern"] = projectsPage' in main and "SZENENVIDEO GENERIEREN" in main,
     "render page accurately labels procedural scene composition": "prozedurale Szenenkomposition" in main and "kein trainierter neuronaler Text-zu-Video-Generator" in main,
     "nightly run remains enabled by default without a manual activation switch": 'getBoolean("enabled", true)' in night and "NACHTLAUF AKTIVIEREN" not in main and "NACHTLAUF AKTIV · DEAKTIVIEREN" not in main,
