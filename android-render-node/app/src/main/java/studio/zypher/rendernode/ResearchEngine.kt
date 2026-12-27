@@ -371,6 +371,7 @@ object ResearchEngine {
                     // fresh search results. A source is skipped only after a verified
                     // training checkpoint exists, never merely because it was catalogued.
                     pendingCandidates.values.forEach { candidate ->
+                        if (shouldStop()) return@forEach
                         val key = "${candidate.provider}:${candidate.id}"
                         if (learnedSourceIds.contains(key) || contentIngestion.containsKey(key) ||
                             candidate.licenseStatus != "APPROVED_FOR_REVIEW" || contentIngestion.size >= 12) return@forEach
