@@ -952,26 +952,26 @@ class MainActivity : Activity() {
                 JSONArray(videoPrefs.getString("web_catalog_failures", "[]") ?: "[]")
             }.getOrElse { JSONArray() }
             val details = StringBuilder()
-                .append("Letzte Quelle: ").append(videoPrefs.getString("last_source_title", "Noch keine Quelle erfasst.")).append("\\n")
-                .append("Anbieter: ").append(videoPrefs.getString("last_source", "n. v.")).append("\\n")
-                .append("Quellseite: ").append(videoPrefs.getString("last_source_page", "n. v.")).append("\\n")
-                .append("Medienadresse: ").append(videoPrefs.getString("last_media_url", "n. v.")).append("\\n")
-                .append("Container: ").append(videoPrefs.getString("last_container", "n. v.")).append("\\n")
-                .append("MIME-Typ: ").append(videoPrefs.getString("last_mime", "n. v.")).append("\\n")
-                .append("Downloadgröße: ").append(videoPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\\n")
+                .append("Letzte Quelle: ").append(videoPrefs.getString("last_source_title", "Noch keine Quelle erfasst.")).append("\n")
+                .append("Anbieter: ").append(videoPrefs.getString("last_source", "n. v.")).append("\n")
+                .append("Quellseite: ").append(videoPrefs.getString("last_source_page", "n. v.")).append("\n")
+                .append("Medienadresse: ").append(videoPrefs.getString("last_media_url", "n. v.")).append("\n")
+                .append("Container: ").append(videoPrefs.getString("last_container", "n. v.")).append("\n")
+                .append("MIME-Typ: ").append(videoPrefs.getString("last_mime", "n. v.")).append("\n")
+                .append("Downloadgröße: ").append(videoPrefs.getLong("last_download_bytes", 0L)).append(" Bytes\n")
                 .append("Letzter Fehler: ").append(videoPrefs.getString("last_error", "Kein Fehler gespeichert."))
             if (failures.length() > 0) {
-                details.append("\\n\\nLetzte fehlgeschlagene Quellen (max. 10):")
+                details.append("\n\nLetzte fehlgeschlagene Quellen (max. 10):")
                 val first = (failures.length() - 10).coerceAtLeast(0)
                 for (index in first until failures.length()) {
                     val failure = failures.optJSONObject(index) ?: continue
-                    details.append("\\n\\n• ").append(failure.optString("title", "Unbekannte Quelle"))
+                    details.append("\n\n• ").append(failure.optString("title", "Unbekannte Quelle"))
                         .append(" · ").append(failure.optString("source", "unbekannt"))
-                        .append("\\nMedienadresse: ").append(failure.optString("media_url", "n. v."))
-                        .append("\\nLetzter Fehler: ").append(failure.optString("error", "Unbekannt"))
+                        .append("\nMedienadresse: ").append(failure.optString("media_url", "n. v."))
+                        .append("\nLetzter Fehler: ").append(failure.optString("error", "Unbekannt"))
                 }
             } else {
-                details.append("\\n\\nKeine einzelnen Quellenfehler gespeichert.")
+                details.append("\n\nKeine einzelnen Quellenfehler gespeichert.")
             }
             val report = details.toString().take(18000)
             AlertDialog.Builder(this)
