@@ -50,13 +50,10 @@ object NightRunCoordinator {
     fun startManual(context: Context): String? =
         startManual(context, 6L * 60L * 60L * 1000L, allowMobileData = false)
 
-    fun startManual(context: Context, requestedDurationMs: Long, allowMobileData: Boolean): String? {
-        val now = ZonedDateTime.now(zone)
-        if (now.hour in 0..5) return "Der geplante Nachtlauf läuft in diesem Zeitfenster bereits automatisch."
-        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis()
+    fun startManual(context: Context, requestedDurationMs: Long, allowMobileData: Boolean,
+        runVideo: Boolean = true, runResearch: Boolean = true, runImages: Boolean = true): String? {
         val requestedDuration = requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
-        val duration = minOf(requestedDuration, untilMidnight)
-        if (duration < 5L * 60L * 1000L) return "Bis zum geplanten Nachtlauf um 00:00 Uhr sind weniger als fünf Minuten übrig."
+        val duration = requestedDuration
         val startedAt = System.currentTimeMillis()
         val runId = "manual-unified-$startedAt"
         val error = UnifiedAutonomousTrainingCoordinator.start(
@@ -64,7 +61,10 @@ object NightRunCoordinator {
             durationMs = duration,
             nightRun = false,
             allowMobileData = allowMobileData,
-            requestedRunId = runId
+            requestedRunId = runId,
+            runVideo = runVideo,
+            runResearch = runResearch,
+            runImages = runImages
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("manual_pair_run_id", runId)
