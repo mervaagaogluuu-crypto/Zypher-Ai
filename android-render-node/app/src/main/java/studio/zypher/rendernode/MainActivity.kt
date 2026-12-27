@@ -830,24 +830,47 @@ class MainActivity : Activity() {
 
         val studioPage = scrollPage(studioContent)
 
-        // Minimal autonomous training page: no manual imports or per-source controls.
+        // Training page separates the scheduled overnight run from manual autonomous learning.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Autonomes Gesamttraining"))
+        trainingContent.addView(title("Training"))
+
+        val nightCard = card()
+        nightCard.addView(text("AKTIVES LERNEN ÜBER NACHT", 11f, 0xFF9BAAC0.toInt()))
+        nightCard.addView(text(
+            "Der automatische Lernlauf ist täglich für 00:00 bis 06:00 Uhr (Europe/Berlin) geplant. Er nutzt dieselben lokalen Trainingsdienste und Checkpoints wie das manuelle Lernen; deshalb laufen beide Modi nicht parallel.",
+            13f
+        ))
+        val nightPrefs = getSharedPreferences("zypher_night_run", MODE_PRIVATE)
+        val nightRunStatus = text(
+            when (nightPrefs.getString("status", "scheduled")) {
+                "running" -> "Nachtlauf: aktiv"
+                "completed" -> "Letzter Nachtlauf: abgeschlossen"
+                "partial_or_interrupted" -> "Letzter Nachtlauf: teilweise abgeschlossen"
+                else -> "Nachtlauf: täglich geplant · 00:00–06:00 Uhr"
+            }, 13f
+        )
+        nightCard.addView(nightRunStatus)
+        nightCard.addView(text(
+            "Der Zeitplan bleibt aktiv. Android kann den tatsächlichen Alarmstart abhängig von Energiesparregeln verzögern.",
+            12f, 0xFF9BAAC0.toInt()
+        ))
+        trainingContent.addView(nightCard)
+
         val onDeviceCard = card()
-        onDeviceCard.addView(text("BILDER · VIDEOS · KI-FORSCHUNG", 11f, 0xFF9BAAC0.toInt()))
+        onDeviceCard.addView(text("AUTONOMES LERNEN · MANUELL", 11f, 0xFF9BAAC0.toInt()))
         onDeviceCard.addView(text(
-            "Ein gemeinsamer autonomer Lauf recherchiert geeignete öffentliche Quellen, lernt lokal auf dem Gerät und aktualisiert die gespeicherten Checkpoints. Keine manuellen Importe.",
+            "Hier startest du unabhängig vom Nachtzeitplan genau die Lernbereiche, die du auswählst. Ein zweiter Lauf wird verhindert, solange ein anderer Modus dieselben Trainingsdienste oder Checkpoints verwendet.",
             13f
         ))
         onDeviceCard.addView(text(
-            "Maximal 2 GiB Medien pro Lauf · WLAN standardmäßig · mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Medien werden nach Verarbeitung oder Abbruch gelöscht; gelernte Gewichte, Checkpoints und Quellen-Nachweise bleiben erhalten.",
+            "Maximal 2 GiB Medien pro Lauf · WLAN standardmäßig · mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Medien werden nach Verarbeitung oder Abbruch gelöscht; gelernte Gewichte und Checkpoints bleiben erhalten.",
             12f
         ))
 
-        val trainingStatus = text("Bereit für autonomes Gesamttraining.", 13f)
+        val trainingStatus = text("Bereit für autonomes Lernen.", 13f)
         trainingStatusView = trainingStatus
         val trainingElapsed = text("Laufzeit: 00:00:00", 14f, 0xFFE6EDF7.toInt())
         trainingElapsedView = trainingElapsed
@@ -856,12 +879,12 @@ class MainActivity : Activity() {
             progress = 0
         }
         trainingProgressView = trainingProgress
-        val trainingDetail = text("KI-Forschung, Bildlernen und Videolernen starten gemeinsam.", 12f, 0xFF9BAAC0.toInt())
+        val trainingDetail = text("Noch kein manueller Lernlauf gestartet.", 12f, 0xFF9BAAC0.toInt())
         trainingDetailView = trainingDetail
         val trainingStorage = text("Gemeinsames Downloadbudget: 0 / 2.048 MB", 12f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
 
-        onDeviceCard.addView(action("AUTONOMES GESAMTTRAINING STARTEN") {
+        onDeviceCard.addView(action("AUTONOMES LERNEN STARTEN") {
             var selectedMinutes = 60
             val durationLabel = TextView(this).apply {
                 text = "Laufzeit: 1 Std. 0 Min."
@@ -897,14 +920,14 @@ class MainActivity : Activity() {
                 addView(mobileOption)
                 check(wifiOption.id)
             }
-            val videoChoice = android.widget.CheckBox(this).apply { text = "Videolernen"; isChecked = true }
-            val imageChoice = android.widget.CheckBox(this).apply { text = "Bildlernen"; isChecked = true }
+            val videoChoice = android.widget.CheckBox(this).apply { text = "Videotraining"; isChecked = true }
             val researchChoice = android.widget.CheckBox(this).apply { text = "KI-Forschung"; isChecked = true }
+            val imageChoice = android.widget.CheckBox(this).apply { text = "Bildtraining"; isChecked = true }
             val dialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
                 addView(TextView(this@MainActivity).apply {
-                    text = "KI-Forschung, Bildlernen und Videolernen laufen gemeinsam. Datenlimit: 2 GiB."
+                    text = "Wähle mindestens einen Lernbereich. Datenlimit: 2 GiB."
                     textSize = 15f
                 })
                 addView(durationLabel)
@@ -913,17 +936,24 @@ class MainActivity : Activity() {
                     text = "5 Minuten                                      6 Stunden"
                     textSize = 12f
                 })
-                addView(TextView(this@MainActivity).apply { text = "Lernbereiche einzeln auswählen:"; textSize = 14f })
+                addView(TextView(this@MainActivity).apply { text = "Lernbereiche:"; textSize = 14f })
                 addView(videoChoice)
-                addView(imageChoice)
                 addView(researchChoice)
+                addView(imageChoice)
                 addView(networkChoices)
             }
-            AlertDialog.Builder(this)
-                .setTitle("Autonomes Gesamttraining")
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Autonomes Lernen starten")
                 .setView(dialogContent)
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Jetzt starten") { _, _ ->
+                .setPositiveButton("Jetzt starten", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    if (!videoChoice.isChecked && !researchChoice.isChecked && !imageChoice.isChecked) {
+                        Toast.makeText(this, "Bitte mindestens einen Lernbereich auswählen.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                     val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
                     val error = NightRunCoordinator.startManual(
                         this, selectedMinutes.toLong() * 60_000L, allowMobileData,
@@ -932,19 +962,28 @@ class MainActivity : Activity() {
                         runImages = imageChoice.isChecked
                     )
                     if (error == null) {
+                        trainingStatus.text = "Startauftrag übergeben · Dienste werden geprüft …"
+                        trainingDetail.text = "Ausgewählt: " + listOfNotNull(
+                            "Video".takeIf { videoChoice.isChecked },
+                            "KI-Forschung".takeIf { researchChoice.isChecked },
+                            "Bild".takeIf { imageChoice.isChecked }
+                        ).joinToString(" · ")
                         startTrainingStatusPolling()
                         refreshOnDeviceStatus()
-                        val selected = listOfNotNull(
-                            "Videos".takeIf { videoChoice.isChecked },
-                            "Bilder".takeIf { imageChoice.isChecked },
-                            "KI-Forschung".takeIf { researchChoice.isChecked }
-                        ).joinToString(", ")
-                        Toast.makeText(this, "Training gestartet: $selected.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Startauftrag übergeben. Der tatsächliche Dienststatus wird geprüft.", Toast.LENGTH_LONG).show()
+                        dialog.dismiss()
                     } else {
-                        Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                        trainingStatus.text = "Start nicht erfolgt: $error"
+                        trainingDetail.text = "Es wurde kein erfolgreicher Start bestätigt."
+                        AlertDialog.Builder(this)
+                            .setTitle("Autonomes Lernen konnte nicht starten")
+                            .setMessage(error)
+                            .setPositiveButton("Schließen", null)
+                            .show()
                     }
                 }
-                .show()
+            }
+            dialog.show()
         })
 
         val stopTrainingButton = action("GESAMTTRAINING STOPPEN") {
@@ -1290,6 +1329,11 @@ class MainActivity : Activity() {
         })
 
         trainingContent.addView(onDeviceCard)
+        onDeviceCard.addView(trainingStatus)
+        onDeviceCard.addView(trainingElapsed)
+        onDeviceCard.addView(trainingProgress)
+        onDeviceCard.addView(trainingDetail)
+        onDeviceCard.addView(trainingStorage)
         refreshOnDeviceStatus()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"
