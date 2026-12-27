@@ -40,7 +40,24 @@ class ResearchRunService : Service() {
                 .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
                 .apply()
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
-            if (!running) stopSelf(startId)
+            if (!running) {
+                val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                runPrefs.edit().putString("status", "stopped_partial")
+                    .putInt("progress", 0)
+                    .putString("message", "Kein aktiver Forschungsworker; Abbruchsignal abgeschlossen.")
+                    .putLong("finished_at", System.currentTimeMillis()).apply()
+                val combinedPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                if (combinedPrefs.getString("status", "") == "cancelling") {
+                    combinedPrefs.edit().putString("status", "paused")
+                        .putString("title", "Autonomes Gesamttraining gestoppt")
+                        .putString("message", "Beide Worker sind beendet; bestätigte Modell-Checkpoints bleiben erhalten.")
+                        .putInt("progress", 0)
+                        .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                        .apply()
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (!running) {
