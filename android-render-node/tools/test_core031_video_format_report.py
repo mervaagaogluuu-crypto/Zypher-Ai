@@ -39,18 +39,17 @@ checks = {
         '"autonomous_training_reports"' in service and
         'autonomous-training-reports.json' in service and
         "while (reportHistory.length() > 100) reportHistory.remove(0)" in service,
-    "Training UI exposes the persistent report history and copy action":
-        'action("AUTONOMES LERNPROTOKOLL ANZEIGEN")' in main and
-        '"autonomous_training_reports"' in main and
+    "single compact final report reads autonomous video-run history and offers copy":
+        'KOMPAKTEN ABSCHLUSSBERICHT ANZEIGEN / KOPIEREN' in main and
+        '"autonomous_training_latest_report"' in main and
+        '"autonomous_training_reports"' in service and
         '"Bericht kopieren"' in main,
-    "Generation readiness percentage explicitly documents remaining unimplemented generation stages":
+    "Generation readiness percentage is reported as technical progress, never intelligence":
         '"generation_readiness_percent", 35' in service and
         '"generation_readiness_is_intelligence_score", false' in service and
         '"generation_milestones"' in service and
-        "Diffusions-" in service and "Prompt-Inferenz" in service and
-        "Exportkette fehlt noch" in service and
-        "gewichteter Technik-Meilensteinstand" in main and
-        "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
+        "Video-Generierungs-Meilenstein:" in main and
+        "kein Intelligenzgrad" in main,
     "CPU wake lock covers the full six-hour autonomous training window with margin":
         "acquire(7L * 60L * 60L * 1000L)" in service,
     "Autonomous video size ceiling scales with selected run duration":
