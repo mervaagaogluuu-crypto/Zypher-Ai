@@ -27,6 +27,7 @@ internal class AutonomousImageTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
     private var thread: Thread? = null
+    @Volatile private var activeConnection: HttpURLConnection? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
@@ -47,6 +48,7 @@ internal class AutonomousImageTrainingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             cancelled.set(true)
+            activeConnection?.disconnect()
             thread?.interrupt()
             prefs.edit().putString("status", "stopping").apply()
             if (!active) {
@@ -271,11 +273,12 @@ internal class AutonomousImageTrainingService : Service() {
 
     private fun downloadImage(url: String, target: File, runId: String) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
+            connectTimeout = 8_000
+            readTimeout = 12_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "ZypherAI/1.0 (on-device licensed media ingestion)")
         }
+        activeConnection = connection
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
@@ -309,16 +312,18 @@ internal class AutonomousImageTrainingService : Service() {
             }
             if (target.length() < 128L) throw IllegalStateException("Bilddatei ist leer oder unvollständig.")
         } finally {
+            if (activeConnection === connection) activeConnection = null
             connection.disconnect()
         }
     }
 
     private fun readText(url: String, maxBytes: Int): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
+            connectTimeout = 8_000
+            readTimeout = 12_000
             setRequestProperty("User-Agent", "ZypherAI/1.0")
         }
+        activeConnection = connection
         try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Commons-Katalog HTTP ${connection.responseCode}")
             val output = java.io.ByteArrayOutputStream()
@@ -332,7 +337,10 @@ internal class AutonomousImageTrainingService : Service() {
                 }
             }
             return String(output.toByteArray(), Charsets.UTF_8)
-        } finally { connection.disconnect() }
+        } finally {
+            if (activeConnection === connection) activeConnection = null
+            connection.disconnect()
+        }
     }
 
     private fun networkAllowed(allowMobile: Boolean): Boolean {
@@ -375,6 +383,7 @@ internal class AutonomousImageTrainingService : Service() {
 
     override fun onDestroy() {
         cancelled.set(true)
+        activeConnection?.disconnect()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
