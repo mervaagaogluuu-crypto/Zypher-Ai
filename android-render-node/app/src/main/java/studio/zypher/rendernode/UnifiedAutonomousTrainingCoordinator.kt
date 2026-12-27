@@ -262,6 +262,15 @@ internal object UnifiedAutonomousTrainingCoordinator {
         )
         if (states.any { it !in terminal }) return
         val wasStopped = unified.getBoolean("stop_requested", false)
+        val cleanupReady = (!runVideo || video.getString("last_cleanup_status", "") == "completed") &&
+            (!runImages || image.getString("last_cleanup_status", "") == "completed")
+        if (wasStopped && !cleanupReady) {
+            unified.edit().putString("status", "stopping")
+                .putString("phase", "Worker beendet · temporäre Dateien werden erneut geprüft")
+                .putString("last_error", "Der Stopp bleibt offen, bis die temporäre Datei-Bereinigung bestätigt ist.")
+                .apply()
+            return
+        }
         val successful = (!runVideo || video.getString("status", "") == "completed") &&
             (!runResearch || research.getString("status", "") == "completed") &&
             (!runImages || (image.getString("status", "") == "completed" && image.getInt("images_processed", 0) > 0))
