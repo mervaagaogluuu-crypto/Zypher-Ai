@@ -624,8 +624,9 @@ class MainActivity : Activity() {
             views.details.text = details
         }
 
-        val videoBytes = video.getLong("downloaded_media_bytes", video.getLong("downloaded_bytes", 0L))
-        val imageBytes = image.getLong("downloaded_media_bytes", image.getLong("downloaded_bytes", 0L))
+        val unifiedDownloads = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+        val videoBytes = unifiedDownloads.getLong("downloaded_media_bytes_video", 0L)
+        val imageBytes = unifiedDownloads.getLong("downloaded_media_bytes_image", 0L)
         val videoDetails = buildString {
             append("Quellen: ").append(video.getInt("autonomous_videos_trained", 0)).append(" gelernt · ")
                 .append(video.getInt("autonomous_videos_skipped", 0)).append(" übersprungen · ")
