@@ -16,6 +16,11 @@ checks = {
         and "PublicWebMediaCatalog.saveSeeds(filesDir" in activity,
     "bootstrap URLs are normalized, deduplicated and bounded":
         "normalizePublicUrl(it)" in catalog and ".distinct().take(50)" in catalog,
+    "media discovery falls back to dynamically discovered research URLs when no manual seeds exist":
+        "loadResearchBootstrapSeeds(filesDir)" in catalog
+        and 'File(researchRoot, "research-catalog.json")' in catalog
+        and 'File(researchRoot, "discovery-frontier.json")' in catalog
+        and "normalizePublicUrl(item.optString(\"url\"))" in catalog,
     "image learning uses the provider-neutral persisted crawler":
         "PublicWebMediaCatalog.discoverImages(filesDir" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
