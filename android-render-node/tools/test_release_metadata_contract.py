@@ -35,3 +35,11 @@ print(f"PASS · Gradle and visible UI derive from APP_VERSION={metadata['APP_VER
 print("PASS · CI uses release metadata dynamically for APK verification")
 print("PASS · release branches use stable feat/**, feature/** and fix/** globs")
 print("Zypher release metadata contract PASS · 4 groups")
+
+assert 'getByName("release")' in GRADLE
+assert 'signingConfig = signingConfigs.getByName("debug")' in GRADLE
+assert "assembleRelease" in WORKFLOW
+assert "zypher-render-node-release" in WORKFLOW
+assert "app-release.apk" in WORKFLOW
+
+print("PASS · signed sideloadable release variant uses the persistent update key")
