@@ -74,9 +74,6 @@ def main() -> None:
         "discovery.bootstrapRequired",
         "discovery.errors.forEach",
         "PublicWebMediaCatalog.openPublicConnection",
-        "publicDomainVerified",
-        "licenseNeedsAttribution",
-        "attributionPresent",
         "cancelled.get()",
         "activeConnection?.disconnect()",
         "consumeMediaBytes",
@@ -91,6 +88,22 @@ def main() -> None:
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
+    # License metadata is provenance only, never a discovery or ingestion gate.
+    require(IMAGE, (
+        'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
+        'if (!imageUrl.startsWith("https://") || imageUrl in seen)',
+        '.put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())',
+        '.put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())',
+    ), "public image metadata remains optional provenance")
+    for obsolete_license_gate in (
+        "publicDomainVerified",
+        "licenseNeedsAttribution",
+        "attributionPresent",
+        "recognizedLicense",
+        "restrictive",
+        "ccLicenseUrlMatches",
+    ):
+        assert obsolete_license_gate not in IMAGE, obsolete_license_gate
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
