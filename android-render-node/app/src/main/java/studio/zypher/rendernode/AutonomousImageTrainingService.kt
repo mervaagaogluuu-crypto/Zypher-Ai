@@ -204,7 +204,7 @@ internal class AutonomousImageTrainingService : Service() {
                 val licensePath = licenseUri?.path?.trimEnd('/')
                 val ccLicenseUrlMatches = when {
                     normalizedLicense.startsWith("CC0") ->
-                        licenseHost == "creativecommons.org" && licensePath?.startsWith("/publicdomain/zero/") == true
+                        licenseHost == "creativecommons.org" && licensePath == "/publicdomain/zero/1.0"
                     normalizedLicense.startsWith("CC BY-SA") ->
                         licenseVersion != null && licenseHost == "creativecommons.org" &&
                             licensePath == "/licenses/by-sa/$licenseVersion"
