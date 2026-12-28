@@ -412,6 +412,9 @@ jobs:
           test "$(sha256sum "$VULKAN_REPORT/libvulkan_backend.a" | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 "$VULKAN_REPORT/vulkan-backend-sha256.txt")"
           echo "Verified arm64 ExecuTorch JNI runtime, separately hashed Vulkan backend archive, ETDump API, TrainingModule, SGD, and native training JNI implementation."
       - name: Run executable crawler policy unit tests
+        env:
+          ZYPHER_DEBUG_STORE_PASSWORD: ${{ secrets.ZYPHER_DEBUG_STORE_PASSWORD }}
+          ZYPHER_DEBUG_KEY_PASSWORD: ${{ secrets.ZYPHER_DEBUG_KEY_PASSWORD }}
         run: gradle -p android-render-node :app:testDebugUnitTest
       - name: Build signed debug and release APKs
         env:
