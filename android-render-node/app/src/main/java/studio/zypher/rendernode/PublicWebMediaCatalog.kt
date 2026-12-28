@@ -248,9 +248,9 @@ internal object PublicWebMediaCatalog {
 
         override fun getContentLengthLong(): Long {
             connect()
-            val bodyLength = response!!.body?.contentLength() ?: -1L
-            return if (bodyLength >= 0L) bodyLength
-            else response!!.header("Content-Length")?.toLongOrNull() ?: -1L
+            val headerLength = response!!.header("Content-Length")?.toLongOrNull()
+            if (headerLength != null && headerLength >= 0L) return headerLength
+            return response!!.body?.contentLength() ?: -1L
         }
 
         override fun setRequestMethod(method: String) {
@@ -546,7 +546,7 @@ internal object PublicWebMediaCatalog {
         }
         return mediaUrls.mapNotNull { (raw, _) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
-            if (!isPublicHttpsUrl(mediaUrl)) return@mapNotNull null
+            if (!isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl)) return@mapNotNull null
             val mime = when {
                 mediaUrl.substringBefore('?').endsWith(".webm", true) -> "video/webm"
                 mediaUrl.substringBefore('?').endsWith(".ogv", true) || mediaUrl.substringBefore('?').endsWith(".ogg", true) -> "video/ogg"
