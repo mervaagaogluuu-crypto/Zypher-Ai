@@ -200,16 +200,18 @@ internal class AutonomousImageTrainingService : Service() {
                 val licenseVersion = Regex("^CC BY(?:-SA)? (1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)(?:\\b|$)")
                     .find(normalizedLicense)?.groupValues?.get(1)
                 val licenseUri = runCatching { java.net.URI(normalizedLicenseUrl) }.getOrNull()
+                val licenseScheme = licenseUri?.scheme?.lowercase(Locale.ROOT)
                 val licenseHost = licenseUri?.host?.lowercase(Locale.ROOT)
                 val licensePath = licenseUri?.path?.trimEnd('/')
                 val ccLicenseUrlMatches = when {
                     normalizedLicense.startsWith("CC0") ->
-                        licenseHost == "creativecommons.org" && licensePath == "/publicdomain/zero/1.0"
+                        licenseScheme == "https" && licenseHost == "creativecommons.org" &&
+                            licensePath == "/publicdomain/zero/1.0"
                     normalizedLicense.startsWith("CC BY-SA") ->
-                        licenseVersion != null && licenseHost == "creativecommons.org" &&
+                        licenseVersion != null && licenseScheme == "https" && licenseHost == "creativecommons.org" &&
                             licensePath == "/licenses/by-sa/$licenseVersion"
                     normalizedLicense.startsWith("CC BY") ->
-                        licenseVersion != null && licenseHost == "creativecommons.org" &&
+                        licenseVersion != null && licenseScheme == "https" && licenseHost == "creativecommons.org" &&
                             licensePath == "/licenses/by/$licenseVersion"
                     else -> false
                 }
