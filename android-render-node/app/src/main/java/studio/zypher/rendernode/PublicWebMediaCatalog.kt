@@ -324,7 +324,11 @@ internal object PublicWebMediaCatalog {
 
     fun discoverImages(filesDir: File, maxCandidates: Int = 500): Discovery<JSONObject> {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
-        return Discovery(crawl.items.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
+        val permitted = crawl.items.filter {
+            isReusableLicense(it.license, it.licenseUrl, it.creator, it.copyrighted) &&
+                isAllowedByRobots(it.mediaUrl)
+        }
+        return Discovery(permitted.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited)
     }
 
@@ -333,7 +337,8 @@ internal object PublicWebMediaCatalog {
             maxCandidates = 500, mediaKind = "video")
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
-            if (!isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted)) return@mapNotNull null
+            if (!isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted) ||
+                !isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
             val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
             if (size == null) {
                 sizeErrors += "Videogröße nicht verifizierbar oder über dem Limit: " + item.mediaUrl.take(180)
