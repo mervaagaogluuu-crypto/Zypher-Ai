@@ -6,9 +6,49 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
+    @Test
+    fun pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname() {
+        val hostname = "zypher-pinned-test.invalid"
+        val heldCertificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName(hostname)
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder()
+            .heldCertificate(heldCertificate)
+            .build()
+        val clientCertificates = HandshakeCertificates.Builder()
+            .addTrustedCertificate(heldCertificate.certificate)
+            .build()
+        val server = MockWebServer()
+        server.useHttps(serverCertificates.sslSocketFactory(), false)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("pinned-ok"))
+        server.start()
+        var connection: java.net.HttpURLConnection? = null
+        try {
+            val url = "https://$hostname:${server.port}/pinned-check"
+            connection = PublicWebMediaCatalog.newPinnedConnectionForTest(
+                url,
+                listOf(InetAddress.getByName("127.0.0.1")),
+                clientCertificates.sslSocketFactory(),
+                clientCertificates.trustManager
+            )
+            assertEquals(200, connection.responseCode)
+            assertEquals("pinned-ok", connection.inputStream.bufferedReader().use { it.readText() })
+            val request = server.takeRequest()
+            assertEquals("/pinned-check", request.path)
+            assertTrue(request.getHeader("Host").orEmpty().startsWith(hostname))
+        } finally {
+            connection?.disconnect()
+            server.shutdown()
+        }
+    }
+
     @Test
     fun normalizationPreservesEncodedPathAndQueryOctets() {
         val normalized = PublicWebMediaCatalog.normalizePublicUrl(
