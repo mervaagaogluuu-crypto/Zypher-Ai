@@ -1236,6 +1236,22 @@ class MainActivity : Activity() {
                 append("Videolernen\n")
                 append("Videos gelernt/übersprungen/Fehler: ").append(video.optInt("videosTrained")).append(" / ")
                     .append(video.optInt("videosSkipped")).append(" / ").append(video.optInt("failures")).append("\n")
+                append("Katalogseiten/Kandidaten/Downloadversuche: ").append(video.optInt("catalogSearchPages"))
+                    .append(" / ").append(video.optInt("catalogCandidatesFound")).append(" / ")
+                    .append(video.optInt("downloadAttempts")).append("\n")
+                val videoFailures = video.optJSONArray("failureDetails") ?: JSONArray()
+                append("Videofehlerdetails (").append(videoFailures.length()).append("):\n")
+                for (i in 0 until minOf(videoFailures.length(), 20)) {
+                    val failure = videoFailures.optJSONObject(i) ?: continue
+                    append("• ").append(failure.optString("title", failure.optString("id", "Unbekannte Quelle")))
+                        .append(" · ").append(failure.optString("source", "Quelle unbekannt"))
+                        .append(" · ").append(failure.optString("exceptionClass", "Fehler"))
+                        .append(": ").append(failure.optString("message", "Keine Fehlermeldung")).append("\n")
+                }
+                if (videoFailures.length() == 0 && video.optString("lastFailure").isNotBlank()) {
+                    append("Letzter Videofehler: ").append(video.optString("lastFailure")).append("\n")
+                }
+                if (video.optBoolean("failureDetailsTruncated")) append("Weitere Videofehler wurden gekürzt.\n")
                 append("Frames analysiert: ").append(video.optInt("framesProcessed")).append("\n")
                 append("Lernschritte: ").append(video.optLong("trainingStepsBefore")).append(" → ")
                     .append(video.optLong("trainingSteps")).append(" (+").append(video.optLong("trainingStepsDelta")).append(")\n")
