@@ -78,6 +78,7 @@ android {
 dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
 
     // CI builds this exact ExecuTorch 1.5.1 AAR with Vulkan + ETDump enabled.
     implementation(files("libs/executorch.aar"))
