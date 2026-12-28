@@ -198,6 +198,8 @@ object ResearchEngine {
         val reviewed = linkedMapOf<String, Candidate>()
         val errors = linkedSetOf<String>()
         val knownSourceIds = linkedSetOf<String>()
+        val knownSourceRecords = linkedMapOf<String, JSONObject>()
+        val knownEncountered = linkedMapOf<String, JSONObject>()
         val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
         if (catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
@@ -205,7 +207,11 @@ object ResearchEngine {
                 val item = previous.optJSONObject(index) ?: continue
                 val provider = item.optString("provider")
                 val id = item.optString("id")
-                if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
+                if (provider.isNotBlank() && id.isNotBlank()) {
+                    val key = "$provider:$id"
+                    knownSourceIds += key
+                    knownSourceRecords[key] = JSONObject(item.toString())
+                }
             }
         }
         var skippedKnown = 0
@@ -278,8 +284,9 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
-                .put("sourcesAlreadyKnown", skippedKnown)
+                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson().put("processingStatus", "new_candidate")) } })
+                .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
+                .put("sourcesAlreadyKnown", knownEncountered.size)
                 .put("sourcesRejected", candidates.count { it.licenseStatus == "REJECTED" })
                 .put("sourcesRequiringLicenseReview", reviewCount)
                 .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
@@ -336,7 +343,7 @@ object ResearchEngine {
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
-                            skippedKnown++
+                            knownSourceRecords[key]?.let { knownEncountered.putIfAbsent(key, JSONObject(it.toString())) }
                         } else {
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
