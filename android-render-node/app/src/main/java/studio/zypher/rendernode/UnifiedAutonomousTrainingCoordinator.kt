@@ -1,5 +1,6 @@
 package studio.zypher.rendernode
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import org.json.JSONObject
@@ -102,6 +103,60 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .coerceIn(32L * 1024L * 1024L, MAX_MEDIA_BYTES)
     }
 
+    /**
+     * Recover a persisted manual run after Android has killed the app process.
+     * A run is orphaned only when none of its selected foreground services is
+     * registered with ActivityManager. Durable model/checkpoint files are untouched.
+     */
+    fun reconcileOrphanedRun(context: Context): Boolean {
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val runId = unified.getString("run_id", "").orEmpty()
+        if (runId.isBlank() || unified.getString("mode", "") != "manual" ||
+            unified.getString("status", "") !in activeStates) return false
+
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        @Suppress("DEPRECATION")
+        val runningServices = manager.getRunningServices(Int.MAX_VALUE)
+            .mapNotNull { it.service?.className }.toSet()
+        val selected = listOf(
+            "selected_video" to OnDeviceVideoTrainingService::class.java.name,
+            "selected_research" to ResearchRunService::class.java.name,
+            "selected_images" to AutonomousImageTrainingService::class.java.name
+        )
+        if (selected.any { (key, serviceName) ->
+                unified.getBoolean(key, false) && serviceName in runningServices
+            }) return false
+
+        val endedAt = android.os.SystemClock.elapsedRealtime()
+        val workers = listOf(
+            "selected_video" to "zypher_ondevice_training",
+            "selected_research" to "zypher_research_runs",
+            "selected_images" to "zypher_autonomous_image_training"
+        )
+        workers.forEach { (selectedKey, prefsName) ->
+            if (unified.getBoolean(selectedKey, false)) {
+                context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+                    .putString("status", "interrupted_partial")
+                    .putInt("progress", 0)
+                    .putString("message", "Verwaister Lauf nach Prozessende erkannt; neuer Start ist freigegeben.")
+                    .putString("phase", "Unterbrochener Lauf bereinigt")
+                    .putLong("run_finished_elapsed_ms", endedAt)
+                    .apply()
+            }
+        }
+        unified.edit()
+            .putBoolean("stop_requested", true)
+            .putString("status", "interrupted_partial")
+            .putString("phase", "Verwaister Lauf nach App-Prozessende erkannt")
+            .putString("last_error", "Der vorherige App-Prozess wurde beendet, ohne den Lauf final zu markieren.")
+            .putLong("finished_at_epoch_ms", System.currentTimeMillis())
+            .putLong("finished_at_elapsed_ms", endedAt)
+            .apply()
+        runCatching { writeCompactReport(context, runId, false) }
+        return true
+    }
+
     fun start(
         context: Context,
         durationMs: Long,
@@ -112,6 +167,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         runResearch: Boolean = true,
         runImages: Boolean = true
     ): String? {
+        reconcileOrphanedRun(context)
         if (!runVideo && !runResearch && !runImages) return "Bitte einen Lernbereich auswählen."
         if (nightRun) return "Automatische Nachtläufe sind deaktiviert."
         val videoPrefs = context.getSharedPreferences("zypher_ondevice_training", Context.MODE_PRIVATE)
@@ -242,48 +298,6 @@ internal object UnifiedAutonomousTrainingCoordinator {
         }
     }
 
-
-    /**
-     * Emergency-only hard abort. Persist the terminal marker first, request service shutdown,
-     * then terminate this app process so no in-process worker thread can continue running.
-     * Checkpoints and learned weights are deliberately untouched.
-     */
-    fun forceStop(context: Context) {
-        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val runId = unified.getString("run_id", "").orEmpty()
-        unified.edit()
-            .putBoolean("stop_requested", true)
-            .putBoolean("force_abort_requested", true)
-            .putString("status", "force_aborted")
-            .putString("phase", "Erzwungener Abbruch · App-Prozess wird beendet")
-            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
-            .apply()
-        listOf(
-            "zypher_ondevice_training",
-            "zypher_research_runs",
-            "zypher_autonomous_image_training"
-        ).forEach { name ->
-            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
-                .putString("status", "force_aborted")
-                .putInt("progress", 0)
-                .putString("phase", "Durch erzwungenen Abbruch beendet")
-                .putLong("force_aborted_at", System.currentTimeMillis())
-                .apply()
-        }
-        runCatching {
-            context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
-        }
-        runCatching {
-            context.stopService(Intent(context, ResearchRunService::class.java))
-        }
-        runCatching {
-            context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
-        }
-        if (runId.isNotBlank()) {
-            unified.edit().putString("force_aborted_run_id", runId).apply()
-        }
-        android.os.Process.killProcess(android.os.Process.myPid())
-    }
 
     fun tryFinalizeManual(context: Context, runId: String) {
         val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
