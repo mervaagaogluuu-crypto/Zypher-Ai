@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 source = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
+catalog = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 
 checks = {
     "provider-neutral web discovery replaces named source adapters": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source,
@@ -13,8 +14,23 @@ checks = {
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
     "network responses remain bounded and time-limited": "MAX_RESPONSE_BYTES" in source and "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
-    "robots.txt disallow rules are respected": "robotsAllowed(address)" in source and "robots.txt" in source and "Disallow:" in source,
-    "private and local network destinations are blocked": "InetAddress.getAllByName" in source and "Private or local network destinations are blocked" in source,
+    # ResearchEngine delegates network policy to PublicWebMediaCatalog. Validate the
+    # complete call chain instead of requiring duplicate guards in the caller.
+    "robots.txt disallow rules are respected": (
+        "PublicWebMediaCatalog.openPublicConnection(" in source
+        and "fun isAllowedByRobots(address: String)" in catalog
+        and "if (!isAllowedByRobots(current))" in catalog
+        and 'fetchText("$origin/robots.txt", checkRobots = false)' in catalog
+        and 'key == "disallow"' in catalog
+    ),
+    "private and local network destinations are blocked": (
+        "PublicWebMediaCatalog.openPublicConnection(" in source
+        and "private fun newPinnedConnection(" in catalog
+        and "resolvePublicAddresses(uri.host)" in catalog
+        and "InetAddress.getAllByName(host)" in catalog
+        and "addresses.all(::isGloballyRoutable)" in catalog
+        and "Private, reservierte oder lokale Netzwerkziele sind blockiert." in catalog
+    ),
     "research engine is native Kotlin in the Android app": "object ResearchEngine" in source,
     "HTML titles and descriptions are extracted as source metadata": "<title" in source and "og:description" in source,
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,

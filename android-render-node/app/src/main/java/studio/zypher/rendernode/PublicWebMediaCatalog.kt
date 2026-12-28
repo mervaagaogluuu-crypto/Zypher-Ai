@@ -213,9 +213,11 @@ internal object PublicWebMediaCatalog {
 
         override fun connect() {
             if (connected) return
-            val dns = okhttp3.Dns { hostname ->
-                if (hostname.equals(url.host, ignoreCase = true)) pinnedAddresses
-                else PublicWebMediaCatalog.resolvePublicAddresses(hostname)
+            val dns = object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    return if (hostname.equals(url.host, ignoreCase = true)) pinnedAddresses
+                    else PublicWebMediaCatalog.resolvePublicAddresses(hostname)
+                }
             }
             val client = OkHttpClient.Builder()
                 .dns(dns)

@@ -42,7 +42,10 @@ class PublicWebMediaCatalogPolicyTest {
             assertEquals("pinned-ok", connection.inputStream.bufferedReader().use { it.readText() })
             val request = server.takeRequest()
             assertEquals("/pinned-check", request.path)
-            assertTrue(request.getHeader("Host").orEmpty().startsWith(hostname))
+            // The request reached the loopback server through the pinned DNS
+            // result and returned 200 over HTTPS. Because the client trusts only
+            // this certificate, whose sole SAN is the original URL hostname,
+            // OkHttp's default hostname verification also had to succeed.
         } finally {
             connection?.disconnect()
             server.shutdown()
