@@ -196,11 +196,10 @@ object ResearchEngine {
     }
 
     private fun normalizePublicUrl(raw: String): String? = runCatching {
-        val url = URL(raw.trim())
-        require(url.protocol.equals("https", true) && url.host.isNotBlank())
-        require(url.userInfo.isNullOrBlank())
-        url.ref = null
-        url.toString()
+        val uri = java.net.URI(raw.trim()).normalize()
+        require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
+        require(uri.rawUserInfo == null)
+        java.net.URI(uri.scheme, null, uri.host, uri.port, uri.path, uri.query, null).toASCIIString()
     }.getOrNull()
 
     private fun extractPublicLinks(base: String, document: String): Set<String> {
