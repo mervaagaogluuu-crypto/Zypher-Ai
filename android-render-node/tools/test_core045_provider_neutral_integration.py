@@ -7,6 +7,7 @@ catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 video = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
+gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
     "user can manage public HTTPS bootstrap URLs from the Training screen":
@@ -33,7 +34,7 @@ checks = {
         "isReusableLicense(item.license" in catalog and "NON-COMMERCIAL" in catalog
         and "NO DERIVATIVES" in catalog,
     "crawler respects robots policy and blocks private network targets":
-        "robotsAllowed(pageUrl)" in catalog and "requirePublicHost(uri.host)" in catalog
+        "isAllowedByRobots(pageUrl)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
         and "isSiteLocalAddress" in catalog,
     "image provenance preserves the actual discovered source page": 
         'page.optString("sourcePage")' in image and "Wikimedia Commons" not in image,
@@ -75,6 +76,18 @@ checks = {
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
+    "OkHttp dependency is present for deterministic DNS pinning":
+        'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
+    "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
+        "status != null && status in 400..499 && status != 429" in catalog
+        and "pattern = \"/\"" in catalog,
+    "IPv6 special-use ranges are excluded from public destinations":
+        "only global-unicast 2000::/3" in catalog
+        and "6to4 can embed private IPv4 destinations" in catalog,
+    "pinned connections are released from the shared active-request registry":
+        "disconnectPublicConnection(connection)" in image
+        and "disconnectPublicConnection(connection)" in video
+        and "disconnectPublicConnection(connection)" in research,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
