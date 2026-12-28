@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentHashMap
  * It never downloads model weights or executes source code. All network responses are bounded.
  */
 object ResearchEngine {
-    private const val MAX_RESPONSE_BYTES = 1_500_000
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
@@ -548,14 +547,12 @@ object ResearchEngine {
             require(mime.isBlank() || mime.contains("html") || mime.contains("xml") || mime.startsWith("text/")) {
                 "Unsupported public document type"
             }
-            if (connection.contentLengthLong > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
                     output.write(buffer, 0, count)
                 }
             }
