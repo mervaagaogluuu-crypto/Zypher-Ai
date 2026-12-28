@@ -45,6 +45,10 @@ if "versionCode = zypherVersionCode" not in GRADLE or "versionName = zypherAppVe
     errors.append("Gradle versionCode/versionName are not sourced from release.properties")
 if 'buildConfigField("String", "CORE_VERSION"' not in GRADLE:
     errors.append("Gradle does not generate BuildConfig.CORE_VERSION from central metadata")
+if 'getByName("release")' not in GRADLE or 'signingConfig = signingConfigs.getByName("debug")' not in GRADLE:
+    errors.append("Release APK is not configured with the persistent update signing key")
+if "assembleRelease" not in WORKFLOW or "zypher-render-node-release" not in WORKFLOW:
+    errors.append("Workflow does not build and upload the signed release APK")
 if "BuildConfig.CORE_VERSION" not in MAIN:
     errors.append("The visible Core label is not sourced from BuildConfig.CORE_VERSION")
 for pattern in ["'feat/**'", "'feature/**'", "'fix/**'"]:
