@@ -51,11 +51,11 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "https://commons.wikimedia.org/w/api.php",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)",
         "LicenseShortName",
-        "searchCohorts",
-        "gsroffset=$pageOffset",
-        "searchQuery",
+        "provider-neutral public HTTPS seed graph",
+        "No fixed providers or subject cohorts are privileged by the training service.",
+        "discovery.pagesVisited",
         "candidatesFound",
         "publishProgress(index)",
         '"images_skipped", skipped',
@@ -69,8 +69,10 @@ def main() -> None:
         "licenseVersion",
         'licenseScheme == "https"',
         "ccLicenseUrlMatches",
-        "commonsRequestLock",
-        "openCommonsConnection",
+        "discovery.linksQueued",
+        "discovery.bootstrapRequired",
+        "discovery.errors.forEach",
+        "PublicWebMediaCatalog.openPublicConnection",
         "publicDomainVerified",
         "licenseNeedsAttribution",
         "attributionPresent",
@@ -151,6 +153,10 @@ def main() -> None:
         "EIGENES TESTBILD IMPORTIEREN",
         "WEITERE IMPORTOPTIONEN ANZEIGEN",
         "ÖFFENTLICHE KI-FORSCHUNG STARTEN",
+        "https://commons.wikimedia.org/w/api.php",
+        "searchCohorts",
+        "gsroffset=$pageOffset",
+        "openCommonsConnection",
     ):
         assert forbidden not in ACTIVITY, forbidden
     require(MANIFEST, (
