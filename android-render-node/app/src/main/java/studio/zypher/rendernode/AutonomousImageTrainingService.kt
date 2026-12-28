@@ -22,7 +22,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Autonomous, license-gated public-web image ingestion and on-device prototype training. */
+/** Autonomous public-web image ingestion with provenance-only license metadata and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
