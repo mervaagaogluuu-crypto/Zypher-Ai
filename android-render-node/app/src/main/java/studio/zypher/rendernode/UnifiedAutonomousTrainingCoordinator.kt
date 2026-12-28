@@ -272,6 +272,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
 
     fun stop(context: Context) {
         val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stoppingRunId = unified.getString("run_id", "").orEmpty()
         unified.edit()
             .putBoolean("stop_requested", true)
             .putString("status", "stopping")
@@ -288,15 +289,18 @@ internal object UnifiedAutonomousTrainingCoordinator {
         }
         if (unified.getBoolean("selected_video", false)) runCatching {
             context.startService(Intent(context, OnDeviceVideoTrainingService::class.java)
-                .setAction(OnDeviceVideoTrainingService.ACTION_STOP))
+                .setAction(OnDeviceVideoTrainingService.ACTION_STOP)
+                .putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, stoppingRunId))
         }
         if (unified.getBoolean("selected_research", false)) runCatching {
             context.startService(Intent(context, ResearchRunService::class.java)
-                .setAction(ResearchRunService.ACTION_STOP))
+                .setAction(ResearchRunService.ACTION_STOP)
+                .putExtra(ResearchRunService.EXTRA_RUN_ID, stoppingRunId))
         }
         if (unified.getBoolean("selected_images", false)) runCatching {
             context.startService(Intent(context, AutonomousImageTrainingService::class.java)
-                .setAction(AutonomousImageTrainingService.ACTION_STOP))
+                .setAction(AutonomousImageTrainingService.ACTION_STOP)
+                .putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, stoppingRunId))
         }
 
         // If a worker ignores its cooperative stop request, ask Android to destroy
