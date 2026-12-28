@@ -365,7 +365,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         if ((runVideo && video.getString("run_id", "") != runId) ||
             (runResearch && research.getString("run_id", "") != runId) ||
             (runImages && image.getString("run_id", "") != runId)) return
-        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted", "not_selected")
+        val terminal = setOf("completed", "completed_without_training", "completed_without_learning", "paused", "partial", "stopped_partial", "interrupted_partial", "failed", "failed_partial", "budget_exhausted", "blocked_bootstrap_required", "not_selected")
         val states = listOfNotNull(
             video.getString("status", "").takeIf { runVideo },
             research.getString("status", "").takeIf { runResearch },
