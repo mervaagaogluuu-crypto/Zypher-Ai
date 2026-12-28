@@ -21,6 +21,10 @@ checks = {
     "research metadata is persisted atomically on device": "AtomicFile(destination)" in source and '"research-catalog.json"' in source,
     "engine never downloads weights or executes candidate code": "metadata_plus_licensed_abstract_corpus" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
     "provider results are deduplicated": "distinctBy" in source,
+    "GitHub discovery advances through persisted pages": "githubPage" in source and "per_page=$limit&page=$page" in source,
+    "Hugging Face discovery advances through persisted offsets": "huggingFaceOffset" in source and "&offset=$offset" in source,
+    "OpenAlex discovery advances through persisted pages": "openAlexPage" in source and "&page=$page&select=" in source,
+    "provider pagination state is atomically persisted between runs": "discovery-state.json" in source and "stateAtomic.finishWrite(stateStream)" in source,
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
     "timed research writes durable per-run reports": '"zypher-research/$reportSubdirectory"' in source and '"research-$startedWall.json"' in source,
