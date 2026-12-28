@@ -25,7 +25,6 @@ object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
-    private val robotsDisallowCache = ConcurrentHashMap<String, List<String>>()
 
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { connection -> runCatching { connection.disconnect() } }
@@ -126,7 +125,7 @@ object ResearchEngine {
         var discoveredLinks = 0
         for (address in batch) {
             runCatching {
-                if (!robotsAllowed(address)) {
+                if (!PublicWebMediaCatalog.isAllowedByRobots(address)) {
                     visited += address
                     return@runCatching
                 }
@@ -518,22 +517,6 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun robotsAllowed(address: String): Boolean {
-        val page = URL(address)
-        val port = if (page.port == -1) "" else ":${page.port}"
-        val origin = "${page.protocol}://${page.host}$port"
-        val rules = robotsDisallowCache.computeIfAbsent(origin) {
-            val robots = get("$origin/robots.txt", allowNotFound = true)
-            robots.lineSequence()
-                .map { it.substringBefore("#").trim() }
-                .filter { it.startsWith("Disallow:", ignoreCase = true) }
-                .map { it.substringAfter(":").trim() }
-                .filter { it.isNotBlank() }
-                .toList()
-        }
-        val path = (page.path.ifBlank { "/" }) + (page.query?.let { "?$it" } ?: "")
-        return rules.none { rule -> rule == "/" || path.startsWith(rule) }
-    }
 
     private fun get(address: String, allowNotFound: Boolean = false): String {
         val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
