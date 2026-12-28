@@ -1081,6 +1081,8 @@ class MainActivity : Activity() {
             val imageElapsedSeconds = images.optLong("elapsedMs", 0L) / 1000L
             val imageTargetSeconds = images.optLong("targetDurationMs", 0L) / 1000L
             val imageCompletionReason = images.optString("completionReason", "unknown")
+            val researchSources = research.optJSONArray("sources") ?: JSONArray()
+            val imageSources = images.optJSONArray("sources") ?: JSONArray()
             val details = buildString {
                 append("ZYPHER AI · AUTONOMER ABSCHLUSSBERICHT\n")
                 append("Status: ").append(report.optString("status", "Noch kein Bericht")).append(" · Core ").append(BuildConfig.CORE_VERSION).append("\n")
@@ -1092,11 +1094,35 @@ class MainActivity : Activity() {
                 append("KI-FORSCHUNG\n")
                 append("Quellen gefunden/geprüft/abgelehnt: ").append(research.optInt("sourcesFound")).append(" / ")
                     .append(research.optInt("sourcesReviewed")).append(" / ").append(research.optInt("sourcesSkippedOrRejected")).append("\n")
+                append("Forschungsquellen (").append(researchSources.length()).append("):\n")
+                for (i in 0 until minOf(researchSources.length(), 10)) {
+                    val source = researchSources.optJSONObject(i) ?: continue
+                    append("• ").append(source.optString("provider")).append(": ").append(source.optString("title"))
+                        .append(" · ").append(source.optString("url")).append("\n")
+                }
+                if (researchSources.length() > 10) append("… und ").append(researchSources.length() - 10).append(" weitere Quellen im gespeicherten Bericht.\n")
+                append("Forschungs-Datenbereinigung: ").append(research.optString("temporaryCleanupStatus", "unbekannt"))
+                    .append(" · temporäre Mediendateien: nicht angelegt\n")
                 append("Bildlernen\n")
                 append("Bilder verarbeitet/übersprungen/Fehler: ").append(images.optInt("imagesProcessed")).append(" / ")
                     .append(images.optInt("imagesSkipped")).append(" / ").append(images.optInt("imagesFailed")).append("\n")
                 append("Lernschritte: ").append(images.optLong("trainingSteps")).append(" · Checkpoint-Neuladen: ")
                     .append(if (images.optBoolean("checkpointReloadVerified")) "bestätigt" else "nicht bestätigt").append("\n")
+                append("Bild-Datenbereinigung: ").append(images.optString("temporaryCleanupStatus", "unbekannt"))
+                    .append(" · ").append(images.optInt("temporaryFilesDeleted")).append(" Dateien gelöscht · ")
+                    .append(images.optLong("temporaryBytesFreed") / (1024L * 1024L)).append(" MB freigegeben · ")
+                    .append(images.optInt("temporaryFilesRemaining", -1)).append(" verbleibend")
+                if (images.optString("temporaryCleanupError").isNotBlank()) append(" · Fehler: ").append(images.optString("temporaryCleanupError"))
+                append("\nBildquellen (").append(imageSources.length()).append(" Einträge):\n")
+                for (i in 0 until minOf(imageSources.length(), 10)) {
+                    val source = imageSources.optJSONObject(i) ?: continue
+                    append("• ").append(source.optString("title", "Unbekanntes Bild"))
+                        .append(" · ").append(source.optString("creator", "Urheber unbekannt"))
+                        .append(" · ").append(source.optString("license", "Lizenz unbekannt"))
+                        .append(" · ").append(source.optString("sourcePage")).append("\n")
+                    if (source.has("error") || source.has("reason")) append("  Status: ").append(source.optString("error", source.optString("reason"))).append("\n")
+                }
+                if (imageSources.length() > 10) append("… und ").append(imageSources.length() - 10).append(" weitere Bildquellen/Einträge im gespeicherten Bericht.\n")
                 append("Videolernen\n")
                 append("Videos gelernt/übersprungen/Fehler: ").append(video.optInt("videosTrained")).append(" / ")
                     .append(video.optInt("videosSkipped")).append(" / ").append(video.optInt("failures")).append("\n")
