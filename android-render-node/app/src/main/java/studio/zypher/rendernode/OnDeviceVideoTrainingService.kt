@@ -78,7 +78,10 @@ class OnDeviceVideoTrainingService : Service() {
             val currentStoredRunId = prefs.getString("run_id", "").orEmpty()
             val currentServiceRunId = activeRunId?.takeIf { it.isNotBlank() } ?: currentStoredRunId
             if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentServiceRunId) {
-                stopSelf(startId)
+                if (!workerActive) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
             // Notification-originated stop commands have no run ID and intentionally
