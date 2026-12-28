@@ -101,6 +101,7 @@ internal class AutonomousImageTrainingService : Service() {
         try {
             tempDir.listFiles()?.forEach { it.delete() }
             prefs.edit().putString("run_id", runId).putString("status", "running")
+                .putLong("run_started_elapsed_ms", started).putLong("run_finished_elapsed_ms", 0L)
                 .putString("phase", "Wikimedia Commons Bildquellen suchen").putInt("progress", 0).apply()
             check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
             val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
@@ -302,6 +303,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("last_error", error.message ?: error.javaClass.simpleName).apply()
         } finally {
             cleanupImageTempFiles()
+            prefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
             active = false
             if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
             wakeLock?.let { if (it.isHeld) it.release() }
