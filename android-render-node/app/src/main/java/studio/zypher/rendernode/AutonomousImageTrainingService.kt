@@ -272,12 +272,14 @@ internal class AutonomousImageTrainingService : Service() {
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
                 else -> "source_catalog_exhausted"
             }
-            // A worker that exits before its requested deadline is partial, even if it
-            // produced useful updates. Do not label an exhausted source queue as completed.
+            // A deadline reached without processing an image is not a successful
+            // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 cancelled.get() -> "paused"
-                completionReason == "time_limit_reached" -> "completed"
+                processed > 0 && completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
+                discovery.bootstrapRequired -> "blocked_bootstrap_required"
+                discovery.rateLimited -> "partial"
                 else -> "completed_without_learning"
             }
             val report = JSONObject().put("runId", runId).put("status", status)
