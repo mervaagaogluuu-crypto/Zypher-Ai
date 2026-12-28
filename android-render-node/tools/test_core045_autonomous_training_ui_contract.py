@@ -58,7 +58,9 @@ assert '"downloaded_media_bytes_$worker"' in coordinator
 assert '"max_media_bytes_$worker"' in coordinator
 assert 'consumeMediaBytes(this, runId, "image", count.toLong())' in image_service
 assert 'consumeMediaBytes(this, unifiedRunId, "video", count.toLong())' in video_service
-assert "Downloads: Video" in activity and "Downloads: Video $videoUsedMb/$videoLimitMb MB" in activity
+assert 'Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB' in activity
+assert 'Verbleibend: Video $videoRemaining · Bild $imageRemaining Dateien' in activity
+assert 'Fehler:' in activity
 assert "Bereinigung:" in activity and "last_cleanup_files" in activity
 
 # Only the essential model and final report actions remain visible on Training.
