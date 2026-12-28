@@ -19,7 +19,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -283,6 +282,11 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
+                .put("discoveryPagesVisited", discovery.pagesVisited)
+                .put("discoveryLinksQueued", discovery.linksQueued)
+                .put("discoveryFrontierRemaining", discovery.remainingFrontier)
+                .put("discoveryRateLimited", discovery.rateLimited)
+                .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("candidatesFound", candidates.size)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
