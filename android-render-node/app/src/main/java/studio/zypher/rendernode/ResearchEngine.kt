@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -24,6 +25,7 @@ object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+    private val robotsDisallowCache = ConcurrentHashMap<String, List<String>>()
 
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { connection -> runCatching { connection.disconnect() } }
@@ -120,6 +122,10 @@ object ResearchEngine {
         var discoveredLinks = 0
         for (address in batch) {
             runCatching {
+                if (!robotsAllowed(address)) {
+                    visited += address
+                    return@runCatching
+                }
                 val html = get(address)
                 fetchedCount++
                 visited += address
@@ -497,9 +503,31 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun get(address: String): String {
+    private fun robotsAllowed(address: String): Boolean {
+        val page = URL(address)
+        val port = if (page.port == -1) "" else ":${page.port}"
+        val origin = "${page.protocol}://${page.host}$port"
+        val rules = robotsDisallowCache.computeIfAbsent(origin) {
+            val robots = get("$origin/robots.txt", allowNotFound = true)
+            robots.lineSequence()
+                .map { it.substringBefore("#").trim() }
+                .filter { it.startsWith("Disallow:", ignoreCase = true) }
+                .map { it.substringAfter(":").trim() }
+                .filter { it.isNotBlank() }
+                .toList()
+        }
+        val path = (page.path.ifBlank { "/" }) + (page.query?.let { "?$it" } ?: "")
+        return rules.none { rule -> rule == "/" || path.startsWith(rule) }
+    }
+
+    private fun get(address: String, allowNotFound: Boolean = false): String {
         val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
         val url = URL(normalized)
+        val resolved = InetAddress.getAllByName(url.host)
+        require(resolved.isNotEmpty() && resolved.all {
+            !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress &&
+                !it.isSiteLocalAddress && !it.isMulticastAddress
+        }) { "Private or local network destinations are blocked" }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -512,6 +540,7 @@ object ResearchEngine {
         activeConnections.add(connection)
         try {
             val status = connection.responseCode
+            if (status == 404 && allowNotFound) return ""
             if (status in 300..399) throw IllegalStateException("Redirect requires a separately validated discovery step")
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
             val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
