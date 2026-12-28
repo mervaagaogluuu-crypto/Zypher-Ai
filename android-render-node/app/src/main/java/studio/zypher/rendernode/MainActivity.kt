@@ -902,7 +902,7 @@ class MainActivity : Activity() {
             13f
         ))
         onDeviceCard.addView(text(
-            "Das Downloadlimit wird je Lernbereich an die gewählte Laufzeit angepasst. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Dateien werden nach Abschluss oder Stopp geprüft und bereinigt. Gewichte und Checkpoints bleiben erhalten.",
+            "Video: 100 Mbit Downloadbudget je 5 Minuten, proportional zur Laufzeit. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit. Alle drei Bereiche lassen sich über ihre getrennten Startknöpfe nacheinander manuell starten und laufen dann parallel; jeder behält seine eigene Laufzeit. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Dateien werden nach Abschluss oder Stopp geprüft und bereinigt. Gewichte und Checkpoints bleiben erhalten.",
             12f
         ))
 
@@ -922,7 +922,7 @@ class MainActivity : Activity() {
 
         fun addTrainingStartButton(label: String, runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
             onDeviceCard.addView(action(label) {
-                var selectedMinutes = 60
+                var selectedMinutes = 5
                 val durationLabel = TextView(this).apply {
                     text = "Laufzeit: 1 Std. 0 Min."
                     textSize = 16f
@@ -930,7 +930,7 @@ class MainActivity : Activity() {
                 }
                 val durationSlider = android.widget.SeekBar(this).apply {
                     max = 355
-                    progress = 55
+                    progress = 0
                     setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                         override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                             selectedMinutes = progress + 5
@@ -961,7 +961,7 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(24), dp(8), dp(24), 0)
                     addView(TextView(this@MainActivity).apply {
-                        text = "Nur dieser Lernbereich wird gestartet. Datenlimit passt sich an die Laufzeit an."
+                        text = "Nur dieser Lernbereich wird gestartet. Video: 100 Mbit je 5 Minuten, zeitanteilig skaliert. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit; die Laufzeit und sichere Einzeldatei-/Speicherprüfungen bleiben aktiv."
                         textSize = 15f
                     })
                     addView(durationLabel)
