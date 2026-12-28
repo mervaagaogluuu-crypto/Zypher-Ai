@@ -212,7 +212,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val imagePhase = "Bild ${index + 1} von ${candidates.size} laden und lokal lernen"
                     prefs.edit().putString("phase", imagePhase).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
-                    val perFileLimit = (100L * 1024L * 1024L * durationMs / (5L * 60_000L))
+                    val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
                     downloadImage(imageUrl, temp, runId, perFileLimit)
                     val mediaSha256 = sha256(temp)
