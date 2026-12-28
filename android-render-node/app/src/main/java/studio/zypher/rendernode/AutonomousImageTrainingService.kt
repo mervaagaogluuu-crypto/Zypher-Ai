@@ -406,7 +406,7 @@ internal class AutonomousImageTrainingService : Service() {
             if (target.length() < 128L) throw IllegalStateException("Bilddatei ist leer oder unvollständig.")
         } finally {
             if (activeConnection === connection) activeConnection = null
-            connection.disconnect()
+            PublicWebMediaCatalog.disconnectPublicConnection(connection)
         }
     }
 
@@ -427,7 +427,7 @@ internal class AutonomousImageTrainingService : Service() {
             return String(output.toByteArray(), Charsets.UTF_8)
         } finally {
             if (activeConnection === connection) activeConnection = null
-            connection.disconnect()
+            PublicWebMediaCatalog.disconnectPublicConnection(connection)
         }
     }
 
