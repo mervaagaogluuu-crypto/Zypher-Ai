@@ -212,7 +212,9 @@ internal class AutonomousImageTrainingService : Service() {
                     val imagePhase = "Bild ${index + 1} von ${candidates.size} laden und lokal lernen"
                     prefs.edit().putString("phase", imagePhase).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
-                    downloadImage(imageUrl, temp, runId)
+                    val perFileLimit = (100L * 1024L * 1024L * durationMs / (5L * 60_000L))
+                        .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
+                    downloadImage(imageUrl, temp, runId, perFileLimit)
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
@@ -329,7 +331,7 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun downloadImage(url: String, target: File, runId: String) {
+    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 12_000
@@ -347,7 +349,7 @@ internal class AutonomousImageTrainingService : Service() {
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
-            val maxImage = MAX_IMAGE_FILE_BYTES
+            val maxImage = maxImageBytes
             if (declared > maxImage) throw IllegalStateException("Bild überschreitet das Dateilimit von 100 MB.")
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
@@ -356,13 +358,11 @@ internal class AutonomousImageTrainingService : Service() {
                         if (cancelled.get()) throw InterruptedException("Bilddownload abgebrochen.")
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet 20 MB.")
+                        if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
                         if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
                             throw IllegalStateException("Bilddownload pausiert: 64-MB-Speicherreserve bleibt geschützt.")
                         }
-                        if (!UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, "image", count.toLong())) {
-                            throw IllegalStateException("Bild-Downloadlimit für die gewählte Laufzeit erreicht.")
-                        }
+                        UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, "image", count.toLong())
                         output.write(buffer, 0, count)
                     }
                     output.fd.sync()
