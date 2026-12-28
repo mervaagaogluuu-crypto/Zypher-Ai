@@ -3,6 +3,7 @@ package studio.zypher.rendernode
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -53,6 +54,15 @@ internal object PublicWebMediaCatalog {
         val copyrighted: String,
         val mediaUrl: String,
         val mime: String
+    )
+
+    internal data class StructuredMedia(
+        val mediaUrl: String,
+        val title: String,
+        val creator: String,
+        val license: String,
+        val licenseUrl: String,
+        val copyrighted: String
     )
 
     private data class CrawlResult(
@@ -556,6 +566,11 @@ internal object PublicWebMediaCatalog {
             } catch (error: Throwable) {
                 val message = (error.message ?: error.javaClass.simpleName).take(240)
                 errors += "$pageUrl: $message"
+                if (isTerminalHttpFailure(message)) {
+                    // Authentication/authorization and other permanent client errors
+                    // must not remain at the head of the durable frontier forever.
+                    visited += pageUrl
+                }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
                     break
@@ -570,20 +585,32 @@ internal object PublicWebMediaCatalog {
             errors, bootstrapRequired, rateLimited)
     }
 
+    internal fun isTerminalHttpFailure(message: String): Boolean {
+        val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
+            .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return false
+        return status in 400..499 && status !in setOf(408, 425, 429)
+    }
+
     private fun extractMedia(pageUrl: String, html: String, kind: String): List<PageMedia> {
+        val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
+            .ifBlank { structured.firstOrNull()?.title.orEmpty() }
             .let(::decodeHtml).replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(400)
-        val creator = meta(html, "author", "dc.creator", "article:author", "creator").let(::decodeHtml).take(500)
-        val copyright = meta(html, "copyrighted", "dc.rights.copyrighted").let(::decodeHtml)
+        val creator = meta(html, "author", "dc.creator", "article:author", "creator")
+            .ifBlank { structured.firstOrNull()?.creator.orEmpty() }.let(::decodeHtml).take(500)
+        val copyright = meta(html, "copyrighted", "dc.rights.copyrighted")
+            .ifBlank { structured.firstOrNull()?.copyrighted.orEmpty() }.let(::decodeHtml)
         val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright")
+            .ifBlank { structured.firstOrNull()?.license.orEmpty() }
         val licenseLink = Regex("(?is)<link\\b[^>]*>").findAll(html).firstNotNullOfOrNull { tag ->
             val rel = attribute(tag.value, "rel")
             if (rel.split(Regex("\\s+")).any { it.equals("license", true) }) attribute(tag.value, "href") else null
-        }.orEmpty()
+        }.orEmpty().ifBlank { structured.firstOrNull()?.licenseUrl.orEmpty() }
         val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
         val license = normalizeLicenseName(licenseMeta, licenseUrl)
         val mediaUrls = linkedSetOf<Pair<String, String>>()
+        structured.forEach { media -> mediaUrls += media.mediaUrl to kind }
         if (kind == "image") {
             for (tag in Regex("(?is)<(?:img|source)\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
@@ -630,6 +657,53 @@ internal object PublicWebMediaCatalog {
                 copyright.ifBlank { if (license.contains("PUBLIC DOMAIN", true)) "False" else "" },
                 mediaUrl, mime)
         }
+    }
+
+    /**
+     * Extract explicit Schema.org JSON-LD media declarations without treating
+     * arbitrary page URLs or thumbnails as downloadable video files.
+     */
+    internal fun extractStructuredMedia(html: String, kind: String): List<StructuredMedia> {
+        val objects = mutableListOf<JSONObject>()
+        fun collect(value: Any?, depth: Int = 0) {
+            if (depth > 12) return
+            when (value) {
+                is JSONObject -> {
+                    objects += value
+                    val keys = value.keys()
+                    while (keys.hasNext()) collect(value.opt(keys.next()), depth + 1)
+                }
+                is JSONArray -> for (index in 0 until value.length()) collect(value.opt(index), depth + 1)
+            }
+        }
+        for (script in Regex("(?is)<script\\b[^>]*type\\s*=\\s*['\\\"]application/ld\\+json['\\\"][^>]*>(.*?)</script>").findAll(html)) {
+            val parsed = runCatching { JSONTokener(script.groupValues[1].trim()).nextValue() }.getOrNull()
+            collect(parsed)
+        }
+        fun scalar(value: Any?): String = when (value) {
+            is String -> value.trim()
+            is JSONObject -> value.optString("url").ifBlank { value.optString("@id") }
+                .ifBlank { value.optString("name") }
+            else -> ""
+        }
+        val result = linkedMapOf<String, StructuredMedia>()
+        for (item in objects) {
+            val rawMedia = if (kind == "image") {
+                scalar(item.opt("contentUrl")).ifBlank { scalar(item.opt("thumbnailUrl")) }
+            } else {
+                scalar(item.opt("contentUrl"))
+            }
+            if (rawMedia.isBlank()) continue
+            val rawLicense = scalar(item.opt("license"))
+            val explicitLicenseUrl = scalar(item.opt("licenseUrl"))
+            val licenseUrl = if (rawLicense.startsWith("https://", true)) rawLicense else explicitLicenseUrl
+            val license = if (rawLicense.startsWith("https://", true)) "" else rawLicense
+            val creator = scalar(item.opt("creator")).ifBlank { scalar(item.opt("author")) }
+            val copyrighted = scalar(item.opt("copyrighted")).ifBlank { scalar(item.opt("copyrightNotice")) }
+            val title = scalar(item.opt("name")).ifBlank { scalar(item.opt("headline")) }
+            result.putIfAbsent(rawMedia, StructuredMedia(rawMedia, title, creator, license, licenseUrl, copyrighted))
+        }
+        return result.values.toList()
     }
 
     private fun toImagePage(item: PageMedia): JSONObject {
