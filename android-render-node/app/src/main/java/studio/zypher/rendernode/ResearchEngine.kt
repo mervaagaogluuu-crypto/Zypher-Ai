@@ -118,6 +118,8 @@ object ResearchEngine {
         }
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
+        val bootstrapRequired = frontier.isEmpty()
+        if (bootstrapRequired) errors += "Keine Startquelle im lokalen Forschungsgraphen vorhanden. Provider-neutrales Crawling benötigt einen externen öffentlichen Einstiegspunkt; es werden keine Anbieter oder Themenlisten stillschweigend bevorzugt."
         var fetchedCount = 0
         var discoveredLinks = 0
         for (address in batch) {
@@ -181,6 +183,7 @@ object ResearchEngine {
         writeAtomic(catalogFile, catalog.toString(2).toByteArray(StandardCharsets.UTF_8))
         val diagnostics = JSONObject()
             .put("discoveryMode", "provider_neutral_web_frontier")
+            .put("bootstrapRequired", bootstrapRequired)
             .put("frontierSize", frontier.size)
             .put("fetchedCount", fetchedCount)
             .put("newLinksDiscovered", discoveredLinks)
@@ -311,6 +314,7 @@ object ResearchEngine {
         var totalProviderCandidates = 0
         var totalKnownProviderCandidates = 0
         var interrupted = false
+        var bootstrapRequired = false
         var status = "completed"
         require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
         val reportDirectory = File(filesDir, "zypher-research/$reportSubdirectory").apply { mkdirs() }
@@ -439,6 +443,10 @@ object ResearchEngine {
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
+                    if (report.diagnostics.optBoolean("bootstrapRequired", false)) {
+                        bootstrapRequired = true
+                        errors.addAll(report.errors)
+                    }
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
@@ -474,6 +482,10 @@ object ResearchEngine {
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
                 onProgress("Forschungszyklus $cycles · ${reviewed.size} Quellen geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
                 persist("running")
+                if (bootstrapRequired) {
+                    status = "blocked_bootstrap_required"
+                    break
+                }
                 if (elapsed < durationMs && !shouldStop()) {
                     try {
                         Thread.sleep(minOf(30_000L, durationMs - elapsed))
@@ -486,6 +498,7 @@ object ResearchEngine {
             }
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
+            else if (bootstrapRequired) status = "blocked_bootstrap_required"
             else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
                 status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
             }
