@@ -333,7 +333,7 @@ internal object PublicWebMediaCatalog {
             .put("Artist", JSONObject().put("value", item.creator))
             .put("Credit", JSONObject().put("value", item.creator))
             .put("Copyrighted", JSONObject().put("value", item.copyrighted))
-            .put("AttributionRequired", JSONObject().put("value", if (item.creator.isBlank()) "True" else "False"))
+            .put("AttributionRequired", JSONObject().put("value", if (item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")) "True" else "False"))
         val info = JSONObject()
             .put("url", item.mediaUrl)
             .put("thumburl", item.mediaUrl)
@@ -438,7 +438,8 @@ internal object PublicWebMediaCatalog {
 
     private fun robotsAllowed(address: String): Boolean {
         val uri = URI(address)
-        val origin = "https://" + uri.host
+        // robots.txt policy is scoped to the origin, including non-default ports.
+        val origin = URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()
         val rules = robotsCache.computeIfAbsent(origin) {
             val robots = runCatching { fetchText("$origin/robots.txt", checkRobots = false).orEmpty() }.getOrDefault("")
             robots.lineSequence().map { it.substringBefore("#").trim() }

@@ -19,11 +19,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Autonomous, license-gated Wikimedia Commons image ingestion and CPU prototype training. */
+/** Autonomous, license-gated public-web image ingestion and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
@@ -105,7 +104,7 @@ internal class AutonomousImageTrainingService : Service() {
             tempDir.listFiles()?.forEach { it.delete() }
             prefs.edit().putString("run_id", runId).putString("status", "running")
                 .putLong("run_started_elapsed_ms", started).putLong("run_finished_elapsed_ms", 0L)
-                .putString("phase", "Wikimedia Commons Bildquellen suchen").putInt("progress", 0).apply()
+                .putString("phase", "Öffentliche Bildquellen suchen").putInt("progress", 0).apply()
             check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
             val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -235,7 +234,7 @@ internal class AutonomousImageTrainingService : Service() {
                         val source = JSONObject()
                             .put("pageId", page.optLong("pageid"))
                             .put("title", page.optString("title"))
-                            .put("sourcePage", "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8"))
+                            .put("sourcePage", page.optString("sourcePage"))
                             .put("mediaUrl", imageUrl)
                             .put("license", license)
                             .put("licenseUrl", normalizedLicenseUrl)
@@ -282,8 +281,12 @@ internal class AutonomousImageTrainingService : Service() {
                 else -> "completed_without_learning"
             }
             val report = JSONObject().put("runId", runId).put("status", status)
-                .put("sourceProvider", "Wikimedia Commons")
-                .put("searchCohorts", JSONArray(searchCohorts))
+                .put("sourceProvider", "Public web")
+                .put("discoveryPagesVisited", discovery.pagesVisited)
+                .put("discoveryLinksQueued", discovery.linksQueued)
+                .put("discoveryFrontierRemaining", discovery.remainingFrontier)
+                .put("discoveryRateLimited", discovery.rateLimited)
+                .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("candidatesFound", candidates.size)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
