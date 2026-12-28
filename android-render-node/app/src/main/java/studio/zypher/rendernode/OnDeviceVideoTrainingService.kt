@@ -807,6 +807,7 @@ class OnDeviceVideoTrainingService : Service() {
         val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
+            if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
             checkStreamingStorage(allowMobileData)
             val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
             prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + 1)
@@ -820,7 +821,8 @@ class OnDeviceVideoTrainingService : Service() {
             }
             emptyPages = 0
             for (candidate in candidates) {
-                if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) break
+                if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime ||
+                    UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
                 val mediaKey = sha256Text(candidate.mediaUrl.trim().substringBefore("#"))
                 if (candidate.id in completedSet || candidate.id in rejectedSet || mediaKey in seenMedia) {
                     skipped++
@@ -848,8 +850,12 @@ class OnDeviceVideoTrainingService : Service() {
                 } catch (error: Throwable) {
                     if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
-                    failed++
                     lastFailure = error.message ?: error.javaClass.simpleName
+                    if (lastFailure.contains("Video-Downloadlimit für die gewählte Laufzeit erreicht", true)) {
+                        update("Video-Downloadbudget erreicht", "Das konfigurierte 100-Mbit-Limit für die gewählte Laufzeit ist ausgeschöpft. Weitere Kandidaten werden nicht fälschlich als Videofehler gezählt.", 90, "running")
+                        break
+                    }
+                    failed++
                     failureDetails.put(JSONObject()
                         .put("id", candidate.id)
                         .put("title", candidate.title)
@@ -1318,6 +1324,28 @@ class OnDeviceVideoTrainingService : Service() {
         }
     }
 
+    private fun openVideoConnectionWithRetry(rawUrl: String, rangeStart: Long): HttpURLConnection {
+        var attempt = 0
+        while (true) {
+            val connection = openValidatedVideoConnection(rawUrl, rangeStart)
+            if (connection.responseCode != 429 || attempt >= 3) return connection
+            val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(1L, 20L)
+            disconnectConnection(connection)
+            if (cancelled.get()) throw InterruptedException("Videoabruf wegen pausiertem Lernlauf unterbrochen.")
+            if (SystemClock.elapsedRealtime() + waitSeconds * 1_000L >= autonomousDeadlineElapsedRealtime) {
+                throw LearningTimeExpiredException()
+            }
+            try {
+                Thread.sleep(waitSeconds * 1_000L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+            attempt++
+        }
+    }
+
     private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null, allowMobileData: Boolean = false): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
@@ -1353,7 +1381,7 @@ class OnDeviceVideoTrainingService : Service() {
         return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
             val resumeOffset = if (partial.isFile) partial.length() else 0L
-            val connection = openValidatedVideoConnection(rawUrl, resumeOffset)
+            val connection = openVideoConnectionWithRetry(rawUrl, resumeOffset)
             try {
                 val code = connection.responseCode
                 val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
