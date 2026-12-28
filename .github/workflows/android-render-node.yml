@@ -9,7 +9,8 @@ name: Zypher AI Android Build · Build Guard + Android
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
 
 concurrency:
-  group: android-render-node-${{ github.ref }}
+  # One global Android pipeline: a newer commit cancels every older run, even across branches.
+  group: zypher-android-latest-only
   cancel-in-progress: true
 
 on:
