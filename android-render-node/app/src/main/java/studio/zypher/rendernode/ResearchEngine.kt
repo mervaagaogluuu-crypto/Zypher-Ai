@@ -86,6 +86,7 @@ object ResearchEngine {
         val errors = mutableListOf<String>()
         // Persist provider pagination so repeated cycles move beyond the same first page.
         val stateFile = File(filesDir, "zypher-research/discovery-state.json")
+        stateFile.parentFile?.mkdirs()
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         val githubPage = state.optInt("githubPage", 1).coerceIn(1, 10)
         val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 975)
