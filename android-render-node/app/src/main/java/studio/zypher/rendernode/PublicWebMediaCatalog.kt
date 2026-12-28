@@ -15,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509TrustManager
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -179,6 +181,19 @@ internal object PublicWebMediaCatalog {
         return PinnedHttpURLConnection(URL(uri.toASCIIString()), addresses, connectTimeoutMs, readTimeoutMs)
     }
 
+    // Test seam: permits a local HTTPS fixture while exercising the same production
+    // OkHttp adapter and DNS pinning path. Never called by application code.
+    internal fun newPinnedConnectionForTest(
+        rawUrl: String,
+        pinnedAddresses: List<InetAddress>,
+        sslSocketFactory: SSLSocketFactory,
+        trustManager: X509TrustManager
+    ): HttpURLConnection {
+        val uri = URI(normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Ungültige Test-URL."))
+        return PinnedHttpURLConnection(URL(uri.toASCIIString()), pinnedAddresses, 5_000, 5_000,
+            sslSocketFactory, trustManager)
+    }
+
     /**
      * OkHttp's Dns hook binds the actual TCP connection to the exact address list
      * that passed the public-address policy. TLS still sees the original hostname,
@@ -188,7 +203,9 @@ internal object PublicWebMediaCatalog {
         url: URL,
         private val pinnedAddresses: List<InetAddress>,
         private val connectTimeoutMs: Int,
-        private val readTimeoutMs: Int
+        private val readTimeoutMs: Int,
+        private val testSslSocketFactory: SSLSocketFactory? = null,
+        private val testTrustManager: X509TrustManager? = null
     ) : HttpURLConnection(url) {
         private val requestHeaders = linkedMapOf<String, String>()
         private var call: okhttp3.Call? = null
@@ -207,6 +224,11 @@ internal object PublicWebMediaCatalog {
                 .followSslRedirects(false)
                 .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
                 .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .apply {
+                    if (testSslSocketFactory != null && testTrustManager != null) {
+                        sslSocketFactory(testSslSocketFactory, testTrustManager)
+                    }
+                }
                 .build()
             val builder = Request.Builder().url(url)
             requestHeaders.forEach { (name, value) -> builder.header(name, value) }
@@ -296,37 +318,44 @@ internal object PublicWebMediaCatalog {
         return addresses
     }
 
-    private fun isGloballyRoutable(address: InetAddress): Boolean {
+    internal fun isGloballyRoutable(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
             address.isSiteLocalAddress || address.isMulticastAddress) return false
         val b = address.address.map { it.toInt() and 0xff }
         if (b.size == 4) {
-            val a = b[0]; val second = b[1]; val third = b[2]
+            val a = b[0]; val second = b[1]; val third = b[2]; val fourth = b[3]
             if (a == 0 || a == 10 || a == 127 || a >= 224) return false
-            if (a == 100 && second in 64..127) return false
+            if (a == 100 && second in 64..127) return false // 100.64.0.0/10
             if (a == 169 && second == 254) return false
             if (a == 172 && second in 16..31) return false
-            if (a == 192 && (second == 0 || second == 168)) return false
-            if (a == 198 && second in 18..19) return false
-            if (a == 198 && second == 51 && third == 100) return false
-            if (a == 203 && second == 0 && third == 113) return false
-            if (a == 192 && second == 88 && third == 99) return false
-            if (a == 255) return false
+            if (a == 192 && second == 0 && third == 0 && fourth != 9 && fourth != 10) return false
+            if (a == 192 && second == 0 && third == 2) return false // TEST-NET-1
+            if (a == 192 && second == 88 && third == 99) return false // deprecated 6to4 relay anycast
+            if (a == 192 && second == 168) return false
+            if (a == 198 && second in 18..19) return false // benchmarking
+            if (a == 198 && second == 51 && third == 100) return false // TEST-NET-2
+            if (a == 203 && second == 0 && third == 113) return false // TEST-NET-3
             return true
         }
         if (b.size == 16) {
-            if ((b[0] and 0xfe) == 0xfc) return false
+            if ((b[0] and 0xfe) == 0xfc) return false // unique-local fc00::/7
             if ((b[0] and 0xe0) != 0x20) return false // only global-unicast 2000::/3
             if (b[0] == 0x20 && b[1] == 0x01 &&
-                (b[2] == 0x00 || b[2] == 0x02 || (b[2] == 0x0d && b[3] == 0xb8))) return false
+                (b[2] == 0x00 || b[2] == 0x01 ||
+                    (b[2] == 0x0d && b[3] == 0xb8))) {
+                // IANA special-purpose 2001::/23 plus the separate 2001:db8::/32
+                // documentation prefix. The latter is not inside 2001::/23.
+                return false
+            }
             if (b[0] == 0x20 && b[1] == 0x02) return false // 6to4 can embed private IPv4 destinations
-            if (b[0] == 0x3f && b[1] == 0xff) return false // IPv6 documentation prefix
+            if (b[0] == 0x3f && b[1] == 0xff) return false // IPv6 documentation prefix 3fff::/20
             if (b.take(10).all { it == 0 } && b[10] == 0xff && b[11] == 0xff) {
                 val v4 = InetAddress.getByAddress(b.takeLast(4).map { it.toByte() }.toByteArray())
                 return isGloballyRoutable(v4)
             }
+            return true
         }
-        return true
+        return false
     }
 
 
@@ -634,11 +663,17 @@ internal object PublicWebMediaCatalog {
         normalizePublicUrl(URI(base).resolve(cleaned).toString())
     }.getOrNull()
 
-    private fun normalizePublicUrl(raw: String): String? = runCatching {
+    internal fun normalizePublicUrl(raw: String): String? = runCatching {
         val uri = URI(raw.trim()).normalize()
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
         require(uri.rawUserInfo == null)
-        URI("https", null, uri.host.lowercase(Locale.ROOT), uri.port, uri.path, uri.query, null).toASCIIString()
+        // Keep already-escaped path/query octets intact. The multi-argument URI
+        // constructor accepts decoded components and would turn '%' into '%25'.
+        val authority = uri.rawAuthority.lowercase(Locale.ROOT)
+            .let { if (uri.port == 443) it.removeSuffix(":443") else it }
+        val path = uri.rawPath.ifEmpty { "/" }
+        val query = uri.rawQuery?.let { "?$it" } ?: ""
+        URI("https://$authority$path$query").toASCIIString()
     }.getOrNull()
 
     private fun requirePublicHost(host: String?) { resolvePublicAddresses(host) }

@@ -99,6 +99,21 @@ checks = {
         and "if (checkRobots && !isAllowedByRobots(current))" in catalog,
     "range-probe connections are removed from the active registry on cleanup":
         "connection?.let(::disconnectPublicConnection)" in catalog,
+    "URL normalization preserves percent-encoded path and query octets": 
+        "uri.rawPath.ifEmpty" in catalog and "uri.rawQuery?.let" in catalog
+        and "URI(\"https://$authority$path$query\")" in catalog
+        and "URI(\"https\", null, uri.host" not in catalog,
+    "IANA IPv4 special-purpose blocks are precise and retain global exceptions":
+        "fourth != 9 && fourth != 10" in catalog and "192.31.196.1" in (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
+    "IPv6 2001::/23 special-purpose range is conservatively rejected":
+        "b[2] == 0x00 || b[2] == 0x01" in catalog,
+    "executable JVM behavior tests cover URL encoding and IP policy":
+        "testImplementation(\"junit:junit:4.13.2\")" in gradle
+        and (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").is_file(),
+    "pinned HTTPS adapter is behavior-tested against a local TLS server":
+        "mockwebserver:4.12.0" in gradle and "okhttp-tls:4.12.0" in gradle
+        and "pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname" in
+            (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
 }
 
 failed = [name for name, passed in checks.items() if not passed]

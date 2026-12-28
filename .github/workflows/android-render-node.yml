@@ -263,6 +263,12 @@ jobs:
           python test_next_update_native_training_scope.py
           python test_native_training_proof_contract.py
           python test_unseen_video_learning_proof.py
+      - name: Validate provider-neutral crawler URL and IP policy contract
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_core045_provider_neutral_integration.py
+          python test_core045_provider_neutral_integration.py
       - name: Validate independent Zypher video quality cohorts
         uses: ./.github/actions/cached-python-test
         with:
@@ -405,6 +411,8 @@ jobs:
           test -s "$VULKAN_REPORT/libvulkan_backend.a"
           test "$(sha256sum "$VULKAN_REPORT/libvulkan_backend.a" | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 "$VULKAN_REPORT/vulkan-backend-sha256.txt")"
           echo "Verified arm64 ExecuTorch JNI runtime, separately hashed Vulkan backend archive, ETDump API, TrainingModule, SGD, and native training JNI implementation."
+      - name: Run executable crawler policy unit tests
+        run: gradle -p android-render-node :app:testDebugUnitTest
       - name: Build signed debug and release APKs
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
