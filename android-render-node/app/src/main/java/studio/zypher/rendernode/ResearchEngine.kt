@@ -537,21 +537,16 @@ object ResearchEngine {
 
     private fun get(address: String, allowNotFound: Boolean = false): String {
         val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
-        val url = URL(normalized)
-        val resolved = InetAddress.getAllByName(url.host)
-        require(resolved.isNotEmpty() && resolved.all {
-            !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress &&
-                !it.isSiteLocalAddress && !it.isMulticastAddress
-        }) { "Private or local network destinations are blocked" }
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml,text/xml")
-            setRequestProperty("User-Agent", "Zypher-AI-Research/2.0")
-            setRequestProperty("Accept-Encoding", "identity")
-            instanceFollowRedirects = false
-        }
+        val connection = PublicWebMediaCatalog.openPublicConnection(
+            rawUrl = normalized,
+            connectTimeoutMs = CONNECT_TIMEOUT_MS,
+            readTimeoutMs = READ_TIMEOUT_MS,
+            requestHeaders = mapOf(
+                "Accept" to "text/html,application/xhtml+xml,application/xml,text/xml",
+                "User-Agent" to "Zypher-AI-Research/2.0",
+                "Accept-Encoding" to "identity"
+            )
+        )
         activeConnections.add(connection)
         try {
             val status = connection.responseCode
