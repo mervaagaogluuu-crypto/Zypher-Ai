@@ -161,6 +161,23 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun structuredMediaParserFindsJsonLdAmongOtherScriptTagsAndAttributes() {
+        val html = """
+            <script>window.unrelated = true;</script>
+            <script defer TYPE='application/ld+json' data-source='schema'>
+            {"@type":"VideoObject","name":"Mixed script","contentUrl":"https://cdn.example.org/mixed.mp4",
+             "license":"CC0","creator":{"name":"Test Creator"}}
+            </script>
+            <script type="application/json">{"not":"json-ld"}</script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "video")
+        assertEquals(1, media.size)
+        assertEquals("https://cdn.example.org/mixed.mp4", media.single().mediaUrl)
+        assertEquals("Mixed script", media.single().title)
+        assertEquals("Test Creator", media.single().creator)
+    }
+
+    @Test
     fun terminalHttpFailuresAreRetiredButTransientFailuresRemainRetryable() {
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 401"))
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 403 · forbidden"))
