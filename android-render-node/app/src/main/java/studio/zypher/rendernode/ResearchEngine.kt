@@ -1,7 +1,6 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
-import android.util.Xml
 import android.content.Context
 import android.app.ActivityManager
 import android.os.BatteryManager
@@ -10,13 +9,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -85,114 +81,109 @@ object ResearchEngine {
             .put("providerDiagnostics", JSONObject(diagnostics.toString()))
     }
 
+    /**
+     * Provider-neutral public-web discovery. The engine follows a persisted URL frontier,
+     * extracts ordinary links, and expands its own source graph. Prior catalog URLs are
+     * migration seeds only; there are no privileged providers, host lists, or topic lists.
+     */
     fun discover(filesDir: File, maxPerProvider: Int = 20): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
+        val root = File(filesDir, "zypher-research").apply { mkdirs() }
+        val stateFile = File(root, "discovery-state.json")
+        val frontierFile = File(root, "discovery-frontier.json")
+        val catalogFile = File(root, "research-catalog.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        val frontier = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
+            for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
+        }
+        // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
+        if (frontier.isEmpty() && catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (i in 0 until previous.length()) {
+                normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
+            }
+        }
+        val visited = linkedSetOf<String>()
+        val priorVisited = state.optJSONArray("visited") ?: JSONArray()
+        for (i in 0 until priorVisited.length()) priorVisited.optString(i).takeIf { it.isNotBlank() }?.let { visited += it }
+        val batch = frontier.filter { it !in visited }.take(limit)
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
-        // Persist provider pagination so repeated cycles move beyond the same first page.
-        val stateFile = File(filesDir, "zypher-research/discovery-state.json")
-        stateFile.parentFile?.mkdirs()
-        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        val githubPage = state.optInt("githubPage", 1).coerceIn(1, 60)
-        val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 9999)
-        val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 2400)
-        val arxivOffset = state.optInt("arxivOffset", 0).coerceIn(0, 10000)
-        var githubSucceeded = false
-        var huggingFaceSucceeded = false
-        var openAlexSucceeded = false
-        var arxivSucceeded = false
-        val providerDiagnostics = JSONObject()
-
-        runCatching { discoverGitHub(limit, githubPage) }
-            .onSuccess {
-                candidates += it
-                githubSucceeded = true
-                providerDiagnostics.put("github", JSONObject().put("success", true).put("page", githubPage).put("returned", it.size))
-            }
-            .onFailure {
-                val message = safeError(it)
-                errors += "GitHub: $message"
-                providerDiagnostics.put("github", JSONObject().put("success", false).put("page", githubPage).put("error", message))
-            }
-        runCatching { discoverHuggingFace(limit, huggingFaceOffset) }
-            .onSuccess {
-                candidates += it
-                huggingFaceSucceeded = true
-                providerDiagnostics.put("huggingface", JSONObject().put("success", true).put("offset", huggingFaceOffset).put("limit", limit).put("returned", it.size))
-            }
-            .onFailure {
-                val message = safeError(it)
-                errors += "Hugging Face: $message"
-                providerDiagnostics.put("huggingface", JSONObject().put("success", false).put("offset", huggingFaceOffset).put("error", message))
-            }
-        runCatching { discoverOpenAlex(limit, openAlexPage) }
-            .onSuccess {
-                candidates += it
-                openAlexSucceeded = true
-                providerDiagnostics.put("openalex", JSONObject().put("success", true).put("page", openAlexPage).put("returned", it.size))
-            }
-            .onFailure {
-                val message = safeError(it)
-                errors += "OpenAlex: $message"
-                providerDiagnostics.put("openalex", JSONObject().put("success", false).put("page", openAlexPage).put("error", message))
-            }
-
-        runCatching { discoverArxiv(limit, arxivOffset) }
-            .onSuccess {
-                candidates += it
-                arxivSucceeded = true
-                providerDiagnostics.put("arxiv", JSONObject().put("success", true).put("offset", arxivOffset).put("returned", it.size))
-            }
-            .onFailure {
-                val message = safeError(it)
-                errors += "arXiv: $message"
-                providerDiagnostics.put("arxiv", JSONObject().put("success", false).put("offset", arxivOffset).put("error", message))
-            }
-
+        var fetchedCount = 0
+        var discoveredLinks = 0
+        for (address in batch) {
+            runCatching {
+                val html = get(address)
+                fetchedCount++
+                visited += address
+                val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
+                    ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+                val description = Regex("(?is)<meta[^>]+(?:name|property)=[\"'](?:description|og:description)[\"'][^>]+content=[\"']([^\"']*)[\"']")
+                    .find(html)?.groupValues?.get(1).orEmpty().take(12_000)
+                val license = Regex("(?is)<meta[^>]+name=[\"']license[\"'][^>]+content=[\"']([^\"']*)[\"']")
+                    .find(html)?.groupValues?.get(1).orEmpty()
+                if (title.isNotBlank()) candidates += Candidate(
+                    provider = "web",
+                    id = address,
+                    title = title.take(400),
+                    url = address,
+                    license = license,
+                    licenseStatus = licenseStatus(license),
+                    updatedAt = "",
+                    stars = 0,
+                    summary = description
+                )
+                extractPublicLinks(address, html).forEach { link ->
+                    if (link !in visited && frontier.add(link)) discoveredLinks++
+                }
+            }.onFailure { errors += "$address: ${safeError(it)}" }
+        }
+        val remaining = frontier.filter { it !in visited }.distinct().take(5000)
+        val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
         val nextState = JSONObject()
-            .put("githubPage", if (githubSucceeded) if (githubPage >= 60) 1 else githubPage + 1 else githubPage)
-            .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 9999) 0 else huggingFaceOffset + limit else huggingFaceOffset)
-            .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 2400) 1 else openAlexPage + 1 else openAlexPage)
-            .put("arxivOffset", if (arxivSucceeded) if (arxivOffset >= 10000) 0 else arxivOffset + limit else arxivOffset)
+            .put("schemaVersion", 2)
+            .put("visited", JSONArray().apply { visited.takeLast(10000).forEach { put(it) } })
+            .put("lastFetched", fetchedCount)
+            .put("lastDiscoveredLinks", discoveredLinks)
             .put("updatedAtEpochMs", System.currentTimeMillis())
-            .put("lastProviderDiagnostics", providerDiagnostics)
-            .put("lastCandidateCount", candidates.size)
-        val stateAtomic = AtomicFile(stateFile)
-        var stateStream: java.io.FileOutputStream? = null
-        try {
-            stateStream = stateAtomic.startWrite()
-            stateStream.write(nextState.toString(2).toByteArray(StandardCharsets.UTF_8))
-            stateAtomic.finishWrite(stateStream)
-        } catch (failure: Throwable) {
-            if (stateStream != null) stateAtomic.failWrite(stateStream)
-            errors += "Discovery pagination state: ${safeError(failure)}"
-        }
-
-        val unique = candidates.distinctBy { "${it.provider}:${it.id}" }
-            .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
-        val directory = File(filesDir, "zypher-research").apply { mkdirs() }
-        val destination = File(directory, "research-catalog.json")
-        val mergedCatalog = linkedMapOf<String, JSONObject>()
-        if (destination.isFile) runCatching {
-            val previous = JSONObject(destination.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
-            for (index in 0 until previous.length()) {
-                val item = previous.optJSONObject(index) ?: continue
-                val key = "${item.optString("provider")}:${item.optString("id")}"
-                if (key != ":") mergedCatalog[key] = item
+        writeAtomic(frontierFile, nextFrontier.toString().toByteArray(StandardCharsets.UTF_8))
+        writeAtomic(stateFile, nextState.toString(2).toByteArray(StandardCharsets.UTF_8))
+        val unique = candidates.distinctBy { it.url }
+        val merged = linkedMapOf<String, JSONObject>()
+        if (catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (i in 0 until previous.length()) {
+                val item = previous.optJSONObject(i) ?: continue
+                normalizePublicUrl(item.optString("url"))?.let { merged[it] = JSONObject(item.toString()).put("provider", "web") }
             }
         }
-        unique.forEach { candidate ->
-            mergedCatalog["${candidate.provider}:${candidate.id}"] = candidate.toJson()
-        }
-        val atomic = AtomicFile(destination)
-        val bytes = JSONObject()
-            .put("schemaVersion", 2)
+        unique.forEach { merged[it.url] = it.toJson() }
+        val catalog = JSONObject()
+            .put("schemaVersion", 3)
             .put("createdAtEpochMs", System.currentTimeMillis())
-            .put("mode", "metadata_plus_licensed_abstract_corpus")
-            .put("candidateCount", mergedCatalog.size)
-            .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
+            .put("mode", "provider_neutral_public_web_discovery")
+            .put("candidateCount", merged.size)
+            .put("candidates", JSONArray().apply { merged.values.forEach { put(it) } })
             .put("lastScanErrors", JSONArray(errors))
-            .toString(2).toByteArray(StandardCharsets.UTF_8)
+        writeAtomic(catalogFile, catalog.toString(2).toByteArray(StandardCharsets.UTF_8))
+        val diagnostics = JSONObject()
+            .put("discoveryMode", "provider_neutral_web_frontier")
+            .put("frontierSize", frontier.size)
+            .put("fetchedCount", fetchedCount)
+            .put("newLinksDiscovered", discoveredLinks)
+            .put("remainingFrontier", remaining.size)
+            .put("visitedCount", visited.size)
+            .put("candidateCountBeforeDeduplication", candidates.size)
+            .put("candidateCountAfterDeduplication", unique.size)
+            .put("frontierPath", frontierFile.absolutePath)
+            .put("statePath", stateFile.absolutePath)
+        return Report(unique, errors, catalogFile, diagnostics)
+    }
+
+    private fun writeAtomic(file: File, bytes: ByteArray) {
+        val atomic = AtomicFile(file)
         var stream: java.io.FileOutputStream? = null
         try {
             stream = atomic.startWrite()
@@ -202,16 +193,25 @@ object ResearchEngine {
             if (stream != null) atomic.failWrite(stream)
             throw failure
         }
-        providerDiagnostics.put("stateFile", stateFile.absolutePath)
-            .put("nextGithubPage", nextState.optInt("githubPage"))
-            .put("nextHuggingFaceOffset", nextState.optInt("huggingFaceOffset"))
-            .put("nextOpenAlexPage", nextState.optInt("openAlexPage"))
-            .put("nextArxivOffset", nextState.optInt("arxivOffset"))
-            .put("candidateCountBeforeDeduplication", candidates.size)
-            .put("candidateCountAfterDeduplication", unique.size)
-        return Report(unique, errors, destination, providerDiagnostics)
     }
 
+    private fun normalizePublicUrl(raw: String): String? = runCatching {
+        val url = URL(raw.trim())
+        require(url.protocol.equals("https", true) && url.host.isNotBlank())
+        require(url.userInfo.isNullOrBlank())
+        url.ref = null
+        url.toString()
+    }.getOrNull()
+
+    private fun extractPublicLinks(base: String, document: String): Set<String> {
+        val result = linkedSetOf<String>()
+        val pattern = Regex("(?is)(?:href|src)\\s*=\\s*[\"']([^\"'#]+)[\"']")
+        for (match in pattern.findAll(document).take(500)) {
+            val resolved = runCatching { URL(URL(base), match.groupValues[1].trim()).toString() }.getOrNull() ?: continue
+            normalizePublicUrl(resolved)?.let { result += it }
+        }
+        return result
+    }
 
     /**
      * Converts the last durable running snapshot into an explicit partial report after
@@ -493,312 +493,35 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {
-        // Rotate across distinct research intents before paging deeper within each query.
-        // This avoids repeatedly exhausting only the narrow "video generation diffusion transformer" result set.
-        // Rotate research across generation, reasoning, speech, multimodality,
-        // architecture, efficiency, safety and on-device deployment.
-        val queries = listOf(
-            "video generation diffusion transformer", "text to video diffusion model",
-            "image to video generation", "video diffusion temporal consistency",
-            "generative video transformer", "open source video generation",
-            "text to image diffusion model", "image generation transformer",
-            "image editing inpainting outpainting", "image super resolution upscaling",
-            "multimodal large language model", "vision language model",
-            "speech recognition automatic speech recognition", "text to speech neural",
-            "voice assistant conversational AI", "audio generation speech synthesis",
-            "large language model reasoning", "retrieval augmented generation",
-            "neural network architecture efficient inference", "on device machine learning mobile",
-            "model quantization pruning distillation", "AI agent planning tool use",
-            "robotics embodied artificial intelligence", "AI alignment evaluation safety"
-        )
-        val queryIndex = (page - 1) % queries.size
-        val apiPage = (page - 1) / queries.size + 1
-        val query = URLEncoder.encode(queries[queryIndex], "UTF-8")
-        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit&page=$apiPage",
-            "application/vnd.github+json"))
-        val items = json.optJSONArray("items") ?: JSONArray()
-        return (0 until items.length()).mapNotNull { index ->
-            val item = items.optJSONObject(index) ?: return@mapNotNull null
-            val license = item.optJSONObject("license")?.optString("spdx_id", "").orEmpty()
-            Candidate(
-                provider = "github",
-                id = item.optString("full_name"),
-                title = item.optString("full_name"),
-                url = item.optString("html_url"),
-                license = license,
-                licenseStatus = licenseStatus(license),
-                updatedAt = item.optString("updated_at"),
-                stars = item.optInt("stargazers_count"),
-                summary = item.optString("description").take(500)
-            ).takeIf { it.id.isNotBlank() && isHttpsGitHubUrl(it.url) }
-        }
-    }
-
-    private fun discoverHuggingFace(limit: Int, offset: Int): List<Candidate> {
-        val topics = listOf(
-            "text-to-video", "image-to-video", "text-to-image", "image-generation",
-            "image-editing", "super-resolution", "image-segmentation", "vision-language",
-            "text-generation", "conversational", "automatic-speech-recognition",
-            "text-to-speech", "audio-generation", "multimodal", "embedding",
-            "reranking", "reinforcement-learning", "depth-estimation",
-            "video-classification", "optical-flow", "object-detection", "diffusion"
-        )
-        val pageIndex = offset / limit.coerceAtLeast(1)
-        val topic = topics[pageIndex % topics.size]
-        val apiOffset = (pageIndex / topics.size) * limit
-        val search = URLEncoder.encode(topic, "UTF-8")
-        val json = JSONArray(get("https://huggingface.co/api/models?search=$search&sort=lastModified&direction=-1&limit=$limit&offset=$apiOffset"))
-        return (0 until json.length()).mapNotNull { index ->
-            val item = json.optJSONObject(index) ?: return@mapNotNull null
-            val id = item.optString("id")
-            val card = item.optJSONObject("cardData")
-            val licenseValue = card?.opt("license")
-            val license = when (licenseValue) {
-                is String -> licenseValue
-                is JSONArray -> (0 until licenseValue.length()).joinToString(",") { licenseValue.optString(it) }
-                else -> ""
-            }
-            Candidate(
-                provider = "huggingface",
-                id = id,
-                title = id,
-                url = "https://huggingface.co/$id",
-                license = license,
-                licenseStatus = licenseStatus(license),
-                updatedAt = item.optString("lastModified"),
-                stars = item.optInt("likes"),
-                summary = card?.optString("description", "").orEmpty().take(500)
-            ).takeIf { id.isNotBlank() }
-        }
-    }
-
-    /**
-     * Discover open-access research papers. Only abstracts carrying an explicit,
-     * recognized reuse license enter the local knowledge corpus.
-     */
-    private fun discoverOpenAlex(limit: Int, page: Int): List<Candidate> {
-        val topics = listOf(
-            "generative video diffusion models", "text to video generation", "image to video generation",
-            "image generation diffusion transformer", "image editing and super resolution",
-            "temporal consistency video generation", "multimodal representation learning",
-            "large language model reasoning", "transformer neural network architectures",
-            "retrieval augmented generation", "AI agents planning and tool use",
-            "speech recognition", "neural text to speech", "voice assistants conversational systems",
-            "audio generation and understanding", "vision language models",
-            "efficient neural network inference", "mobile on device machine learning",
-            "model quantization pruning distillation", "reinforcement learning",
-            "robotics embodied artificial intelligence", "AI safety robustness evaluation",
-            "data efficient machine learning", "continual learning and adaptation"
-        )
-        val topicIndex = (page - 1) % topics.size
-        val apiPage = (page - 1) / topics.size + 1
-        val topic = topics[topicIndex]
-        val results = mutableListOf<Candidate>()
-        run {
-            val query = URLEncoder.encode(topic, "UTF-8")
-            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&page=$apiPage&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
-            val root = JSONObject(getOpenAlex(address))
-            val items = root.optJSONArray("results") ?: JSONArray()
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
-                val id = item.optString("id")
-                val title = item.optString("title")
-                val openAccess = item.optJSONObject("open_access")
-                val bestLocation = item.optJSONObject("best_oa_location")
-                val primaryLocation = item.optJSONObject("primary_location")
-                val licenseRaw = sequenceOf(
-                    bestLocation?.optString("license").orEmpty(),
-                    primaryLocation?.optString("license").orEmpty(),
-                    openAccess?.optString("license").orEmpty()
-                ).firstOrNull { it.isNotBlank() }.orEmpty().lowercase(Locale.ROOT)
-                val license = when (licenseRaw) {
-                    "cc-by" -> "CC BY"
-                    "cc-by-sa" -> "CC BY-SA"
-                    "cc0" -> "CC0"
-                    "cc-by-4.0" -> "CC BY 4.0"
-                    "cc-by-sa-4.0" -> "CC BY-SA 4.0"
-                    "cc-by-3.0" -> "CC BY 3.0"
-                    "cc-by-sa-3.0" -> "CC BY-SA 3.0"
-                    "cc-by-2.0" -> "CC BY 2.0"
-                    "cc-by-sa-2.0" -> "CC BY-SA 2.0"
-                    else -> licenseRaw
-                }
-                val authorships = item.optJSONArray("authorships") ?: JSONArray()
-                val authors = (0 until authorships.length()).mapNotNull { authorIndex ->
-                    authorships.optJSONObject(authorIndex)?.optJSONObject("author")
-                        ?.optString("display_name")?.takeIf { !it.isNullOrBlank() }
-                }.distinct().take(20).joinToString("; ")
-                val abstractIndex = item.optJSONObject("abstract_inverted_index") ?: continue
-                val words = sortedMapOf<Int, String>()
-                val keys = abstractIndex.keys()
-                while (keys.hasNext()) {
-                    val word = keys.next()
-                    val positions = abstractIndex.optJSONArray(word) ?: continue
-                    for (positionIndex in 0 until positions.length()) {
-                        val position = positions.optInt(positionIndex, -1)
-                        if (position >= 0) words[position] = word
-                    }
-                }
-                val abstractText = words.values.joinToString(" ").replace(Regex("\\s+"), " ").trim().take(12_000)
-                val normalized = license.lowercase(Locale.ROOT)
-                val allowed = normalized in approvedLicenses &&
-                    !normalized.contains("nc") && !normalized.contains("nd") &&
-                    abstractText.length >= 200
-                val doi = item.optString("doi")
-                val url = doi.takeIf { it.startsWith("https://doi.org/") } ?: id
-                if (id.isBlank() || title.isBlank()) continue
-                results += Candidate(
-                    provider = "openalex",
-                    id = id,
-                    title = title.take(400),
-                    url = url,
-                    license = license,
-                    licenseStatus = if (allowed) "APPROVED_FOR_REVIEW" else "REVIEW_REQUIRED",
-                    updatedAt = item.optString("publication_year"),
-                    stars = 0,
-                    summary = abstractText,
-                    attribution = authors
-                )
-            }
-        }
-        return results.distinctBy { it.id }
-    }
-
-    /**
-     * Discover papers across the same broad AI research map via arXiv.
-     * arXiv metadata/abstracts are discovery leads only: absent an explicit
-     * reuse license they remain REVIEW_REQUIRED and are not added to training corpus.
-     */
-    private fun discoverArxiv(limit: Int, offset: Int): List<Candidate> {
-        val topics = listOf(
-            "video generation", "image generation", "diffusion models",
-            "multimodal learning", "large language models", "reasoning",
-            "AI agents", "speech recognition", "text to speech",
-            "voice assistants", "audio generation", "vision language models",
-            "neural architecture", "efficient inference", "mobile machine learning",
-            "model compression", "reinforcement learning", "robotics",
-            "AI safety", "continual learning", "retrieval augmented generation",
-            "video understanding", "image editing", "3D generation"
-        )
-        val pageIndex = offset / limit.coerceAtLeast(1)
-        val topic = topics[pageIndex % topics.size]
-        val apiOffset = (pageIndex / topics.size) * limit
-        val query = URLEncoder.encode("all:$topic", "UTF-8")
-        val address = "https://export.arxiv.org/api/query?search_query=$query&start=$apiOffset&max_results=$limit&sortBy=lastUpdatedDate&sortOrder=descending"
-        val parser = Xml.newPullParser()
-        parser.setInput(StringReader(get(address)))
-        val results = mutableListOf<Candidate>()
-        var event = parser.eventType
-        var inEntry = false
-        var currentTag = ""
-        var id = ""
-        var title = ""
-        var summary = ""
-        var updated = ""
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> {
-                    currentTag = parser.name
-                    if (currentTag == "entry") {
-                        inEntry = true
-                        id = ""; title = ""; summary = ""; updated = ""
-                    }
-                }
-                XmlPullParser.TEXT -> if (inEntry) {
-                    when (currentTag) {
-                        "id" -> id += parser.text
-                        "title" -> title += parser.text
-                        "summary" -> summary += parser.text
-                        "updated" -> updated += parser.text
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (parser.name == "entry" && inEntry) {
-                        val cleanId = id.trim()
-                        if (cleanId.startsWith("http://arxiv.org/abs/") || cleanId.startsWith("https://arxiv.org/abs/")) {
-                            results += Candidate(
-                                provider = "arxiv",
-                                id = cleanId.substringAfterLast("/"),
-                                title = title.replace(Regex("\\s+"), " ").trim().take(400),
-                                url = cleanId.replace("http://", "https://"),
-                                license = "",
-                                licenseStatus = "REVIEW_REQUIRED",
-                                updatedAt = updated.trim(),
-                                stars = 0,
-                                summary = summary.replace(Regex("\\s+"), " ").trim().take(12_000)
-                            )
-                        }
-                        inEntry = false
-                    }
-                    currentTag = ""
-                }
-            }
-            event = parser.next()
-        }
-        return results
-    }
-
-    private fun getOpenAlex(address: String): String {
-        val url = URL(address)
-        require(url.protocol == "https" && url.host == "api.openalex.org") { "OpenAlex host is not allowlisted" }
+    private fun get(address: String): String {
+        val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
+        val url = URL(normalized)
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0")
-            setRequestProperty("Accept", "application/json")
-            instanceFollowRedirects = false
-        }
-        activeConnections.add(connection)
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) throw IllegalStateException("OpenAlex HTTP $status")
-            val output = ByteArrayOutputStream()
-            connection.inputStream.use { input ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("OpenAlex response exceeds size limit")
-                    output.write(buffer, 0, count)
-                }
-            }
-            return output.toString("UTF-8")
-        } finally {
-            activeConnections.remove(connection)
-            connection.disconnect()
-        }
-    }
-
-    private fun get(address: String, accept: String = "application/json"): String {
-        val url = URL(address)
-        require(url.protocol == "https") { "Only HTTPS sources are allowed" }
-        require(url.host == "api.github.com" || url.host == "huggingface.co" || url.host == "export.arxiv.org") { "Source host is not allowlisted" }
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml,text/xml")
+            setRequestProperty("User-Agent", "Zypher-AI-Research/2.0")
             setRequestProperty("Accept-Encoding", "identity")
             instanceFollowRedirects = false
         }
         activeConnections.add(connection)
         try {
             val status = connection.responseCode
+            if (status in 300..399) throw IllegalStateException("Redirect requires a separately validated discovery step")
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
-            val declared = connection.contentLengthLong
-            if (declared > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
+            val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
+            require(mime.isBlank() || mime.contains("html") || mime.contains("xml") || mime.startsWith("text/")) {
+                "Unsupported public document type"
+            }
+            if (connection.contentLengthLong > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (output.size() + count > MAX_RESPONSE_BYTES) {
-                        throw IllegalStateException("Response exceeds size limit")
-                    }
+                    if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
                     output.write(buffer, 0, count)
                 }
             }
