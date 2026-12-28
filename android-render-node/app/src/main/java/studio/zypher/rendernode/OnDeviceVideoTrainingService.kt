@@ -804,6 +804,7 @@ class OnDeviceVideoTrainingService : Service() {
         var failed = 0
         var emptyPages = 0
         var lastFailure = ""
+        val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             checkStreamingStorage(allowMobileData)
@@ -849,6 +850,17 @@ class OnDeviceVideoTrainingService : Service() {
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                     failed++
                     lastFailure = error.message ?: error.javaClass.simpleName
+                    failureDetails.put(JSONObject()
+                        .put("id", candidate.id)
+                        .put("title", candidate.title)
+                        .put("source", candidate.source)
+                        .put("mediaUrl", safeDisplayUrl(candidate.mediaUrl))
+                        .put("exceptionClass", error.javaClass.name)
+                        .put("message", lastFailure)
+                        .put("permanent", lastFailure.contains("Nicht unterstützter oder nicht erkannter Videocontainer", true) ||
+                            lastFailure.contains("keine direkte Videodatei", true) ||
+                            lastFailure.contains("überschreitet das zulässige Downloadlimit", true)))
+                    while (failureDetails.length() > 200) failureDetails.remove(0)
                     if (lastFailure.contains("Bereits gelernter Dateiinhalt", true)) {
                         completedSet.add(candidate.id)
                         seenMedia.add(mediaKey)
@@ -927,6 +939,8 @@ class OnDeviceVideoTrainingService : Service() {
             .put("frames_processed", framesProcessed)
             .put("videos_skipped", skipped)
             .put("failures", failed)
+            .put("failure_details", failureDetails)
+            .put("failure_details_truncated", failed > failureDetails.length())
             .put("last_failure", lastFailure)
             .put("training_steps_before", beforeTrainingSteps)
             .put("training_steps_after", afterTrainingSteps)
