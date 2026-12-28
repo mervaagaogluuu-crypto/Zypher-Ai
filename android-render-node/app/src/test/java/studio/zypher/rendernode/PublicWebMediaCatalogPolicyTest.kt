@@ -98,7 +98,8 @@ class PublicWebMediaCatalogPolicyTest {
     fun ipv6SpecialPurposeAndTransitionRangesAreRejected() {
         val blocked = listOf(
             "::", "::1", "fc00::1", "fe80::1", "2001:0::1", "2001:1::1",
-            "2001:2::1", "2001:db8::1", "2002:0808:0808::1", "3fff::1",
+            "2001:2::1", "2001:db8::1", "2001:db8:ffff:ffff::1",
+            "2002:0808:0808::1", "3fff::1",
             "ff02::1", "::ffff:192.168.1.1"
         )
         blocked.forEach { address -> assertFalse("$address must be rejected", isPublic(address)) }
