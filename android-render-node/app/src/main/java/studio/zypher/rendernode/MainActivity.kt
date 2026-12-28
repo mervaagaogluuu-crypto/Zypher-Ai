@@ -543,8 +543,8 @@ class MainActivity : Activity() {
             val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
             val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
             val imageCleanup = imagePrefs.getString("last_cleanup_status", "offen")
-            val videoRemaining = trainingPrefs.getInt("last_cleanup_remaining_files", -1)
-            val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1)
+            val videoRemaining = trainingPrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
+            val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
             val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
             val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
             trainingStorageView?.text = "Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB\nBereinigung: $cleanedFiles gelöscht · ${cleanedBytes / (1024L * 1024L)} MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nStatus: Video $videoCleanup / Bild $imageCleanup\nFehler: ${(videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }}"
@@ -1093,7 +1093,9 @@ class MainActivity : Activity() {
                     .append(" / 2.048 MB\n\n")
                 append("KI-FORSCHUNG\n")
                 append("Quellen gefunden/geprüft/abgelehnt: ").append(research.optInt("sourcesFound")).append(" / ")
-                    .append(research.optInt("sourcesReviewed")).append(" / ").append(research.optInt("sourcesSkippedOrRejected")).append("\n")
+                    .append(research.optInt("sourcesReviewed")).append(" / ").append(research.optInt("sourcesSkippedOrRejected")).append(" · bereits bekannt: ")
+                    .append(research.optInt("sourcesAlreadyKnown")).append(" · Lizenzprüfung offen: ")
+                    .append(research.optInt("sourcesRequiringLicenseReview")).append("\n")
                 append("Forschungsquellen (").append(researchSources.length()).append("):\n")
                 for (i in 0 until minOf(researchSources.length(), 10)) {
                     val source = researchSources.optJSONObject(i) ?: continue
@@ -1111,7 +1113,7 @@ class MainActivity : Activity() {
                 append("Bild-Datenbereinigung: ").append(images.optString("temporaryCleanupStatus", "unbekannt"))
                     .append(" · ").append(images.optInt("temporaryFilesDeleted")).append(" Dateien gelöscht · ")
                     .append(images.optLong("temporaryBytesFreed") / (1024L * 1024L)).append(" MB freigegeben · ")
-                    .append(images.optInt("temporaryFilesRemaining", -1)).append(" verbleibend")
+                    .append(if (images.isNull("temporaryFilesRemaining")) "Anzahl nicht ermittelt" else images.optInt("temporaryFilesRemaining").toString() + " verbleibend")
                 if (images.optString("temporaryCleanupError").isNotBlank()) append(" · Fehler: ").append(images.optString("temporaryCleanupError"))
                 append("\nBildquellen (").append(imageSources.length()).append(" Einträge):\n")
                 for (i in 0 until minOf(imageSources.length(), 10)) {
