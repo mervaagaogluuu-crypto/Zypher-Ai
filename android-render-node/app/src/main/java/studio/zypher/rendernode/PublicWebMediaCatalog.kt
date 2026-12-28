@@ -312,7 +312,11 @@ internal object PublicWebMediaCatalog {
         }
         if (b.size == 16) {
             if ((b[0] and 0xfe) == 0xfc) return false
-            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return false
+            if ((b[0] and 0xe0) != 0x20) return false // only global-unicast 2000::/3
+            if (b[0] == 0x20 && b[1] == 0x01 &&
+                (b[2] == 0x00 || b[2] == 0x02 || (b[2] == 0x0d && b[3] == 0xb8))) return false
+            if (b[0] == 0x20 && b[1] == 0x02) return false // 6to4 can embed private IPv4 destinations
+            if (b[0] == 0x3f && b[1] == 0xff) return false // IPv6 documentation prefix
             if (b.take(10).all { it == 0 } && b[10] == 0xff && b[11] == 0xff) {
                 val v4 = InetAddress.getByAddress(b.takeLast(4).map { it.toByte() }.toByteArray())
                 return isGloballyRoutable(v4)
@@ -676,8 +680,14 @@ internal object PublicWebMediaCatalog {
         val uri = URI(address)
         val origin = URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()
         val rules = robotsCache.computeIfAbsent(origin) {
-            val robots = runCatching { fetchText("$origin/robots.txt", checkRobots = false).orEmpty() }.getOrDefault("")
-            parseRobotsRules(robots)
+            try {
+                parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false).orEmpty())
+            } catch (error: Throwable) {
+                val status = Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                // RFC 9309: 4xx means unavailable; 5xx and network failures are unreachable.
+                if (status in 400..499 && status != 429) emptyList()
+                else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
+            }
         }
         val path = uri.rawPath.ifBlank { "/" } + (uri.rawQuery?.let { "?$it" } ?: "")
         val matching = rules.filter { robotsRuleMatches(it.pattern, path) }
