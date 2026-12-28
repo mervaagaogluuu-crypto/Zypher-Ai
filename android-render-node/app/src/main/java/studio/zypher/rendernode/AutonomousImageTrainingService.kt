@@ -270,7 +270,21 @@ internal class AutonomousImageTrainingService : Service() {
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
                 .apply()
-            val status = if (cancelled.get()) "paused" else if (processed > 0) "completed" else "completed_without_learning"
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
+            val completionReason = when {
+                cancelled.get() -> "manual_stop"
+                elapsedMs >= duration -> "time_limit_reached"
+                UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
+                else -> "source_catalog_exhausted"
+            }
+            // A worker that exits before its requested deadline is partial, even if it
+            // produced useful updates. Do not label an exhausted source queue as completed.
+            val status = when {
+                cancelled.get() -> "paused"
+                completionReason == "time_limit_reached" -> "completed"
+                processed > 0 -> "partial"
+                else -> "completed_without_learning"
+            }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Wikimedia Commons")
                 .put("searchCohorts", JSONArray(searchCohorts))
@@ -282,13 +296,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("averageLossAfter", if (processed > 0) totalLossAfter / processed else JSONObject.NULL)
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
                 .put("modelSha256", latestModelHash)
-                .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
+                .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
-                .put("completionReason", when {
-                    cancelled.get() -> "manual_stop"
-                    android.os.SystemClock.elapsedRealtime() >= deadline -> "time_limit_reached"
-                    else -> "source_catalog_exhausted"
-                })
+                .put("completionReason", completionReason)
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
                 .put("generationReady", false).put("items", reports)
             val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
