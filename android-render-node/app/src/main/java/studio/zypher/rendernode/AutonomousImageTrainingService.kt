@@ -347,8 +347,8 @@ internal class AutonomousImageTrainingService : Service() {
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
-            val maxImage = 20L * 1024L * 1024L
-            if (declared > maxImage) throw IllegalStateException("Bild überschreitet 20 MB.")
+            val maxImage = MAX_IMAGE_FILE_BYTES
+            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das Dateilimit von 100 MB.")
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
@@ -459,5 +459,6 @@ internal class AutonomousImageTrainingService : Service() {
         private const val PREFS = "zypher_autonomous_image_training"
         private const val CHANNEL = "zypher_autonomous_image_training"
         private const val NOTIFICATION_ID = 13014
+        private const val MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L
     }
 }
