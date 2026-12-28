@@ -820,6 +820,7 @@ class OnDeviceVideoTrainingService : Service() {
                     lastFailure = "Katalogquelle vorübergehend gedrosselt: $message"
                     prefs.edit().putString("last_error", lastFailure)
                         .putLong("last_error_at", System.currentTimeMillis()).apply()
+                    update("Videokatalog vorübergehend gedrosselt", lastFailure, 10, "running")
                     break
                 }
                 throw error
@@ -962,7 +963,13 @@ class OnDeviceVideoTrainingService : Service() {
             .put("started_at", System.currentTimeMillis() - elapsedMs)
             .put("finished_at", System.currentTimeMillis())
             .put("duration_ms", elapsedMs)
-            .put("status", when { cancelled.get() -> "paused"; trained > 0 && afterTrainingSteps > beforeTrainingSteps -> "completed"; else -> "completed_without_training" })
+            .put("status", when {
+                cancelled.get() -> "paused"
+                sourceRateLimited -> "partial"
+                trained > 0 && afterTrainingSteps > beforeTrainingSteps -> "completed"
+                else -> "completed_without_training"
+            })
+            .put("source_rate_limited", sourceRateLimited)
             .put("catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0))
             .put("catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0))
             .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
