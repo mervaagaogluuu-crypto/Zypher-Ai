@@ -357,7 +357,7 @@ internal object PublicWebMediaCatalog {
         var rateLimited = false
         for (pageUrl in batch) {
             if (found.size >= maxCandidates) break
-            if (!robotsAllowed(pageUrl)) {
+            if (!isAllowedByRobots(pageUrl)) {
                 visited += pageUrl
                 continue
             }
@@ -598,7 +598,7 @@ internal object PublicWebMediaCatalog {
         return regex.matches(path)
     }
 
-    private fun robotsAllowed(address: String): Boolean {
+    fun isAllowedByRobots(address: String): Boolean {
         val uri = URI(address)
         val origin = URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()
         val rules = robotsCache.computeIfAbsent(origin) {
