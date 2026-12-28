@@ -685,7 +685,7 @@ internal object PublicWebMediaCatalog {
             } catch (error: Throwable) {
                 val status = Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
                 // RFC 9309: 4xx means unavailable; 5xx and network failures are unreachable.
-                if (status in 400..499 && status != 429) emptyList()
+                if (status != null && status in 400..499 && status != 429) emptyList()
                 else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
             }
         }
