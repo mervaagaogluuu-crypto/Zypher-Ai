@@ -33,6 +33,11 @@ assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'putString("status", "stopping")' in coordinator
 assert "tryFinalizeManual" in coordinator
 assert "cleanupReady" in coordinator
+assert "postDelayed" in coordinator
+assert "8_000L" in coordinator
+assert "context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))" in coordinator
+assert "context.stopService(Intent(context, ResearchRunService::class.java))" in coordinator
+assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
 assert "reconcileOrphanedRun(context)" in coordinator
 assert "getRunningServices(Int.MAX_VALUE)" in coordinator
 assert "interrupted_partial" in coordinator
