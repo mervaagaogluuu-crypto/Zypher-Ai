@@ -1,6 +1,7 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
+import android.util.Xml
 import android.content.Context
 import android.app.ActivityManager
 import android.os.BatteryManager
@@ -9,11 +10,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -93,9 +96,11 @@ object ResearchEngine {
         val githubPage = state.optInt("githubPage", 1).coerceIn(1, 60)
         val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 9999)
         val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 2400)
+        val arxivOffset = state.optInt("arxivOffset", 0).coerceIn(0, 10000)
         var githubSucceeded = false
         var huggingFaceSucceeded = false
         var openAlexSucceeded = false
+        var arxivSucceeded = false
         val providerDiagnostics = JSONObject()
 
         runCatching { discoverGitHub(limit, githubPage) }
@@ -132,10 +137,23 @@ object ResearchEngine {
                 providerDiagnostics.put("openalex", JSONObject().put("success", false).put("page", openAlexPage).put("error", message))
             }
 
+        runCatching { discoverArxiv(limit, arxivOffset) }
+            .onSuccess {
+                candidates += it
+                arxivSucceeded = true
+                providerDiagnostics.put("arxiv", JSONObject().put("success", true).put("offset", arxivOffset).put("returned", it.size))
+            }
+            .onFailure {
+                val message = safeError(it)
+                errors += "arXiv: $message"
+                providerDiagnostics.put("arxiv", JSONObject().put("success", false).put("offset", arxivOffset).put("error", message))
+            }
+
         val nextState = JSONObject()
             .put("githubPage", if (githubSucceeded) if (githubPage >= 60) 1 else githubPage + 1 else githubPage)
             .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 9999) 0 else huggingFaceOffset + limit else huggingFaceOffset)
             .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 2400) 1 else openAlexPage + 1 else openAlexPage)
+            .put("arxivOffset", if (arxivSucceeded) if (arxivOffset >= 10000) 0 else arxivOffset + limit else arxivOffset)
             .put("updatedAtEpochMs", System.currentTimeMillis())
             .put("lastProviderDiagnostics", providerDiagnostics)
             .put("lastCandidateCount", candidates.size)
@@ -188,6 +206,7 @@ object ResearchEngine {
             .put("nextGithubPage", nextState.optInt("githubPage"))
             .put("nextHuggingFaceOffset", nextState.optInt("huggingFaceOffset"))
             .put("nextOpenAlexPage", nextState.optInt("openAlexPage"))
+            .put("nextArxivOffset", nextState.optInt("arxivOffset"))
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
         return Report(unique, errors, destination, providerDiagnostics)
@@ -646,6 +665,80 @@ object ResearchEngine {
         return results.distinctBy { it.id }
     }
 
+    /**
+     * Discover papers across the same broad AI research map via arXiv.
+     * arXiv metadata/abstracts are discovery leads only: absent an explicit
+     * reuse license they remain REVIEW_REQUIRED and are not added to training corpus.
+     */
+    private fun discoverArxiv(limit: Int, offset: Int): List<Candidate> {
+        val topics = listOf(
+            "video generation", "image generation", "diffusion models",
+            "multimodal learning", "large language models", "reasoning",
+            "AI agents", "speech recognition", "text to speech",
+            "voice assistants", "audio generation", "vision language models",
+            "neural architecture", "efficient inference", "mobile machine learning",
+            "model compression", "reinforcement learning", "robotics",
+            "AI safety", "continual learning", "retrieval augmented generation",
+            "video understanding", "image editing", "3D generation"
+        )
+        val pageIndex = offset / limit.coerceAtLeast(1)
+        val topic = topics[pageIndex % topics.size]
+        val apiOffset = (pageIndex / topics.size) * limit
+        val query = URLEncoder.encode("all:$topic", "UTF-8")
+        val address = "https://export.arxiv.org/api/query?search_query=$query&start=$apiOffset&max_results=$limit&sortBy=lastUpdatedDate&sortOrder=descending"
+        val parser = Xml.newPullParser()
+        parser.setInput(StringReader(get(address)))
+        val results = mutableListOf<Candidate>()
+        var event = parser.eventType
+        var inEntry = false
+        var currentTag = ""
+        var id = ""
+        var title = ""
+        var summary = ""
+        var updated = ""
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    currentTag = parser.name
+                    if (currentTag == "entry") {
+                        inEntry = true
+                        id = ""; title = ""; summary = ""; updated = ""
+                    }
+                }
+                XmlPullParser.TEXT -> if (inEntry) {
+                    when (currentTag) {
+                        "id" -> id += parser.text
+                        "title" -> title += parser.text
+                        "summary" -> summary += parser.text
+                        "updated" -> updated += parser.text
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "entry" && inEntry) {
+                        val cleanId = id.trim()
+                        if (cleanId.startsWith("http://arxiv.org/abs/") || cleanId.startsWith("https://arxiv.org/abs/")) {
+                            results += Candidate(
+                                provider = "arxiv",
+                                id = cleanId.substringAfterLast("/"),
+                                title = title.replace(Regex("\\s+"), " ").trim().take(400),
+                                url = cleanId.replace("http://", "https://"),
+                                license = "",
+                                licenseStatus = "REVIEW_REQUIRED",
+                                updatedAt = updated.trim(),
+                                stars = 0,
+                                summary = summary.replace(Regex("\\s+"), " ").trim().take(12_000)
+                            )
+                        }
+                        inEntry = false
+                    }
+                    currentTag = ""
+                }
+            }
+            event = parser.next()
+        }
+        return results
+    }
+
     private fun getOpenAlex(address: String): String {
         val url = URL(address)
         require(url.protocol == "https" && url.host == "api.openalex.org") { "OpenAlex host is not allowlisted" }
@@ -681,7 +774,7 @@ object ResearchEngine {
     private fun get(address: String, accept: String = "application/json"): String {
         val url = URL(address)
         require(url.protocol == "https") { "Only HTTPS sources are allowed" }
-        require(url.host == "api.github.com" || url.host == "huggingface.co") { "Source host is not allowlisted" }
+        require(url.host == "api.github.com" || url.host == "huggingface.co" || url.host == "export.arxiv.org") { "Source host is not allowlisted" }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
