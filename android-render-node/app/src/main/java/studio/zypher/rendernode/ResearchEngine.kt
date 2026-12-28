@@ -84,16 +84,41 @@ object ResearchEngine {
         val limit = maxPerProvider.coerceIn(1, 30)
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
+        // Persist provider pagination so repeated cycles move beyond the same first page.
+        val stateFile = File(filesDir, "zypher-research/discovery-state.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        val githubPage = state.optInt("githubPage", 1).coerceIn(1, 10)
+        val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 975)
+        val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 100)
+        var githubSucceeded = false
+        var huggingFaceSucceeded = false
+        var openAlexSucceeded = false
 
-        runCatching { discoverGitHub(limit) }
-            .onSuccess { candidates += it }
+        runCatching { discoverGitHub(limit, githubPage) }
+            .onSuccess { candidates += it; githubSucceeded = true }
             .onFailure { errors += "GitHub: ${safeError(it)}" }
-        runCatching { discoverHuggingFace(limit) }
-            .onSuccess { candidates += it }
+        runCatching { discoverHuggingFace(limit, huggingFaceOffset) }
+            .onSuccess { candidates += it; huggingFaceSucceeded = true }
             .onFailure { errors += "Hugging Face: ${safeError(it)}" }
-        runCatching { discoverOpenAlex(limit) }
-            .onSuccess { candidates += it }
+        runCatching { discoverOpenAlex(limit, openAlexPage) }
+            .onSuccess { candidates += it; openAlexSucceeded = true }
             .onFailure { errors += "OpenAlex: ${safeError(it)}" }
+
+        val nextState = JSONObject()
+            .put("githubPage", if (githubSucceeded) if (githubPage >= 10) 1 else githubPage + 1 else githubPage)
+            .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 975) 0 else huggingFaceOffset + limit else huggingFaceOffset)
+            .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 100) 1 else openAlexPage + 1 else openAlexPage)
+            .put("updatedAtEpochMs", System.currentTimeMillis())
+        val stateAtomic = AtomicFile(stateFile)
+        var stateStream: java.io.FileOutputStream? = null
+        try {
+            stateStream = stateAtomic.startWrite()
+            stateStream.write(nextState.toString(2).toByteArray(StandardCharsets.UTF_8))
+            stateAtomic.finishWrite(stateStream)
+        } catch (failure: Throwable) {
+            if (stateStream != null) stateAtomic.failWrite(stateStream)
+            errors += "Discovery pagination state: ${safeError(failure)}"
+        }
 
         val unique = candidates.distinctBy { "${it.provider}:${it.id}" }
             .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
@@ -403,9 +428,9 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun discoverGitHub(limit: Int): List<Candidate> {
+    private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {
         val query = URLEncoder.encode("video generation diffusion transformer", "UTF-8")
-        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit",
+        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit&page=$page",
             "application/vnd.github+json"))
         val items = json.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
@@ -425,8 +450,8 @@ object ResearchEngine {
         }
     }
 
-    private fun discoverHuggingFace(limit: Int): List<Candidate> {
-        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=lastModified&direction=-1&limit=$limit"))
+    private fun discoverHuggingFace(limit: Int, offset: Int): List<Candidate> {
+        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=lastModified&direction=-1&limit=$limit&offset=$offset"))
         return (0 until json.length()).mapNotNull { index ->
             val item = json.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("id")
@@ -455,7 +480,7 @@ object ResearchEngine {
      * Discover open-access research papers. Only abstracts carrying an explicit,
      * recognized reuse license enter the local knowledge corpus.
      */
-    private fun discoverOpenAlex(limit: Int): List<Candidate> {
+    private fun discoverOpenAlex(limit: Int, page: Int): List<Candidate> {
         val topics = listOf(
             "generative video diffusion models",
             "image generation diffusion transformer",
@@ -465,7 +490,7 @@ object ResearchEngine {
         val results = mutableListOf<Candidate>()
         for (topic in topics) {
             val query = URLEncoder.encode(topic, "UTF-8")
-            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
+            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&page=$page&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
             val root = JSONObject(getOpenAlex(address))
             val items = root.optJSONArray("results") ?: JSONArray()
             for (index in 0 until items.length()) {
