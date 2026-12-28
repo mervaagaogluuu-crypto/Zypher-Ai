@@ -32,6 +32,14 @@ android {
         }
     }
 
+    // The sideloadable release APK uses the same persistent update key as debug
+    // so it can upgrade the already-installed Zypher app without a signature mismatch.
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     namespace = "studio.zypher.rendernode"
     compileSdk = 35
 
