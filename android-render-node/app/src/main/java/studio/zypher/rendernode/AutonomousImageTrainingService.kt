@@ -196,8 +196,24 @@ internal class AutonomousImageTrainingService : Service() {
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val attributionPresent = creator.isNotBlank()
                 val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+                val licenseVersion = Regex("^CC BY(?:-SA)? (1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)(?:\\b|$)")
+                    .find(normalizedLicense)?.groupValues?.get(1)
+                val licenseUri = runCatching { java.net.URI(normalizedLicenseUrl) }.getOrNull()
+                val licenseHost = licenseUri?.host?.lowercase(Locale.ROOT)
+                val licensePath = licenseUri?.path?.trimEnd('/')
+                val ccLicenseUrlMatches = when {
+                    normalizedLicense.startsWith("CC0") ->
+                        licenseHost == "creativecommons.org" && licensePath?.startsWith("/publicdomain/zero/") == true
+                    normalizedLicense.startsWith("CC BY-SA") ->
+                        licenseVersion != null && licenseHost == "creativecommons.org" &&
+                            licensePath == "/licenses/by-sa/$licenseVersion"
+                    normalizedLicense.startsWith("CC BY") ->
+                        licenseVersion != null && licenseHost == "creativecommons.org" &&
+                            licensePath == "/licenses/by/$licenseVersion"
+                    else -> false
+                }
                 val accepted = !restrictive && recognizedLicense &&
-                    ((normalizedLicenseUrl.startsWith("https://creativecommons.org/licenses/")) || publicDomainVerified) &&
+                    (ccLicenseUrlMatches || publicDomainVerified) &&
                     (!licenseNeedsAttribution || attributionPresent)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) {
