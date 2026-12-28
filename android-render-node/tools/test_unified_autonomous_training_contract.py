@@ -67,6 +67,7 @@ def main() -> None:
         '"licenseShortName", license',
         '"copyrighted", meta.optJSONObject("Copyrighted")',
         "licenseVersion",
+        'licenseScheme == "https"',
         "ccLicenseUrlMatches",
         "commonsRequestLock",
         "openCommonsConnection",
