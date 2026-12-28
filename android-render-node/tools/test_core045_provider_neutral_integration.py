@@ -35,9 +35,10 @@ checks = {
         "PublicWebMediaCatalog.loadSeeds(filesDir)" in research,
     "all three discovery workers share the same provider-neutral seed store":
         'File(directory, "start-urls.txt")' in catalog,
-    "unknown or restrictive media licenses are rejected before ingestion":
-        "isReusableLicense(item.license" in catalog and "NON-COMMERCIAL" in catalog
-        and "NO DERIVATIVES" in catalog,
+    "unknown or restrictive license metadata is retained without gating public discovery":
+        "isReusableLicense(" not in catalog
+        and "found.putIfAbsent(item.mediaUrl, item)" in catalog
+        and "License metadata is retained for provenance but never gates public media discovery." in catalog,
     "crawler respects robots policy and blocks private network targets":
         "isAllowedByRobots(pageUrl)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
         and "isSiteLocalAddress" in catalog,

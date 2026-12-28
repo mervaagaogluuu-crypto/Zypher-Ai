@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The user supplies arbitrary public HTTPS search/catalog pages as bootstrap URLs.
  * Zypher follows ordinary links, extracts openly declared media metadata and keeps
  * a durable frontier. No provider, topic, or platform is privileged by the app.
- * Unknown/ambiguous licenses are never admitted to the training queue.
+ * License metadata is retained for provenance but never gates public media discovery.
  */
 internal object PublicWebMediaCatalog {
     data class Discovery<T>(
@@ -424,11 +424,8 @@ internal object PublicWebMediaCatalog {
 
     fun discoverImages(filesDir: File, maxCandidates: Int = 500): Discovery<JSONObject> {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
-        val permitted = crawl.items.filter {
-            isReusableLicense(it.license, it.licenseUrl, it.creator, it.copyrighted) &&
-                isAllowedByRobots(it.mediaUrl)
-        }
-        return Discovery(permitted.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
+        val candidates = crawl.items.filter { isAllowedByRobots(it.mediaUrl) }
+        return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited)
     }
 
@@ -437,8 +434,7 @@ internal object PublicWebMediaCatalog {
             maxCandidates = 500, mediaKind = "video")
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
-            if (!isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted) ||
-                !isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
+            if (!isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
             val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
             if (size == null) {
                 sizeErrors += "Videogröße nicht verifizierbar oder über dem Limit: " + item.mediaUrl.take(180)
@@ -505,8 +501,11 @@ internal object PublicWebMediaCatalog {
     ): CrawlResult {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val frontierFile = File(root, "$kind-frontier.json")
-        val stateFile = File(root, "$kind-state.json")
-        val catalogFile = File(root, "$kind-catalog.json")
+        // Re-crawl previously visited pages because earlier versions discarded
+        // media whose license was missing or outside a restrictive allowlist.
+        // Keep the durable frontier, but isolate visit/catalog state for this policy.
+        val stateFile = File(root, "$kind-state-v2.json")
+        val catalogFile = File(root, "$kind-catalog-v2.json")
         val frontier = linkedSetOf<String>()
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
@@ -555,10 +554,8 @@ internal object PublicWebMediaCatalog {
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind)
                 for (item in pageItems) {
-                    if (isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted)) {
-                        found.putIfAbsent(item.mediaUrl, item)
-                        if (found.size >= maxCandidates) break
-                    }
+                    found.putIfAbsent(item.mediaUrl, item)
+                    if (found.size >= maxCandidates) break
                 }
                 for (link in extractLinks(pageUrl, html)) {
                     if (link !in visited && frontier.size < MAX_FRONTIER && frontier.add(link)) linksQueued++
@@ -762,22 +759,6 @@ internal object PublicWebMediaCatalog {
             json.optString("license"), json.optString("licenseUrl"), json.optString("copyrighted"),
             json.getString("mediaUrl"), json.optString("mime"))
     }.getOrNull()
-
-    private fun isReusableLicense(name: String, rawUrl: String, creator: String, copyrighted: String): Boolean {
-        val normalized = name.uppercase(Locale.ROOT).replace('−', '-').replace('–', '-').replace(Regex("\\s+"), " ").trim()
-        if (normalized.isBlank() || normalized.contains("-NC") || normalized.contains("NON-COMMERCIAL") ||
-            normalized.contains("-ND") || normalized.contains("NO DERIVATIVES")) return false
-        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
-        if (!uri.scheme.equals("https", true) || !uri.host.equals("creativecommons.org", true)) return false
-        val path = uri.path.trimEnd('/')
-        val version = Regex("^CC BY(?:-SA)? (1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)$").matchEntire(normalized)?.groupValues?.get(1)
-        val cc0 = normalized.startsWith("CC0") && path == "/publicdomain/zero/1.0"
-        val bySa = normalized.startsWith("CC BY-SA") && version != null && path == "/licenses/by-sa/$version"
-        val by = normalized.startsWith("CC BY") && !normalized.startsWith("CC BY-SA") &&
-            version != null && path == "/licenses/by/$version"
-        val publicDomain = normalized.contains("PUBLIC DOMAIN") && copyrighted.equals("False", true)
-        return (cc0 || bySa || by || publicDomain) && (!normalized.startsWith("CC BY") || creator.isNotBlank())
-    }
 
     private fun normalizeLicenseName(raw: String, licenseUrl: String): String {
         val value = decodeHtml(raw).replace(Regex("\\s+"), " ").trim()
