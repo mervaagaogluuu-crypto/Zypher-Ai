@@ -1,0 +1,46 @@
+# Cache only deterministic source-level contracts; physical-device runtime tests are never represented by this cache.
+name: Cached Python contract test
+description: Reuse a passing contract test only when its exact source fingerprint is unchanged.
+inputs:
+  name:
+    description: Stable unique cache name for this test.
+    required: true
+  test-file:
+    description: Python test file relative to the working directory.
+    required: true
+  fingerprint:
+    description: SHA-256 fingerprint of the test and all relevant source/configuration inputs.
+    required: true
+  working-directory:
+    description: Working directory containing the test.
+    required: false
+    default: android-render-node/tools
+runs:
+  using: composite
+  steps:
+    - name: Restore exact successful test result
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: .ci-cache/${{ inputs.name }}.pass
+        key: zypher-contract-${{ runner.os }}-${{ inputs.name }}-${{ inputs.fingerprint }}
+    - name: Run contract test
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TEST_FILE: ${{ inputs.test-file }}
+        TEST_NAME: ${{ inputs.name }}
+        CACHE_KEY: zypher-contract-${{ runner.os }}-${{ inputs.name }}-${{ inputs.fingerprint }}
+      run: |
+        set -euo pipefail
+        python -m py_compile "$TEST_FILE"
+        python "$TEST_FILE"
+        mkdir -p "$GITHUB_WORKSPACE/.ci-cache"
+        printf '%s\\n' "$CACHE_KEY" > "$GITHUB_WORKSPACE/.ci-cache/$TEST_NAME.pass"
+    - name: Save successful test result
+      if: success() && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .ci-cache/${{ inputs.name }}.pass
+        key: zypher-contract-${{ runner.os }}-${{ inputs.name }}-${{ inputs.fingerprint }}

@@ -29,7 +29,13 @@ def main():
         assert section in doc, f"Missing required scope section: {section}"
 
     # Guard against confusing the existing diagnostic inference result with training.
-    assert "EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF" in workflow
+    # Training Extension is intentionally ON only in the isolated ARM64/Vulkan
+    # prototype. The Android app consumes that verified AAR as an artifact;
+    # requiring the global workflow flag to be OFF would contradict this design.
+    assert "Enable Training Extension only in isolated prototype" in workflow
+    assert '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON' in workflow
+    assert "needs: training-extension-on-prototype" in workflow
+    assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
     assert "StreamingTemporalLearner" in service
     assert "fun generate(" in inference
     assert "loss.backward()" in trainer

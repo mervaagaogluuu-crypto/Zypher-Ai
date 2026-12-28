@@ -36,13 +36,35 @@ class ResearchRunService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Ignore a delayed stop for an earlier run so it cannot shut down the
+            // executor or mark a newly started research run as stopped.
+            val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
+            val currentRunId = getSharedPreferences(PREFS, MODE_PRIVATE).getString("run_id", "").orEmpty()
+            if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentRunId) {
+                if (!running) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
+                return START_NOT_STICKY
+            }
             stopRequested.set(true)
+            ResearchEngine.cancelActiveRequests()
+            worker.shutdownNow()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("status", "stopping")
                 .putString("message", "Abbruch angefordert · Teilbericht wird gespeichert.")
                 .apply()
             updateNotification("Forschung wird beendet", "Teilbericht wird nach Abschluss der aktuellen Anfrage gespeichert.", 99)
-            if (!running) stopSelf(startId)
+            if (!running) {
+                val runId = getSharedPreferences(PREFS, MODE_PRIVATE).getString("run_id", "").orEmpty()
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("status", "stopped_partial").putInt("progress", 0)
+                    .putString("message", "Forschung gestoppt · vorhandener Teilbericht bleibt erhalten.")
+                    .putLong("finished_at", System.currentTimeMillis()).apply()
+                if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (!running) {
@@ -54,7 +76,9 @@ class ResearchRunService : Service() {
             val allowMobileData = intent?.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false) ?: false
             val runId = intent?.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val runStartedElapsed = android.os.SystemClock.elapsedRealtime()
             runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
+                .putLong("run_started_elapsed_ms", runStartedElapsed).putLong("run_finished_elapsed_ms", 0L)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
@@ -83,6 +107,7 @@ class ResearchRunService : Service() {
                         .putString("message", error.message ?: error.javaClass.simpleName)
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
+                runPrefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
                 running = false
                 if (runId.isNotBlank() && !nightly) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopSelf(startId)
@@ -144,6 +169,7 @@ class ResearchRunService : Service() {
 
     override fun onDestroy() {
         stopRequested.set(true)
+        ResearchEngine.cancelActiveRequests()
         worker.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null

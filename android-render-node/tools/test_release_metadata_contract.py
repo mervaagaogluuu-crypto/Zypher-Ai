@@ -25,6 +25,8 @@ assert 'buildConfigField("String", "CORE_VERSION"' in GRADLE
 assert "BuildConfig.CORE_VERSION" in MAIN_SOURCE
 assert all(pattern in WORKFLOW for pattern in ["'feat/**'", "'feature/**'", "'fix/**'"])
 assert "test_release_metadata_contract.py" in WORKFLOW
+for retired_gate in ("test_core015_streaming_contract.py", "test_core019_web_catalog_contract.py", "test_core020_source_diagnostics_contract.py", "test_core021_model_proof_mobile_data_icon.py", "test_core026_ogg_full_scan_contract.py", "test_core027_native_theora_diagnostics.py", "test_core030_verified_learning_quality.py", "test_core031_video_format_report.py", "test_core037_independent_learning_validation.py", "test_core039_gpu_delegate_contract.py", "test_core039_night_run_contract.py", "test_learning_experiment_001.py", "test_learning_experiments_101_105.py", "test_core040_experiments_106_115.py"):
+    assert retired_gate not in WORKFLOW, f"historical gate still active: {retired_gate}"
 assert "VERSION_CODE=\"$(sed -n 's/^VERSION_CODE=//p' android-render-node/release.properties)\"" in WORKFLOW
 assert "APP_VERSION=\"$(sed -n 's/^APP_VERSION=//p' android-render-node/release.properties)\"" in WORKFLOW
 
@@ -33,3 +35,11 @@ print(f"PASS · Gradle and visible UI derive from APP_VERSION={metadata['APP_VER
 print("PASS · CI uses release metadata dynamically for APK verification")
 print("PASS · release branches use stable feat/**, feature/** and fix/** globs")
 print("Zypher release metadata contract PASS · 4 groups")
+
+assert 'getByName("release")' in GRADLE
+assert 'signingConfig = signingConfigs.getByName("debug")' in GRADLE
+assert "assembleRelease" in WORKFLOW
+assert "zypher-render-node-release" in WORKFLOW
+assert "app-release.apk" in WORKFLOW
+
+print("PASS · signed sideloadable release variant uses the persistent update key")

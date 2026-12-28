@@ -25,6 +25,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Core 0.29 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
@@ -35,6 +36,21 @@ class OnDeviceVideoTrainingService : Service() {
     private class LearningTimeExpiredException : Exception("Gewählte Lernzeit ist abgelaufen.")
     @Volatile private var autonomousDeadlineElapsedRealtime: Long = Long.MAX_VALUE
     private val cancelled = AtomicBoolean(false)
+    private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    private fun trackConnection(connection: HttpURLConnection): HttpURLConnection {
+        activeConnections.add(connection)
+        return connection
+    }
+
+    private fun disconnectConnection(connection: HttpURLConnection) {
+        activeConnections.remove(connection)
+        runCatching { connection.disconnect() }
+    }
+
+    private fun disconnectActiveConnections() {
+        activeConnections.toList().forEach(::disconnectConnection)
+    }
     @Volatile private var workerActive = false
     @Volatile private var currentNightRun = false
     @Volatile private var activeRunId: String? = null
@@ -56,11 +72,33 @@ class OnDeviceVideoTrainingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // A delayed stop command must never affect a newer run that reused this
+            // service instance or started after the previous instance was destroyed.
+            val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
+            val currentStoredRunId = prefs.getString("run_id", "").orEmpty()
+            val currentServiceRunId = activeRunId?.takeIf { it.isNotBlank() } ?: currentStoredRunId
+            if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentServiceRunId) {
+                if (!workerActive) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
+                return START_NOT_STICKY
+            }
+            // Notification-originated stop commands have no run ID and intentionally
+            // target the currently active run.
+            if (activeRunId.isNullOrBlank()) {
+                activeRunId = prefs.getString("run_id", "")?.takeIf { it.isNotBlank() }
+            }
             if (workerActive) {
                 cancelled.set(true)
-                update("Pause angefordert", "Der aktuelle Clip wird sicher beendet; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
+                disconnectActiveConnections()
+                workerThread?.interrupt()
+                update("Stopp angefordert", "Der aktuelle Clip wird abgebrochen; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
             } else {
-                update("Import pausiert", "Kein aktiver Worker. Der nächste Start setzt am letzten Checkpoint fort.", prefs.getInt("progress", 0), "paused")
+                runCatching { cleanupLegacyVideoArtifacts() }
+                update("Gesamttraining gestoppt", "Kein aktiver Video-Worker. Checkpoints bleiben erhalten.", 0, "stopped_partial")
+                prefs.edit().putLong("run_finished_elapsed_ms", SystemClock.elapsedRealtime()).apply()
+                activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -345,6 +383,9 @@ class OnDeviceVideoTrainingService : Service() {
                 update(failureTitle, failureMessage, prefs.getInt("progress", 0), "failed")
             }
         } finally {
+            runCatching { cleanupLegacyVideoArtifacts() }.onFailure { error ->
+                prefs.edit().putString("last_cleanup_error", error.message ?: error.javaClass.simpleName).apply()
+            }
             workerActive = false
             workerThread = null
             activeRunId?.takeIf { it.isNotBlank() }?.let { UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, it) }
@@ -372,11 +413,11 @@ class OnDeviceVideoTrainingService : Service() {
     private fun fetchMetadata(path: String): JSONObject {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.15")
-        }
+        })
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Clip-Metadaten nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -385,7 +426,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (bytes.size > 256 * 1024) throw IllegalStateException("Clip-Metadaten überschreiten das 256-KB-Limit.")
             return JSONObject(bytes.toString(Charsets.UTF_8))
         } finally {
-            connection.disconnect()
+            disconnectConnection(connection)
         }
     }
 
@@ -422,28 +463,61 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     private fun cleanupLegacyVideoArtifacts() {
-        // Remove artifacts produced by Core 0.10-0.14. They are no longer part
-        // of the streaming learner and can otherwise keep consuming phone storage.
-        val legacyFrames = File(filesDir, "zypher-training/frames")
-        if (legacyFrames.exists() && !legacyFrames.deleteRecursively()) {
-            throw IllegalStateException("Alte Frame-Dateien konnten nicht vollständig entfernt werden.")
+        // Only known temporary ingestion paths are eligible. Model weights,
+        // checkpoints, provenance and source reports are deliberately excluded.
+        var deletedFiles = 0
+        var deletedBytes = 0L
+        fun deleteTemporary(file: File) {
+            if (!file.exists()) return
+            val bytes = if (file.isFile) file.length() else file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val removed = if (file.isDirectory) file.deleteRecursively() else file.delete()
+            if (!removed) throw IllegalStateException("Temporäre Datei konnte nicht gelöscht werden: ${file.name}")
+            deletedFiles++
+            deletedBytes += bytes
         }
-        cacheDir.listFiles()?.filter { file ->
-            file.isFile && (
-                file.name.endsWith(".animation.mp4") ||
-                file.name.endsWith(".animation.mp4.part") ||
-                (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
-                file.name.endsWith(".import") ||
-                file.name.endsWith(".metadata.json") ||
-                file.name.endsWith(".metadata.json.part")
-            )
-        }?.forEach { file ->
-            if (!file.delete()) throw IllegalStateException("Alte temporäre Videodatei konnte nicht gelöscht werden: ${file.name}")
-        }
-        File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
-            file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
-        }?.forEach { file ->
-            if (!file.delete()) throw IllegalStateException("Zurückgelassener Webvideo-Download konnte nicht gelöscht werden: ${file.name}")
+        try {
+            val legacyFrames = File(filesDir, "zypher-training/frames")
+            deleteTemporary(legacyFrames)
+            cacheDir.listFiles()?.filter { file ->
+                file.isFile && (
+                    file.name.endsWith(".animation.mp4") ||
+                    file.name.endsWith(".animation.mp4.part") ||
+                    (file.name.startsWith("zypher_web_") && file.name.endsWith(".video")) ||
+                    file.name.endsWith(".import") ||
+                    file.name.endsWith(".metadata.json") ||
+                    file.name.endsWith(".metadata.json.part")
+                )
+            }?.forEach(::deleteTemporary)
+            File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
+                file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
+            }?.forEach(::deleteTemporary)
+            val remainingFiles = listOf(
+                File(filesDir, "zypher-training/frames"),
+                File(filesDir, "zypher-training/web-downloads")
+            ).sumOf { root ->
+                if (!root.exists()) 0 else root.walkTopDown().count { file ->
+                    file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video") ||
+                        file.name.endsWith(".animation.mp4") || file.name.endsWith(".import"))
+                }
+            }
+            if (remainingFiles > 0) throw IllegalStateException("Video-Bereinigung unvollständig: $remainingFiles temporäre Dateien verbleiben.")
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putInt("last_cleanup_remaining_files", remainingFiles)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "completed")
+                .putString("last_cleanup_error", "")
+                .apply()
+        } catch (error: Throwable) {
+            prefs.edit()
+                .putInt("last_cleanup_files", deletedFiles)
+                .putLong("last_cleanup_bytes", deletedBytes)
+                .putLong("last_cleanup_at", System.currentTimeMillis())
+                .putString("last_cleanup_status", "failed")
+                .putString("last_cleanup_error", error.message ?: error.javaClass.simpleName)
+                .apply()
+            throw error
         }
     }
 
@@ -730,8 +804,10 @@ class OnDeviceVideoTrainingService : Service() {
         var failed = 0
         var emptyPages = 0
         var lastFailure = ""
+        val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
+            if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
             checkStreamingStorage(allowMobileData)
             val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
             prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + 1)
@@ -745,7 +821,8 @@ class OnDeviceVideoTrainingService : Service() {
             }
             emptyPages = 0
             for (candidate in candidates) {
-                if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) break
+                if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime ||
+                    UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
                 val mediaKey = sha256Text(candidate.mediaUrl.trim().substringBefore("#"))
                 if (candidate.id in completedSet || candidate.id in rejectedSet || mediaKey in seenMedia) {
                     skipped++
@@ -773,8 +850,23 @@ class OnDeviceVideoTrainingService : Service() {
                 } catch (error: Throwable) {
                     if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
-                    failed++
                     lastFailure = error.message ?: error.javaClass.simpleName
+                    if (lastFailure.contains("Video-Downloadlimit für die gewählte Laufzeit erreicht", true)) {
+                        update("Video-Downloadbudget erreicht", "Das konfigurierte 100-Mbit-Limit für die gewählte Laufzeit ist ausgeschöpft. Weitere Kandidaten werden nicht fälschlich als Videofehler gezählt.", 90, "running")
+                        break
+                    }
+                    failed++
+                    failureDetails.put(JSONObject()
+                        .put("id", candidate.id)
+                        .put("title", candidate.title)
+                        .put("source", candidate.source)
+                        .put("mediaUrl", safeDisplayUrl(candidate.mediaUrl))
+                        .put("exceptionClass", error.javaClass.name)
+                        .put("message", lastFailure)
+                        .put("permanent", lastFailure.contains("Nicht unterstützter oder nicht erkannter Videocontainer", true) ||
+                            lastFailure.contains("keine direkte Videodatei", true) ||
+                            lastFailure.contains("überschreitet das zulässige Downloadlimit", true)))
+                    while (failureDetails.length() > 200) failureDetails.remove(0)
                     if (lastFailure.contains("Bereits gelernter Dateiinhalt", true)) {
                         completedSet.add(candidate.id)
                         seenMedia.add(mediaKey)
@@ -853,6 +945,8 @@ class OnDeviceVideoTrainingService : Service() {
             .put("frames_processed", framesProcessed)
             .put("videos_skipped", skipped)
             .put("failures", failed)
+            .put("failure_details", failureDetails)
+            .put("failure_details_truncated", failed > failureDetails.length())
             .put("last_failure", lastFailure)
             .put("training_steps_before", beforeTrainingSteps)
             .put("training_steps_after", afterTrainingSteps)
@@ -1197,7 +1291,7 @@ class OnDeviceVideoTrainingService : Service() {
                 uri.userInfo != null || isPrivateNetworkHost(host)) {
                 throw IllegalArgumentException("Videoquelle oder Weiterleitung verwendet ein ungültiges oder privates Netzwerkziel.")
             }
-            val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+            val connection = trackConnection((currentUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
@@ -1205,16 +1299,16 @@ class OnDeviceVideoTrainingService : Service() {
                 setRequestProperty("User-Agent", "ZypherAI/1.20.0 (on-device video ingestion)")
                 setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
                 if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
-            }
+            })
             val code = try {
                 connection.responseCode
             } catch (error: Throwable) {
-                connection.disconnect()
+                disconnectConnection(connection)
                 throw error
             }
             if (code !in setOf(301, 302, 303, 307, 308)) return connection
             val location = connection.getHeaderField("Location")
-            connection.disconnect()
+            disconnectConnection(connection)
             if (location.isNullOrBlank()) {
                 throw IllegalStateException("HTTP $code ohne Location-Header bei einer Weiterleitung.")
             }
@@ -1227,6 +1321,28 @@ class OnDeviceVideoTrainingService : Service() {
             }
             currentUrl = nextUri.toURL()
             redirects++
+        }
+    }
+
+    private fun openVideoConnectionWithRetry(rawUrl: String, rangeStart: Long): HttpURLConnection {
+        var attempt = 0
+        while (true) {
+            val connection = openValidatedVideoConnection(rawUrl, rangeStart)
+            if (connection.responseCode != 429 || attempt >= 3) return connection
+            val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(1L, 20L)
+            disconnectConnection(connection)
+            if (cancelled.get()) throw InterruptedException("Videoabruf wegen pausiertem Lernlauf unterbrochen.")
+            if (SystemClock.elapsedRealtime() + waitSeconds * 1_000L >= autonomousDeadlineElapsedRealtime) {
+                throw LearningTimeExpiredException()
+            }
+            try {
+                Thread.sleep(waitSeconds * 1_000L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+            attempt++
         }
     }
 
@@ -1265,7 +1381,7 @@ class OnDeviceVideoTrainingService : Service() {
         return try {
             update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
             val resumeOffset = if (partial.isFile) partial.length() else 0L
-            val connection = openValidatedVideoConnection(rawUrl, resumeOffset)
+            val connection = openVideoConnectionWithRetry(rawUrl, resumeOffset)
             try {
                 val code = connection.responseCode
                 val responseMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -1333,8 +1449,8 @@ class OnDeviceVideoTrainingService : Service() {
                             val unifiedRunId = activeRunId
                             if (catalogCandidate != null && !unifiedRunId.isNullOrBlank() &&
                                 UnifiedAutonomousTrainingCoordinator.snapshot(this).runId == unifiedRunId &&
-                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, count.toLong())) {
-                                throw IllegalStateException("Gemeinsames 2-GiB-Downloadlimit des Gesamttrainings erreicht.")
+                                !UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, unifiedRunId, "video", count.toLong())) {
+                                throw IllegalStateException("Video-Downloadlimit für die gewählte Laufzeit erreicht.")
                             }
                             output.write(buffer, 0, count)
                             prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
@@ -1368,7 +1484,7 @@ class OnDeviceVideoTrainingService : Service() {
                 persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected", contentSha256)
                 update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
             } finally {
-                connection.disconnect()
+                disconnectConnection(connection)
             }
             processUserSelectedVideo(android.net.Uri.fromFile(downloaded).toString(), testMode, catalogCandidate)
             sha256(downloaded)
@@ -1737,10 +1853,10 @@ class OnDeviceVideoTrainingService : Service() {
         var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
         var pages = 0
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
-            val connection = (URL(next).openConnection() as HttpURLConnection).apply {
+            val connection = trackConnection((URL(next).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 30000
                 setRequestProperty("User-Agent", "ZypherAI-Android/1.9.14")
-            }
+            })
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
                 val array = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
@@ -1751,7 +1867,7 @@ class OnDeviceVideoTrainingService : Service() {
                 next = connection.getHeaderField("Link")?.split(",")
                     ?.firstOrNull { it.contains("rel=\"next\"") }
                     ?.substringAfter('<')?.substringBefore('>') ?: ""
-            } finally { connection.disconnect() }
+            } finally { disconnectConnection(connection) }
         }
         if (next.isNotBlank() && !cancelled.get()) {
             throw IllegalStateException("Datensatzliste überschreitet 20 Seiten. Import wird gestoppt, statt einen unvollständigen Datensatz als vollständig zu markieren.")
@@ -1765,11 +1881,11 @@ class OnDeviceVideoTrainingService : Service() {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
         var offset = if (part.exists()) part.length() else 0L
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000; readTimeout = 60000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
             if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
-        }
+        })
         try {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
@@ -1822,7 +1938,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             if (!part.renameTo(destination)) throw IllegalStateException("Temporäre Datei konnte nicht übernommen werden.")
             return destination
-        } finally { connection.disconnect() }
+        } finally { disconnectConnection(connection) }
     }
 
     private data class DatasetRights(val license: String, val revision: String)
@@ -1833,11 +1949,11 @@ class OnDeviceVideoTrainingService : Service() {
      * individual clip metadata files contain provenance but omit the license.
      */
     private fun fetchDatasetRights(): DatasetRights {
-        val connection = (URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
+        val connection = trackConnection((URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 30000
             setRequestProperty("User-Agent", "ZypherAI-Android/1.9.7")
-        }
+        })
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Offizielle Datensatz-Lizenz nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -1858,7 +1974,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (revision.isBlank()) throw IllegalStateException("Datensatzrevision konnte nicht verifiziert werden.")
             return DatasetRights(license, revision)
         } finally {
-            connection.disconnect()
+            disconnectConnection(connection)
         }
     }
 

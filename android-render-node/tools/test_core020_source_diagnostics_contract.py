@@ -18,8 +18,8 @@ checks = {
     "failure history is bounded": "while (failures.length() > 50) failures.remove(0)" in service,
     "per-candidate failures are visible in the source detail dialog": 'putString("last_error", lastFailure)' in service,
     "UI exposes source and failure diagnostics": "QUELLEN- & FEHLERDETAILS ANZEIGEN" in main and "Medienadresse:" in main and "Letzter Fehler:" in main,
-    "secondary import controls are collapsed by default": "val advancedTrainingOptions" in main and "visibility = View.GONE" in main and "WEITERE IMPORTOPTIONEN ANZEIGEN" in main,
-    "pause action remains visible outside collapsed advanced options": main.index('onDeviceCard.addView(action("GESAMTTRAINING SICHER STOPPEN")') > main.index("onDeviceCard.addView(advancedTrainingOptions)"),
+    "autonomous-only training UI does not expose obsolete manual import controls": "AUTONOMES GESAMTTRAINING STARTEN" in main and "LOKALES VIDEO IMPORTIEREN" not in main and "VIDEO-URL IMPORTIEREN" not in main,
+    "global stop control exists and is shown only while unified training is active": 'val stopTrainingButton = action("GESAMTTRAINING STOPPEN")' in main and ".apply { visibility = View.GONE }" in main and 'trainingStopButtonView?.visibility = if (state in setOf("starting", "running", "cancelling", "stopping")) View.VISIBLE else View.GONE' in main,
     "training UI reads the integrated Core release dynamically": "BuildConfig.CORE_VERSION" in main,
 }
 failed = [name for name, passed in checks.items() if not passed]

@@ -38,9 +38,13 @@ checks = {
         '"high_quality_ai_01"' in service and '"video_sha256", digest' in service,
     "Locally selected videos are correctly recorded as training inputs":
         '.put("split", "train")' in service,
-    "Import UI lets the user distinguish quality cohort from ordinary test material":
-        "Qualitätsvergleich · wird trainiert" in main and
-        "EXTRA_DATASET_ROLE" in main and "DATASET_ROLE_QUALITY" in main,
+    "Autonomous-only UI keeps manual cohort import controls retired":
+        "Minimal autonomous training page: no manual imports or per-source controls." in main and
+        "LOKALES VIDEO IMPORTIEREN" not in main and "VIDEO-URL IMPORTIEREN" not in main,
+    "Quality cohort remains explicitly identifiable in the native training service":
+        "EXTRA_DATASET_ROLE" in service and "DATASET_ROLE_QUALITY" in service and
+        '"quality_group"' in service and '"quality_cohort"' in service and
+        '"high_quality_ai_01"' in service,
     "Release metadata is validated by the central contract": "test_release_metadata_contract.py" in workflow,
     "Superseded frame-dump, old checkpoint, and unused decoder helpers are removed":
         not any(name in service for name in [

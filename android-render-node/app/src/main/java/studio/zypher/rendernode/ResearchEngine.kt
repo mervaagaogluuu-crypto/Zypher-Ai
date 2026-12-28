@@ -10,22 +10,33 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Metadata-only research discovery. It never downloads model weights or executes source code.
- * Call discover() from a worker thread; all network responses are size- and time-bounded.
+ * License-gated public research discovery with a local abstract retrieval corpus.
+ * It never downloads model weights or executes source code. All network responses are bounded.
  */
 object ResearchEngine {
     private const val MAX_RESPONSE_BYTES = 1_500_000
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
+    private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+    private val robotsDisallowCache = ConcurrentHashMap<String, List<String>>()
+
+    fun cancelActiveRequests() {
+        activeConnections.toList().forEach { connection -> runCatching { connection.disconnect() } }
+        activeConnections.clear()
+    }
+
     private val approvedLicenses = setOf(
         "apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause",
-        "cc-by-4.0", "cc-by-sa-4.0", "cc0-1.0", "unlicense", "public domain"
+        "cc-by", "cc-by-sa", "cc-by-2.0", "cc-by-3.0", "cc-by-4.0",
+        "cc-by-sa-2.0", "cc-by-sa-3.0", "cc-by-sa-4.0",
+        "cc0", "cc0-1.0", "unlicense", "public domain"
     )
 
     data class Candidate(
@@ -37,7 +48,8 @@ object ResearchEngine {
         val licenseStatus: String,
         val updatedAt: String,
         val stars: Int,
-        val summary: String
+        val summary: String,
+        val attribution: String = ""
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("provider", provider)
@@ -49,62 +61,140 @@ object ResearchEngine {
             .put("updatedAt", updatedAt)
             .put("stars", stars)
             .put("summary", summary)
+            .put("attribution", attribution)
     }
 
     data class Report(
         val candidates: List<Candidate>,
         val errors: List<String>,
-        val savedFile: File
+        val savedFile: File,
+        val diagnostics: JSONObject = JSONObject()
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("schemaVersion", 1)
             .put("engine", "Zypher Research Engine")
-            .put("mode", "metadata_only")
+            .put("mode", "provider_neutral_public_web_discovery")
             .put("candidateCount", candidates.size)
             .put("approvedCount", candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" })
             .put("reviewRequiredCount", candidates.count { it.licenseStatus == "REVIEW_REQUIRED" })
             .put("errors", JSONArray(errors))
             .put("candidates", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
             .put("savedPath", savedFile.absolutePath)
+            .put("providerDiagnostics", JSONObject(diagnostics.toString()))
     }
 
+    /**
+     * Provider-neutral public-web discovery. The engine follows a persisted URL frontier,
+     * extracts ordinary links, and expands its own source graph. Prior catalog URLs are
+     * migration seeds only; there are no privileged providers, host lists, or topic lists.
+     */
     fun discover(filesDir: File, maxPerProvider: Int = 20): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
-        val candidates = mutableListOf<Candidate>()
-        val errors = mutableListOf<String>()
-
-        runCatching { discoverGitHub(limit) }
-            .onSuccess { candidates += it }
-            .onFailure { errors += "GitHub: ${safeError(it)}" }
-        runCatching { discoverHuggingFace(limit) }
-            .onSuccess { candidates += it }
-            .onFailure { errors += "Hugging Face: ${safeError(it)}" }
-
-        val unique = candidates.distinctBy { "${it.provider}:${it.id}" }
-            .sortedWith(compareBy<Candidate> { it.licenseStatus != "APPROVED_FOR_REVIEW" }.thenByDescending { it.stars })
-        val directory = File(filesDir, "zypher-research").apply { mkdirs() }
-        val destination = File(directory, "research-catalog.json")
-        val mergedCatalog = linkedMapOf<String, JSONObject>()
-        if (destination.isFile) runCatching {
-            val previous = JSONObject(destination.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
-            for (index in 0 until previous.length()) {
-                val item = previous.optJSONObject(index) ?: continue
-                val key = "${item.optString("provider")}:${item.optString("id")}"
-                if (key != ":") mergedCatalog[key] = item
+        val root = File(filesDir, "zypher-research").apply { mkdirs() }
+        val stateFile = File(root, "discovery-state.json")
+        val frontierFile = File(root, "discovery-frontier.json")
+        val catalogFile = File(root, "research-catalog.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        val frontier = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
+            for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
+        }
+        // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
+        if (frontier.isEmpty() && catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (i in 0 until previous.length()) {
+                normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
             }
         }
-        unique.forEach { candidate ->
-            mergedCatalog["${candidate.provider}:${candidate.id}"] = candidate.toJson()
+        val visited = linkedSetOf<String>()
+        val priorVisited = state.optJSONArray("visited") ?: JSONArray()
+        for (i in 0 until priorVisited.length()) priorVisited.optString(i).takeIf { it.isNotBlank() }?.let { visited += it }
+        var batch = frontier.filter { it !in visited }.take(limit)
+        if (batch.isEmpty() && frontier.isNotEmpty()) {
+            // Revisit the graph after exhausting its current frontier to detect changed pages.
+            visited.clear()
+            batch = frontier.take(limit)
         }
-        val atomic = AtomicFile(destination)
-        val bytes = JSONObject()
+        val candidates = mutableListOf<Candidate>()
+        val errors = mutableListOf<String>()
+        var fetchedCount = 0
+        var discoveredLinks = 0
+        for (address in batch) {
+            runCatching {
+                if (!robotsAllowed(address)) {
+                    visited += address
+                    return@runCatching
+                }
+                val html = get(address)
+                fetchedCount++
+                visited += address
+                val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
+                    ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+                val description = Regex("(?is)<meta[^>]+(?:name|property)=[\"'](?:description|og:description)[\"'][^>]+content=[\"']([^\"']*)[\"']")
+                    .find(html)?.groupValues?.get(1).orEmpty().take(12_000)
+                val license = Regex("(?is)<meta[^>]+name=[\"']license[\"'][^>]+content=[\"']([^\"']*)[\"']")
+                    .find(html)?.groupValues?.get(1).orEmpty()
+                if (title.isNotBlank()) candidates += Candidate(
+                    provider = "web",
+                    id = address,
+                    title = title.take(400),
+                    url = address,
+                    license = license,
+                    licenseStatus = licenseStatus(license),
+                    updatedAt = "",
+                    stars = 0,
+                    summary = description
+                )
+                extractPublicLinks(address, html).forEach { link ->
+                    if (link !in visited && frontier.add(link)) discoveredLinks++
+                }
+            }.onFailure { errors += "$address: ${safeError(it)}" }
+        }
+        val remaining = frontier.filter { it !in visited }.distinct().take(5000)
+        val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
+        val nextState = JSONObject()
             .put("schemaVersion", 2)
+            .put("visited", JSONArray().apply { visited.toList().takeLast(10000).forEach { put(it) } })
+            .put("lastFetched", fetchedCount)
+            .put("lastDiscoveredLinks", discoveredLinks)
+            .put("updatedAtEpochMs", System.currentTimeMillis())
+        writeAtomic(frontierFile, nextFrontier.toString().toByteArray(StandardCharsets.UTF_8))
+        writeAtomic(stateFile, nextState.toString(2).toByteArray(StandardCharsets.UTF_8))
+        val unique = candidates.distinctBy { it.url }
+        val merged = linkedMapOf<String, JSONObject>()
+        if (catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (i in 0 until previous.length()) {
+                val item = previous.optJSONObject(i) ?: continue
+                normalizePublicUrl(item.optString("url"))?.let { merged[it] = JSONObject(item.toString()).put("provider", "web") }
+            }
+        }
+        unique.forEach { merged[it.url] = it.toJson() }
+        val catalog = JSONObject()
+            .put("schemaVersion", 3)
             .put("createdAtEpochMs", System.currentTimeMillis())
-            .put("mode", "metadata_only")
-            .put("candidateCount", mergedCatalog.size)
-            .put("candidates", JSONArray().apply { mergedCatalog.values.forEach { put(it) } })
+            .put("mode", "provider_neutral_public_web_discovery")
+            .put("candidateCount", merged.size)
+            .put("candidates", JSONArray().apply { merged.values.forEach { put(it) } })
             .put("lastScanErrors", JSONArray(errors))
-            .toString(2).toByteArray(StandardCharsets.UTF_8)
+        writeAtomic(catalogFile, catalog.toString(2).toByteArray(StandardCharsets.UTF_8))
+        val diagnostics = JSONObject()
+            .put("discoveryMode", "provider_neutral_web_frontier")
+            .put("frontierSize", frontier.size)
+            .put("fetchedCount", fetchedCount)
+            .put("newLinksDiscovered", discoveredLinks)
+            .put("remainingFrontier", remaining.size)
+            .put("visitedCount", visited.size)
+            .put("candidateCountBeforeDeduplication", candidates.size)
+            .put("candidateCountAfterDeduplication", unique.size)
+            .put("frontierPath", frontierFile.absolutePath)
+            .put("statePath", stateFile.absolutePath)
+        return Report(unique, errors, catalogFile, diagnostics)
+    }
+
+    private fun writeAtomic(file: File, bytes: ByteArray) {
+        val atomic = AtomicFile(file)
         var stream: java.io.FileOutputStream? = null
         try {
             stream = atomic.startWrite()
@@ -114,9 +204,24 @@ object ResearchEngine {
             if (stream != null) atomic.failWrite(stream)
             throw failure
         }
-        return Report(unique, errors, destination)
     }
 
+    private fun normalizePublicUrl(raw: String): String? = runCatching {
+        val uri = java.net.URI(raw.trim()).normalize()
+        require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
+        require(uri.rawUserInfo == null)
+        java.net.URI(uri.scheme, null, uri.host, uri.port, uri.path, uri.query, null).toASCIIString()
+    }.getOrNull()
+
+    private fun extractPublicLinks(base: String, document: String): Set<String> {
+        val result = linkedSetOf<String>()
+        val pattern = Regex("(?is)(?:href|src)\\s*=\\s*[\"']([^\"'#]+)[\"']")
+        for (match in pattern.findAll(document).take(500)) {
+            val resolved = runCatching { URL(URL(base), match.groupValues[1].trim()).toString() }.getOrNull() ?: continue
+            normalizePublicUrl(resolved)?.let { result += it }
+        }
+        return result
+    }
 
     /**
      * Converts the last durable running snapshot into an explicit partial report after
@@ -183,6 +288,8 @@ object ResearchEngine {
         val reviewed = linkedMapOf<String, Candidate>()
         val errors = linkedSetOf<String>()
         val knownSourceIds = linkedSetOf<String>()
+        val knownSourceRecords = linkedMapOf<String, JSONObject>()
+        val knownEncountered = linkedMapOf<String, JSONObject>()
         val catalogFile = File(filesDir, "zypher-research/research-catalog.json")
         if (catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
@@ -190,11 +297,19 @@ object ResearchEngine {
                 val item = previous.optJSONObject(index) ?: continue
                 val provider = item.optString("provider")
                 val id = item.optString("id")
-                if (provider.isNotBlank() && id.isNotBlank()) knownSourceIds += "$provider:$id"
+                if (provider.isNotBlank() && id.isNotBlank()) {
+                    val key = "$provider:$id"
+                    knownSourceIds += key
+                    knownSourceRecords[key] = JSONObject(item.toString())
+                }
             }
         }
         var skippedKnown = 0
+        var knowledgeRecordsSaved = 0
         var cycles = 0
+        val discoveryDiagnostics = JSONArray()
+        var totalProviderCandidates = 0
+        var totalKnownProviderCandidates = 0
         var interrupted = false
         var status = "completed"
         require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
@@ -241,9 +356,13 @@ object ResearchEngine {
                 put(JSONObject().put("point", 3).put("label", "Quellen gefunden").put("count", candidates.size))
                 put(JSONObject().put("point", 4).put("label", "Quellen geprüft").put("count", candidates.size))
                 put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
-                put(JSONObject().put("point", 6).put("label", "Bekannte/übersprungene Quellen").put("count", skippedKnown))
+                put(JSONObject().put("point", 6).put("label", "Bereits bekannte Quellen").put("count", knownEncountered.size))
                 put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
-                put(JSONObject().put("point", 8).put("label", "Trainingsdaten/Modellübernahme").put("trainingExamplesCreated", 0).put("weightsDownloaded", false).put("reason", "Metadatenforschung; keine Modellgewichte oder fremden Trainingsdaten übernommen"))
+                put(JSONObject().put("point", 8).put("label", "Wissensarchiv/Modellübernahme")
+                    .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
+                    .put("trainingExamplesCreated", 0)
+                    .put("weightsDownloaded", false)
+                    .put("reason", "Lizenzgeprüfte Open-Access-Abstracts werden mit Provenienz lokal archiviert; dies aktualisiert keine neuronalen Modellgewichte."))
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
@@ -258,15 +377,24 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sourcesSkippedOrRejected", skippedKnown)
+                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson().put("processingStatus", "new_candidate")) } })
+                .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
+                .put("sourcesAlreadyKnown", knownEncountered.size)
+                .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
+                .put("providerCandidatesTotal", totalProviderCandidates)
+                .put("providerCandidatesAlreadyKnownTotal", totalKnownProviderCandidates)
+                .put("paginationStatePath", File(filesDir, "zypher-research/discovery-state.json").absolutePath)
+                .put("sourcesRejected", candidates.count { it.licenseStatus == "REJECTED" })
                 .put("sourcesRequiringLicenseReview", reviewCount)
+                .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
+                .put("knowledgeCorpusPath", File(filesDir, "zypher-research/knowledge-corpus.jsonl").absolutePath)
                 .put("tenPointSummary", summary)
                 .put("errors", JSONArray(errors.toList()))
                 .put("persistence", JSONObject()
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Detaillierte Quellenmetadaten bleiben im separaten Forschungskatalog. Technische Signale sind heuristisch; Modellgewichte und ausführbarer Fremdcode werden nicht heruntergeladen oder ausgeführt.")
+                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte lizenzgeprüfte öffentliche Textzusammenfassungen werden als lokales Retrieval-Korpus mit Quellenprovenienz gespeichert. Dies trainiert oder aktualisiert keine neuronalen Modellgewichte; technische Signale bleiben heuristisch.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -309,13 +437,34 @@ object ResearchEngine {
                 cycles++
                 val result = runCatching { discover(filesDir, 25) }
                 result.onSuccess { report ->
+                    totalProviderCandidates += report.candidates.size
+                    discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
-                            skippedKnown++
+                            totalKnownProviderCandidates++
+                            knownSourceRecords[key]?.let { knownEncountered.putIfAbsent(key, JSONObject(it.toString())) }
                         } else {
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
+                            // Persist only clearly licensed, substantive abstracts as a local
+                            // retrieval corpus. This is knowledge archival, not model training.
+                            if (candidate.licenseStatus == "APPROVED_FOR_REVIEW" &&
+                                candidate.summary.length >= 200) {
+                                val corpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
+                                corpus.parentFile?.mkdirs()
+                                val record = JSONObject()
+                                    .put("sourceId", candidate.id)
+                                    .put("title", candidate.title)
+                                    .put("sourceUrl", candidate.url)
+                                    .put("license", candidate.license)
+                                    .put("attribution", candidate.attribution)
+                                    .put("provider", candidate.provider)
+                                    .put("contentSummary", candidate.summary)
+                                    .put("capturedAtEpochMs", System.currentTimeMillis())
+                                corpus.appendText(record.toString() + "\n", StandardCharsets.UTF_8)
+                                knowledgeRecordsSaved++
+                            }
                         }
                     }
                     errors.addAll(report.errors)
@@ -337,10 +486,16 @@ object ResearchEngine {
             }
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
-            else if (android.os.SystemClock.elapsedRealtime() >= deadline) status = "completed"
+            else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
+            }
         } catch (error: Throwable) {
-            status = "failed_partial"
-            errors += safeError(error)
+            if (shouldStop()) {
+                status = "stopped_partial"
+            } else {
+                status = "failed_partial"
+                errors += safeError(error)
+            }
         } finally {
             persist(status)
             onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
@@ -348,86 +503,64 @@ object ResearchEngine {
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
-    private fun discoverGitHub(limit: Int): List<Candidate> {
-        val query = URLEncoder.encode("video generation diffusion transformer", "UTF-8")
-        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit",
-            "application/vnd.github+json"))
-        val items = json.optJSONArray("items") ?: JSONArray()
-        return (0 until items.length()).mapNotNull { index ->
-            val item = items.optJSONObject(index) ?: return@mapNotNull null
-            val license = item.optJSONObject("license")?.optString("spdx_id", "").orEmpty()
-            Candidate(
-                provider = "github",
-                id = item.optString("full_name"),
-                title = item.optString("full_name"),
-                url = item.optString("html_url"),
-                license = license,
-                licenseStatus = licenseStatus(license),
-                updatedAt = item.optString("updated_at"),
-                stars = item.optInt("stargazers_count"),
-                summary = item.optString("description").take(500)
-            ).takeIf { it.id.isNotBlank() && isHttpsGitHubUrl(it.url) }
+    private fun robotsAllowed(address: String): Boolean {
+        val page = URL(address)
+        val port = if (page.port == -1) "" else ":${page.port}"
+        val origin = "${page.protocol}://${page.host}$port"
+        val rules = robotsDisallowCache.computeIfAbsent(origin) {
+            val robots = get("$origin/robots.txt", allowNotFound = true)
+            robots.lineSequence()
+                .map { it.substringBefore("#").trim() }
+                .filter { it.startsWith("Disallow:", ignoreCase = true) }
+                .map { it.substringAfter(":").trim() }
+                .filter { it.isNotBlank() }
+                .toList()
         }
+        val path = (page.path.ifBlank { "/" }) + (page.query?.let { "?$it" } ?: "")
+        return rules.none { rule -> rule == "/" || path.startsWith(rule) }
     }
 
-    private fun discoverHuggingFace(limit: Int): List<Candidate> {
-        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=lastModified&direction=-1&limit=$limit"))
-        return (0 until json.length()).mapNotNull { index ->
-            val item = json.optJSONObject(index) ?: return@mapNotNull null
-            val id = item.optString("id")
-            val card = item.optJSONObject("cardData")
-            val licenseValue = card?.opt("license")
-            val license = when (licenseValue) {
-                is String -> licenseValue
-                is JSONArray -> (0 until licenseValue.length()).joinToString(",") { licenseValue.optString(it) }
-                else -> ""
-            }
-            Candidate(
-                provider = "huggingface",
-                id = id,
-                title = id,
-                url = "https://huggingface.co/$id",
-                license = license,
-                licenseStatus = licenseStatus(license),
-                updatedAt = item.optString("lastModified"),
-                stars = item.optInt("likes"),
-                summary = card?.optString("description", "").orEmpty().take(500)
-            ).takeIf { id.isNotBlank() }
-        }
-    }
-
-    private fun get(address: String, accept: String = "application/json"): String {
-        val url = URL(address)
-        require(url.protocol == "https") { "Only HTTPS sources are allowed" }
-        require(url.host == "api.github.com" || url.host == "huggingface.co") { "Source host is not allowlisted" }
+    private fun get(address: String, allowNotFound: Boolean = false): String {
+        val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
+        val url = URL(normalized)
+        val resolved = InetAddress.getAllByName(url.host)
+        require(resolved.isNotEmpty() && resolved.all {
+            !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress &&
+                !it.isSiteLocalAddress && !it.isMulticastAddress
+        }) { "Private or local network destinations are blocked" }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "Zypher-AI-Research/1.0")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml,text/xml")
+            setRequestProperty("User-Agent", "Zypher-AI-Research/2.0")
             setRequestProperty("Accept-Encoding", "identity")
             instanceFollowRedirects = false
         }
+        activeConnections.add(connection)
         try {
             val status = connection.responseCode
+            if (status == 404 && allowNotFound) return ""
+            if (status in 300..399) throw IllegalStateException("Redirect requires a separately validated discovery step")
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
-            val declared = connection.contentLengthLong
-            if (declared > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
+            val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
+            require(mime.isBlank() || mime.contains("html") || mime.contains("xml") || mime.startsWith("text/")) {
+                "Unsupported public document type"
+            }
+            if (connection.contentLengthLong > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (output.size() + count > MAX_RESPONSE_BYTES) {
-                        throw IllegalStateException("Response exceeds size limit")
-                    }
+                    if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("Response exceeds size limit")
                     output.write(buffer, 0, count)
                 }
             }
             return output.toString("UTF-8")
         } finally {
+            activeConnections.remove(connection)
             connection.disconnect()
         }
     }
@@ -437,9 +570,6 @@ object ResearchEngine {
         return if (normalized in approvedLicenses) "APPROVED_FOR_REVIEW" else "REVIEW_REQUIRED"
     }
 
-    private fun isHttpsGitHubUrl(value: String): Boolean =
-        runCatching { URL(value).let { it.protocol == "https" && it.host == "github.com" } }.getOrDefault(false)
-
-    private fun safeError(error: Throwable): String =
+        private fun safeError(error: Throwable): String =
         (error.message ?: error.javaClass.simpleName).replace(Regex("[\\r\\n]+"), " ").take(180)
 }

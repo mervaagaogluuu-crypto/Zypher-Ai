@@ -43,14 +43,18 @@ checks = {
         'action("AUTONOMES LERNPROTOKOLL ANZEIGEN")' in main and
         '"autonomous_training_reports"' in main and
         '"Bericht kopieren"' in main,
-    "Generation readiness percentage explicitly documents remaining unimplemented generation stages":
+    "Generation readiness report documents remaining unimplemented stages and the UI labels the score correctly":
         '"generation_readiness_percent", 35' in service and
         '"generation_readiness_is_intelligence_score", false' in service and
         '"generation_milestones"' in service and
-        "Diffusions-" in service and "Prompt-Inferenz" in service and
+        '"name", "Trainierter Video-Encoder und Decoder"' in service and
+        '"name", "Trainiertes Video-Diffusionsmodell"' in service and
+        '"name", "Prompt-Konditionierung integriert"' in service and
+        '"name", "On-Device-Generierung ausgeführt"' in service and
+        '"name", "Videodatei exportiert und geprüft"' in service and
         "Exportkette fehlt noch" in service and
         "gewichteter Technik-Meilensteinstand" in main and
-        "Fortschritt bis zur ersten eigenen Videogenerierung: 35 %" in main,
+        'append("Fortschritt bis zur ersten eigenen Videogenerierung: ").append(readiness).append(" %\\n")' in main,
     "CPU wake lock covers the full six-hour autonomous training window with margin":
         "acquire(7L * 60L * 60L * 1000L)" in service,
     "Autonomous video size ceiling scales with selected run duration":

@@ -44,17 +44,28 @@ def main():
     ):
         assert token in service, f"Video report evidence missing: {token}"
 
-    # The image prototype must be reachable in the existing single app UI.
-    assert "EIGENES TESTBILD IMPORTIEREN" in main_activity
-    assert "imageTrainingRequestCode" in main_activity
-    assert "OnDeviceImageTrainingEngine(" in main_activity
-    assert "type = \"image/*\"" in main_activity
+    # Manual test-image import was intentionally removed from the autonomous UI.
+    # Keep the native image/video training engines and the unified autonomous
+    # coordinator; do not reintroduce a user-picked test-image workflow.
+    for retired_ui_token in (
+        "EIGENES TESTBILD IMPORTIEREN",
+        "imageTrainingRequestCode",
+        'type = "image/*"',
+    ):
+        assert retired_ui_token not in main_activity, f"Retired manual image import UI returned: {retired_ui_token}"
+    assert "UnifiedAutonomousTrainingCoordinator" in main_activity
+    assert "NightRunCoordinator.startManual" in main_activity
+    assert "ALLE AKTIVEN LERNBEREICHE STOPPEN" in main_activity
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
     assert "Android CPU" in image
     assert "val generationReady: Boolean = false" in image
     assert "no GPU training claim" in service
-    assert "GPU-Trainingsnachweis" in main_activity
+    # The UI exposes a separate Vulkan inference delegate proof, not GPU training proof.
+    # Keep the exact existing action label and explicit boundary text in the diagnostics UI.
+    assert 'GPU-DELEGATE-NACHWEIS STARTEN' in main_activity
+    assert "weist weder Video-Modelltraining noch GPU-/Vulkan-Backpropagation nach" in main_activity
+    assert "Nur Runtime-Diagnose, kein Video-Modelltraining und kein GPU-Nachweis." in main_activity
 
     # Training Extension ON is built in a separate experimental job; the
     # production inference AAR remains independently pinned to OFF.
@@ -62,7 +73,12 @@ def main():
     assert "-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON" in workflow
     assert 'EXECUTORCH_BUILD_VULKAN: "ON"' in workflow
     assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
-    assert "EXECUTORCH_BUILD_EXTENSION_TRAINING=OFF" in workflow
+    # Training Extension is enabled only in the isolated ARM64/Vulkan prototype.
+    # The Android application consumes the already-built AAR artifact.
+    assert "Enable Training Extension only in isolated prototype" in workflow
+    assert '-DEXECUTORCH_BUILD_EXTENSION_TRAINING=ON' in workflow
+    assert "needs: training-extension-on-prototype" in workflow
+    assert "zypher-executorch-training-extension-on-arm64-vulkan" in workflow
     print("Native image/video training-step, evidence, and isolated extension build contract: PASS")
 
 

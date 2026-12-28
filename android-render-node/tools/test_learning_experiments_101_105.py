@@ -7,6 +7,9 @@ SOURCE = (ARCHIVE / "LearningExperiments101To105.kt.txt").read_text(encoding="ut
 ARCHIVED_UI = (ARCHIVE / "LearningExperiments101To105Ui.kt.txt").read_text(encoding="utf-8")
 MAIN = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 LEARNER = (JAVA / "StreamingTemporalLearner.kt").read_text(encoding="utf-8")
+COORDINATOR = (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+SERVICE = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+MANIFEST = (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
 
 checks = {
     "Exactly Experiments 101 through 105 are included":
@@ -60,9 +63,11 @@ checks = {
         "CONTINUOUS LEARNING CHALLENGE 007–100 STARTEN" not in MAIN and
         "UNABHÄNGIGE LERNVALIDIERUNG STARTEN" not in MAIN and
         "continuous-learning-101-105-report.json" in MAIN,
-    "One-off streaming test UI is removed while the service remains":
+    "One-off streaming test UI is removed while the coordinator retains the registered video service":
         "STREAMING-LERNTEST STARTEN" not in MAIN and
-        "OnDeviceVideoTrainingService.ACTION_START" in MAIN,
+        "OnDeviceVideoTrainingService.ACTION_START" in COORDINATOR and
+        "class OnDeviceVideoTrainingService" in SERVICE and
+        'android:name=".OnDeviceVideoTrainingService"' in MANIFEST,
     "Scientific limitations remain explicit":
         "Das Modell sieht jeweils nur das vorherige Einzelbild." in SOURCE and
         "Mehrbildgedächtnis" in SOURCE and
