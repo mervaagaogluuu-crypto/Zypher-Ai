@@ -7,15 +7,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.Socket
 import java.net.URI
 import java.net.URL
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
-import java.io.IOException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -168,11 +166,115 @@ internal object PublicWebMediaCatalog {
     private fun newPinnedConnection(rawUrl: String, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
         val uri = URI(normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Ungültige öffentliche HTTPS-URL."))
         val addresses = resolvePublicAddresses(uri.host)
-        return (URL(uri.toASCIIString()).openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            sslSocketFactory = PinnedTlsSocketFactory(uri.host, addresses, connectTimeoutMs)
+        return PinnedHttpURLConnection(URL(uri.toASCIIString()), addresses, connectTimeoutMs, readTimeoutMs)
+    }
+
+    /**
+     * OkHttp's Dns hook binds the actual TCP connection to the exact address list
+     * that passed the public-address policy. TLS still sees the original hostname,
+     * so SNI and certificate hostname verification remain enabled.
+     */
+    private class PinnedHttpURLConnection(
+        url: URL,
+        private val pinnedAddresses: List<InetAddress>,
+        private val connectTimeoutMs: Int,
+        private val readTimeoutMs: Int
+    ) : HttpURLConnection(url) {
+        private val requestHeaders = linkedMapOf<String, String>()
+        private var call: okhttp3.Call? = null
+        private var response: Response? = null
+
+        override fun connect() {
+            if (connected) return
+            val dns = okhttp3.Dns { hostname ->
+                if (hostname.equals(url.host, ignoreCase = true)) pinnedAddresses
+                else resolvePublicAddresses(hostname)
+            }
+            val client = OkHttpClient.Builder()
+                .dns(dns)
+                .proxy(Proxy.NO_PROXY)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+            val builder = Request.Builder().url(url)
+            requestHeaders.forEach { (name, value) -> builder.header(name, value) }
+            val request = builder.method(requestMethod, null).build()
+            val pending = client.newCall(request)
+            call = pending
+            response = pending.execute()
+            connected = true
         }
+
+        override fun getResponseCode(): Int {
+            connect()
+            return response!!.code
+        }
+
+        override fun getInputStream(): java.io.InputStream {
+            connect()
+            val result = response!!
+            if (result.code !in 200..299) throw IOException("HTTP ${result.code}")
+            return result.body?.byteStream() ?: java.io.ByteArrayInputStream(ByteArray(0))
+        }
+
+        override fun getErrorStream(): java.io.InputStream? {
+            connect()
+            val result = response!!
+            return if (result.code >= 400) result.body?.byteStream() else null
+        }
+
+        override fun getHeaderField(name: String?): String? {
+            if (name == null) return null
+            connect()
+            return response!!.header(name)
+        }
+
+        override fun getHeaderFields(): Map<String, List<String>> {
+            connect()
+            return response!!.headers.toMultimap()
+        }
+
+        override fun getContentType(): String? {
+            connect()
+            return response!!.body?.contentType()?.toString() ?: response!!.header("Content-Type")
+        }
+
+        override fun getContentLengthLong(): Long {
+            connect()
+            val bodyLength = response!!.body?.contentLength() ?: -1L
+            return if (bodyLength >= 0L) bodyLength
+            else response!!.header("Content-Length")?.toLongOrNull() ?: -1L
+        }
+
+        override fun setRequestMethod(method: String) {
+            require(method == "GET" || method == "HEAD") { "Nicht unterstützte HTTP-Methode." }
+            super.setRequestMethod(method)
+        }
+
+        override fun setRequestProperty(key: String, value: String) {
+            check(!connected) { "Verbindung wurde bereits aufgebaut." }
+            requestHeaders[key] = value
+        }
+
+        override fun addRequestProperty(key: String, value: String) {
+            setRequestProperty(key, value)
+        }
+
+        override fun getRequestProperty(key: String?): String? = key?.let { requestHeaders[it] }
+
+        override fun getRequestProperties(): Map<String, List<String>> =
+            requestHeaders.mapValues { listOf(it.value) }
+
+        override fun disconnect() {
+            call?.cancel()
+            response?.close()
+            response = null
+            connected = false
+        }
+
+        override fun usingProxy(): Boolean = false
     }
 
     private fun resolvePublicAddresses(host: String?): List<InetAddress> {
