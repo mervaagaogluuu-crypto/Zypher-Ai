@@ -3,6 +3,8 @@ package studio.zypher.rendernode
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -296,6 +298,22 @@ internal object UnifiedAutonomousTrainingCoordinator {
             context.startService(Intent(context, AutonomousImageTrainingService::class.java)
                 .setAction(AutonomousImageTrainingService.ACTION_STOP))
         }
+
+        // If a worker ignores its cooperative stop request, ask Android to destroy
+        // the selected foreground service after a short grace period. onDestroy()
+        // in each service disconnects I/O and interrupts its worker.
+        val stopVideo = unified.getBoolean("selected_video", false)
+        val stopResearch = unified.getBoolean("selected_research", false)
+        val stopImages = unified.getBoolean("selected_images", false)
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (unified.getString("status", "") == "stopping" &&
+                unified.getBoolean("stop_requested", false)) {
+                if (stopVideo) context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
+                if (stopResearch) context.stopService(Intent(context, ResearchRunService::class.java))
+                if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
+                reconcileOrphanedRun(context)
+            }
+        }, 8_000L)
     }
 
 
