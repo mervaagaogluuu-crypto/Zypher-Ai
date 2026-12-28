@@ -88,6 +88,12 @@ checks = {
         "disconnectPublicConnection(connection)" in image
         and "disconnectPublicConnection(connection)" in video
         and "disconnectPublicConnection(connection)" in research,
+    "crawler, image, video and research paths contain no raw URLConnection creation":
+        "openConnection(" not in catalog and "openConnection(" not in image
+        and "openConnection(" not in video and "openConnection(" not in research,
+    "dataset metadata and dataset downloads also use the pinned video helper":
+        "openPinnedSourceConnection(" in video and "URL(next).openConnection()" not in video
+        and "url.openConnection()" not in video,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
