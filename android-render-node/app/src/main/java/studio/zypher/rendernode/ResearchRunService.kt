@@ -76,7 +76,9 @@ class ResearchRunService : Service() {
             val allowMobileData = intent?.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false) ?: false
             val runId = intent?.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val runStartedElapsed = android.os.SystemClock.elapsedRealtime()
             runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
+                .putLong("run_started_elapsed_ms", runStartedElapsed).putLong("run_finished_elapsed_ms", 0L)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
@@ -105,6 +107,7 @@ class ResearchRunService : Service() {
                         .putString("message", error.message ?: error.javaClass.simpleName)
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
+                runPrefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
                 running = false
                 if (runId.isNotBlank() && !nightly) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
                 stopSelf(startId)
