@@ -155,7 +155,7 @@ object ResearchEngine {
         val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
         val nextState = JSONObject()
             .put("schemaVersion", 2)
-            .put("visited", JSONArray().apply { visited.takeLast(10000).forEach { put(it) } })
+            .put("visited", JSONArray().apply { visited.toList().takeLast(10000).forEach { put(it) } })
             .put("lastFetched", fetchedCount)
             .put("lastDiscoveredLinks", discoveredLinks)
             .put("updatedAtEpochMs", System.currentTimeMillis())
