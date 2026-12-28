@@ -69,11 +69,11 @@ checks = {
         "Unknown size: keep candidate; streaming downloader enforces the per-file cap." in catalog
         and "size <= maxBytes -> size" in catalog,
     "image learning retains public candidates without license metadata gates":
-        "val meta = info.optJSONObject(\\"extmetadata\\") ?: JSONObject()" in image
+        'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
     "image and video limits are per-file and scale from 100 MiB to 2 GiB":
-        "fiveMinuteBytes = 100L * 1024L * 1024L" in image
+        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
         and "2L * 1024L * 1024L * 1024L" in video,
     "no cumulative run-wide media download budget blocks further files":
