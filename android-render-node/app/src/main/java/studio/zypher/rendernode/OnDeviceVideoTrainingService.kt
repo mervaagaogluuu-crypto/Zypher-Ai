@@ -933,6 +933,11 @@ class OnDeviceVideoTrainingService : Service() {
                     update("Video übersprungen", candidate.title + " · " + (if (permanent) "dauerhaft ausgeschlossen" else "erneuter Versuch möglich") + " · " + lastFailure.take(180), 10, "running")
                 }
             }
+            if (discovery.remainingFrontier == 0) {
+                // The durable provider-neutral frontier is exhausted. Do not spin over the
+                // persisted catalog forever; completed/rejected IDs are already checkpointed.
+                break
+            }
             if (sourceRateLimited) {
                 // Keep the current catalog page so unprocessed candidates are not silently skipped.
                 prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
