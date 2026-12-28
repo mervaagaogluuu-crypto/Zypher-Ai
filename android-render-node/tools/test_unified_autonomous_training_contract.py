@@ -38,6 +38,7 @@ def main() -> None:
         "putExtra(ResearchRunService.EXTRA_RUN_ID, stoppingRunId)",
         "putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, stoppingRunId)",
         "interrupted_partial",
+        "blocked_bootstrap_required",
         "Automatische Nachtläufe sind deaktiviert.",
         "durationBudgetBytes(safeDuration)",
         '"downloaded_media_bytes_$worker"',
