@@ -676,7 +676,7 @@ internal object PublicWebMediaCatalog {
                 is JSONArray -> for (index in 0 until value.length()) collect(value.opt(index), depth + 1)
             }
         }
-        for (script in Regex("(?is)<script\\b[^>]*type\\s*=\\s*['\\\"]application/ld\\+json['\\\"][^>]*>(.*?)</script>").findAll(html)) {
+        for (script in Regex("""(?is)<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>""").findAll(html)) {
             val parsed = runCatching { JSONTokener(script.groupValues[1].trim()).nextValue() }.getOrNull()
             collect(parsed)
         }
