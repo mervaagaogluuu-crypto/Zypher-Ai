@@ -318,7 +318,6 @@ class MainActivity : Activity() {
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
     private var trainingStopButtonView: Button? = null
-    private var trainingForceStopButtonView: Button? = null
     private var nightRunStatusView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
@@ -484,7 +483,6 @@ class MainActivity : Activity() {
             imagePrefs.getString("status", "idle") in activeWorkerStates
         val stopVisible = state in activeWorkerStates || unifiedState in activeWorkerStates || hasActiveWorker
         trainingStopButtonView?.visibility = if (stopVisible) View.VISIBLE else View.GONE
-        trainingForceStopButtonView?.visibility = if (stopVisible) View.VISIBLE else View.GONE
         val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
         val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
@@ -1011,12 +1009,6 @@ class MainActivity : Activity() {
         }.apply { visibility = View.GONE }
         trainingStopButtonView = stopTrainingButton
         onDeviceCard.addView(stopTrainingButton)
-        val forceStopTrainingButton = action("ABBRUCH ERZWINGEN") {
-            runCatching { UnifiedAutonomousTrainingCoordinator.forceStop(this) }
-                .onFailure { trainingStatus.text = "Erzwungener Abbruch fehlgeschlagen: ${it.message}" }
-        }.apply { visibility = View.GONE }
-        trainingForceStopButtonView = forceStopTrainingButton
-        onDeviceCard.addView(forceStopTrainingButton)
         onDeviceCard.addView(trainingStatus)
         onDeviceCard.addView(trainingElapsed)
         onDeviceCard.addView(trainingProgress)
