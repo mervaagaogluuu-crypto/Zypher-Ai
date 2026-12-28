@@ -90,7 +90,7 @@ object ResearchEngine {
         val stateFile = File(filesDir, "zypher-research/discovery-state.json")
         stateFile.parentFile?.mkdirs()
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        val githubPage = state.optInt("githubPage", 1).coerceIn(1, 10)
+        val githubPage = state.optInt("githubPage", 1).coerceIn(1, 60)
         val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 975)
         val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 100)
         var githubSucceeded = false
@@ -133,7 +133,7 @@ object ResearchEngine {
             }
 
         val nextState = JSONObject()
-            .put("githubPage", if (githubSucceeded) if (githubPage >= 10) 1 else githubPage + 1 else githubPage)
+            .put("githubPage", if (githubSucceeded) if (githubPage >= 60) 1 else githubPage + 1 else githubPage)
             .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 975) 0 else huggingFaceOffset + limit else huggingFaceOffset)
             .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 100) 1 else openAlexPage + 1 else openAlexPage)
             .put("updatedAtEpochMs", System.currentTimeMillis())
@@ -475,8 +475,20 @@ object ResearchEngine {
     }
 
     private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {
-        val query = URLEncoder.encode("video generation diffusion transformer", "UTF-8")
-        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit&page=$page",
+        // Rotate across distinct research intents before paging deeper within each query.
+        // This avoids repeatedly exhausting only the narrow "video generation diffusion transformer" result set.
+        val queries = listOf(
+            "video generation diffusion transformer",
+            "text to video diffusion model",
+            "image to video generation",
+            "video diffusion temporal consistency",
+            "generative video transformer",
+            "open source video generation"
+        )
+        val queryIndex = (page - 1) % queries.size
+        val apiPage = (page - 1) / queries.size + 1
+        val query = URLEncoder.encode(queries[queryIndex], "UTF-8")
+        val json = JSONObject(get("https://api.github.com/search/repositories?q=$query&sort=updated&per_page=$limit&page=$apiPage",
             "application/vnd.github+json"))
         val items = json.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
