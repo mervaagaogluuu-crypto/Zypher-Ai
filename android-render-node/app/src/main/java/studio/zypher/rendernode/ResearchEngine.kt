@@ -278,6 +278,7 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
+                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
                 .put("sourcesSkippedOrRejected", skippedKnown)
                 .put("sourcesRequiringLicenseReview", reviewCount)
                 .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
