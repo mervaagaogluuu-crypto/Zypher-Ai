@@ -428,7 +428,7 @@ jobs:
             echo "Verified $VARIANT APK signature, release metadata, shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
           done
           APK="android-render-node/app/build/outputs/apk/release/app-release.apk"
-          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '(^|/)classes([0-9]+)?[.]dex$'); do unzip -p "$APK" "$dex" | strings; done)"
+          DEX_STRINGS="$(unzip -p "$APK" 'classes*.dex' | strings)"
           if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
             echo "::error::Completed experiment/validation runners are still packaged in the release APK."
             exit 1
