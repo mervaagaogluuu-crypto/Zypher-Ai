@@ -188,7 +188,7 @@ internal object PublicWebMediaCatalog {
             if (connected) return
             val dns = okhttp3.Dns { hostname ->
                 if (hostname.equals(url.host, ignoreCase = true)) pinnedAddresses
-                else resolvePublicAddresses(hostname)
+                else PublicWebMediaCatalog.resolvePublicAddresses(hostname)
             }
             val client = OkHttpClient.Builder()
                 .dns(dns)
