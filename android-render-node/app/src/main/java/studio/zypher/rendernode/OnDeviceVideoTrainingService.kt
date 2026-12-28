@@ -72,9 +72,17 @@ class OnDeviceVideoTrainingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            // ACTION_STOP can create a fresh service instance after the worker already
-            // exited. Recover the persisted run ID so the unified coordinator can
-            // finalize that run and freeze its timer instead of leaving it "stopping".
+            // A delayed stop command must never affect a newer run that reused this
+            // service instance or started after the previous instance was destroyed.
+            val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
+            val currentStoredRunId = prefs.getString("run_id", "").orEmpty()
+            val currentServiceRunId = activeRunId?.takeIf { it.isNotBlank() } ?: currentStoredRunId
+            if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentServiceRunId) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            // Notification-originated stop commands have no run ID and intentionally
+            // target the currently active run.
             if (activeRunId.isNullOrBlank()) {
                 activeRunId = prefs.getString("run_id", "")?.takeIf { it.isNotBlank() }
             }
