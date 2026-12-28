@@ -125,6 +125,9 @@ internal object PublicWebMediaCatalog {
         var retries = 0
         while (true) {
             if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
+            if (!isAllowedByRobots(current)) {
+                throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
+            }
             val uri = URI(current)
             val connection = newPinnedConnection(current, connectTimeoutMs, readTimeoutMs).apply {
                 instanceFollowRedirects = false
@@ -393,7 +396,7 @@ internal object PublicWebMediaCatalog {
         } catch (_: Throwable) {
             return null
         } finally {
-            connection?.disconnect()
+            connection?.let(::disconnectPublicConnection)
         }
     }
 
@@ -701,6 +704,9 @@ internal object PublicWebMediaCatalog {
         var redirects = 0
         var retries = 0
         while (true) {
+            if (checkRobots && !isAllowedByRobots(current)) {
+                throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
+            }
             val uri = URI(current)
             val connection = newPinnedConnection(current, 8_000, 12_000).apply {
                 instanceFollowRedirects = false
