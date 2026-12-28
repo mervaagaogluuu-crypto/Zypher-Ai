@@ -27,6 +27,10 @@ def main() -> None:
         "tryFinalizeManual",
         "reconcileOrphanedRun(context)",
         "getRunningServices(Int.MAX_VALUE)",
+        "val stoppingRunId = unified.getString(\"run_id\", \"\").orEmpty()",
+        "putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, stoppingRunId)",
+        "putExtra(ResearchRunService.EXTRA_RUN_ID, stoppingRunId)",
+        "putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, stoppingRunId)",
         "interrupted_partial",
         "Automatische Nachtläufe sind deaktiviert.",
         "durationBudgetBytes(safeDuration)",
@@ -62,12 +66,14 @@ def main() -> None:
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
         "cleanupImageTempFiles()",
+        "requestedStopRunId != currentRunId",
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
         "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
+        "requestedStopRunId != currentServiceRunId",
         "partial.delete()",
         "downloaded.delete()",
         "processPublicWebVideo(candidate.mediaUrl, false, candidate, allowMobileData)",
@@ -78,6 +84,7 @@ def main() -> None:
         "runPrefs.edit().putString(\"run_id\", runId)",
         "UnifiedAutonomousTrainingCoordinator.tryFinalizeManual",
         "ResearchEngine.cancelActiveRequests()",
+        "requestedStopRunId != currentRunId",
         "networkAllowed(allowMobileData)",
         "TRANSPORT_CELLULAR",
     ), "research worker lifecycle")
