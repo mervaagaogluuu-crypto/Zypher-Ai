@@ -318,6 +318,13 @@ class MainActivity : Activity() {
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
     private var trainingStopButtonView: Button? = null
+    private data class WorkerDashboardViews(
+        val status: TextView,
+        val elapsed: TextView,
+        val progress: ProgressBar,
+        val details: TextView
+    )
+    private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
@@ -457,6 +464,7 @@ class MainActivity : Activity() {
         }
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        refreshWorkerDashboards(trainingPrefs, imagePrefs, researchPrefs)
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
         val titleText = if (isUnifiedRun) {
@@ -575,6 +583,84 @@ class MainActivity : Activity() {
             trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
             trainingStorageView?.text = temporaryTrainingStorageSummary()
         }
+    }
+
+    private fun refreshWorkerDashboards(
+        video: android.content.SharedPreferences,
+        image: android.content.SharedPreferences,
+        research: android.content.SharedPreferences
+    ) {
+        fun stateLabel(value: String): String = when (value) {
+            "idle", "not_run" -> "Noch nicht gestartet"
+            "starting" -> "Wird gestartet"
+            "running" -> "Läuft"
+            "completed" -> "Abgeschlossen"
+            "completed_without_training", "completed_without_learning" -> "Abgeschlossen · kein neuer Lernschritt"
+            "paused" -> "Pausiert"
+            "stopping", "cancelling" -> "Wird beendet"
+            "stopped", "stopped_partial" -> "Gestoppt"
+            "partial", "failed_partial", "interrupted_partial" -> "Teilweise abgeschlossen"
+            "failed" -> "Fehlgeschlagen"
+            "budget_exhausted" -> "Datenbudget erreicht"
+            else -> value
+        }
+        fun elapsed(prefs: android.content.SharedPreferences): String {
+            val start = prefs.getLong("run_started_elapsed_ms",
+                prefs.getLong("started_at_elapsed_ms", 0L))
+            val finish = prefs.getLong("run_finished_elapsed_ms",
+                prefs.getLong("finished_at_elapsed_ms", 0L))
+            if (start <= 0L) return "--:--:--"
+            val active = prefs.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")
+            val duration = if (active) SystemClock.elapsedRealtime() - start else if (finish >= start) finish - start else 0L
+            return formatElapsedTime(duration.coerceAtLeast(0L))
+        }
+        fun mb(bytes: Long): String = String.format(Locale.ROOT, "%.1f MB", bytes.coerceAtLeast(0L) / (1024.0 * 1024.0))
+        fun update(key: String, prefs: android.content.SharedPreferences, details: String) {
+            val views = workerDashboardViews[key] ?: return
+            val state = prefs.getString("status", "idle") ?: "idle"
+            views.status.text = "Status: " + stateLabel(state)
+            views.elapsed.text = "Laufzeit: " + elapsed(prefs)
+            views.progress.progress = prefs.getInt("progress", 0).coerceIn(0, 100)
+            views.details.text = details
+        }
+
+        val videoBytes = video.getLong("downloaded_media_bytes", video.getLong("downloaded_bytes", 0L))
+        val imageBytes = image.getLong("downloaded_media_bytes", image.getLong("downloaded_bytes", 0L))
+        val videoDetails = buildString {
+            append("Quellen: ").append(video.getInt("autonomous_videos_trained", 0)).append(" gelernt · ")
+                .append(video.getInt("autonomous_videos_skipped", 0)).append(" übersprungen · ")
+                .append(video.getInt("autonomous_videos_failed", 0)).append(" Fehler\n")
+            append("Datenmenge: ").append(mb(videoBytes)).append("\n")
+            append("Temporär: ").append(video.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
+                .append(mb(video.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
+                .append(video.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
+            val error = video.getString("last_cleanup_error", "").orEmpty()
+            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
+        }
+        val imageDetails = buildString {
+            append("Quellen: ").append(image.getInt("images_candidates_found", 0)).append(" gefunden · ")
+                .append(image.getInt("images_processed", 0)).append(" verarbeitet · ")
+                .append(image.getInt("images_skipped", 0)).append(" übersprungen · ")
+                .append(image.getInt("images_failed", 0)).append(" Fehler\n")
+            append("Datenmenge: ").append(mb(imageBytes)).append("\n")
+            append("Temporär: ").append(image.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
+                .append(mb(image.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
+                .append(image.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
+            val error = image.getString("last_cleanup_error", "").orEmpty()
+            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
+        }
+        val researchDetails = buildString {
+            append("Quellen: ").append(research.getInt("sources_found", 0)).append(" gefunden · ")
+                .append(research.getInt("sources_reviewed", 0)).append(" geprüft · ")
+                .append(research.getInt("sources_rejected", 0)).append(" abgelehnt/übersprungen\n")
+            append("Datenmenge: ").append(mb(research.getLong("downloaded_bytes", 0L))).append("\n")
+            append("Temporäre Mediendateien: nicht vorgesehen")
+            val message = research.getString("message", "").orEmpty()
+            if (message.isNotBlank()) append("\nAktuell: ").append(message)
+        }
+        update("video", video, videoDetails)
+        update("images", image, imageDetails)
+        update("research", research, researchDetails)
     }
 
     private fun formatElapsedTime(elapsedMs: Long): String {
@@ -902,7 +988,7 @@ class MainActivity : Activity() {
             13f
         ))
         onDeviceCard.addView(text(
-            "Video: 100 Mbit Downloadbudget je 5 Minuten, proportional zur Laufzeit. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit. Alle drei Bereiche lassen sich über ihre getrennten Startknöpfe nacheinander manuell starten und laufen dann parallel; jeder behält seine eigene Laufzeit. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Temporäre Dateien werden nach Abschluss oder Stopp geprüft und bereinigt. Gewichte und Checkpoints bleiben erhalten.",
+            "Video: 100 Mbit Downloadbudget je 5 Minuten, proportional zur Laufzeit. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit. Alle drei Bereiche lassen sich getrennt starten und parallel ausführen. Die Trainingsdienste laufen als Android-Vordergrunddienste mit sichtbarer Benachrichtigung weiter, wenn du Zypher minimierst oder eine andere App öffnest. Android-Energiesparregeln und Systemlimits können lange Läufe trotzdem begrenzen. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Jeder Bereich erhält eine eigene Statusanzeige mit Laufzeit, Quellen, Datenmenge und Bereinigung.",
             12f
         ))
 
@@ -1004,6 +1090,27 @@ class MainActivity : Activity() {
         addTrainingStartButton("KI-FORSCHUNG STARTEN", runVideo = false, runResearch = true, runImages = false)
         addTrainingStartButton("VIDEOLERNEN STARTEN", runVideo = true, runResearch = false, runImages = false)
         addTrainingStartButton("BILDLERNEN STARTEN", runVideo = false, runResearch = false, runImages = true)
+
+        fun addWorkerDashboard(key: String, heading: String) {
+            val dashboard = card()
+            dashboard.addView(text(heading, 13f, 0xFFE6EDF7.toInt()))
+            val state = text("Status: Noch nicht gestartet", 12f, 0xFF9BAAC0.toInt())
+            val elapsed = text("Laufzeit: --:--:--", 12f, 0xFF9BAAC0.toInt())
+            val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = 0
+            }
+            val details = text("Quellen, Datenmenge und Bereinigung erscheinen nach dem ersten Lauf.", 12f, 0xFF9BAAC0.toInt())
+            dashboard.addView(state)
+            dashboard.addView(elapsed)
+            dashboard.addView(progress)
+            dashboard.addView(details)
+            workerDashboardViews[key] = WorkerDashboardViews(state, elapsed, progress, details)
+            onDeviceCard.addView(dashboard)
+        }
+        addWorkerDashboard("images", "BILDLERNEN · LAUFSTATUS")
+        addWorkerDashboard("video", "VIDEOLERNEN · LAUFSTATUS")
+        addWorkerDashboard("research", "KI-FORSCHUNG · LAUFSTATUS")
 
         val stopTrainingButton = action("ALLE AKTIVEN LERNBEREICHE STOPPEN") {
             runCatching { UnifiedAutonomousTrainingCoordinator.stop(this) }
