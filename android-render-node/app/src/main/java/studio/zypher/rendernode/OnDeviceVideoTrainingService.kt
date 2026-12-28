@@ -1338,48 +1338,28 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     private fun openValidatedVideoConnection(rawUrl: String, rangeStart: Long = 0L): HttpURLConnection {
-        var currentUrl = java.net.URL(rawUrl.trim())
-        var redirects = 0
-        while (true) {
-            val uri = currentUrl.toURI()
-            val scheme = uri.scheme?.lowercase()
-            val host = uri.host?.lowercase()
-            if (scheme !in setOf("https", "http") || host.isNullOrBlank() ||
-                uri.userInfo != null || isPrivateNetworkHost(host)) {
-                throw IllegalArgumentException("Videoquelle oder Weiterleitung verwendet ein ungültiges oder privates Netzwerkziel.")
-            }
-            val connection = trackConnection((currentUrl.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
-                setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
-                setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
-                if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
-            })
-            val code = try {
-                connection.responseCode
-            } catch (error: Throwable) {
-                disconnectConnection(connection)
-                throw error
-            }
-            if (code !in setOf(301, 302, 303, 307, 308)) return connection
-            val location = connection.getHeaderField("Location")
-            disconnectConnection(connection)
-            if (location.isNullOrBlank()) {
-                throw IllegalStateException("HTTP $code ohne Location-Header bei einer Weiterleitung.")
-            }
-            if (redirects >= 5) throw IllegalStateException("Zu viele Weiterleitungen beim Videoabruf (Limit: 5).")
-            val nextUri = uri.resolve(location).normalize()
-            val nextHost = nextUri.host?.lowercase()
-            if (nextUri.scheme?.lowercase() !in setOf("https", "http") || nextHost.isNullOrBlank() ||
-                nextUri.userInfo != null || isPrivateNetworkHost(nextHost)) {
-                throw IllegalStateException("Unsichere oder private Weiterleitungsadresse wurde blockiert.")
-            }
-            currentUrl = nextUri.toURL()
-            redirects++
-        }
+        var current: HttpURLConnection? = null
+        val headers = linkedMapOf(
+            "User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
+            "Api-User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
+            "Accept" to "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1"
+        )
+        if (rangeStart > 0L) headers["Range"] = "bytes=$rangeStart-"
+        return PublicWebMediaCatalog.openPublicConnection(
+            rawUrl = rawUrl,
+            connectTimeoutMs = 20_000,
+            readTimeoutMs = 30_000,
+            onConnection = { connection ->
+                if (connection == null) {
+                    current?.let(::disconnectConnection)
+                    current = null
+                } else {
+                    current = trackConnection(connection)
+                }
+            },
+            shouldStop = { cancelled.get() },
+            requestHeaders = headers
+        )
     }
 
     private fun openVideoConnectionWithRetry(rawUrl: String, rangeStart: Long): HttpURLConnection {
