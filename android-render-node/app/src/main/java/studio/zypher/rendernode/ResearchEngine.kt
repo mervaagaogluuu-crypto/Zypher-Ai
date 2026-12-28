@@ -263,7 +263,7 @@ object ResearchEngine {
                 put(JSONObject().put("point", 3).put("label", "Quellen gefunden").put("count", candidates.size))
                 put(JSONObject().put("point", 4).put("label", "Quellen geprüft").put("count", candidates.size))
                 put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
-                put(JSONObject().put("point", 6).put("label", "Bereits bekannte Quellen").put("count", skippedKnown))
+                put(JSONObject().put("point", 6).put("label", "Bereits bekannte Quellen").put("count", knownEncountered.size))
                 put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
                 put(JSONObject().put("point", 8).put("label", "Wissensarchiv/Modellübernahme")
                     .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
