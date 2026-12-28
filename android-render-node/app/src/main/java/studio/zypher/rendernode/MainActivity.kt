@@ -1076,11 +1076,17 @@ class MainActivity : Activity() {
             val validationImprovement = video.opt("validationImprovementPercent")?.takeUnless { it == JSONObject.NULL }?.toString() ?: "n. v."
             val startedAt = report.optLong("startedAtEpochMs", 0L)
             val endedAt = report.optLong("endedAtEpochMs", 0L)
-            val elapsedMinutes = if (startedAt > 0L && endedAt >= startedAt) (endedAt - startedAt) / 60_000L else 0L
+            val elapsedMs = if (startedAt > 0L && endedAt >= startedAt) endedAt - startedAt else 0L
+            val elapsedSeconds = elapsedMs / 1000L
+            val imageElapsedSeconds = images.optLong("elapsedMs", 0L) / 1000L
+            val imageTargetSeconds = images.optLong("targetDurationMs", 0L) / 1000L
+            val imageCompletionReason = images.optString("completionReason", "unknown")
             val details = buildString {
                 append("ZYPHER AI · AUTONOMER ABSCHLUSSBERICHT\n")
                 append("Status: ").append(report.optString("status", "Noch kein Bericht")).append(" · Core ").append(BuildConfig.CORE_VERSION).append("\n")
-                if (elapsedMinutes > 0L) append("Laufzeit: ").append(elapsedMinutes).append(" Min.\n")
+                if (elapsedSeconds > 0L) append("Laufzeit gesamt: ").append(elapsedSeconds).append(" Sek.\n")
+                if (imageTargetSeconds > 0L) append("Bildlaufzeit: ").append(imageElapsedSeconds).append(" / ")
+                    .append(imageTargetSeconds).append(" Sek. · Ende: ").append(imageCompletionReason).append("\n")
                 append("Datenverbrauch: ").append("%.1f".format(Locale.GERMANY, report.optDouble("downloadedMediaMb", 0.0)))
                     .append(" / 2.048 MB\n\n")
                 append("KI-FORSCHUNG\n")
