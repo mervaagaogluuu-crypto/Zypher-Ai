@@ -365,32 +365,15 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun openCommonsConnection(url: String, connectTimeout: Int, readTimeout: Int): HttpURLConnection {
-        var attempt = 0
-        while (true) {
-            if (cancelled.get()) throw InterruptedException("Commons-Anfrage wegen pausiertem Lernlauf abgebrochen.")
-            paceCommonsRequests()
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                this.connectTimeout = connectTimeout
-                this.readTimeout = readTimeout
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
-                setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
-            }
-            activeConnection = connection
-            val code = try { connection.responseCode } catch (error: Throwable) {
-                if (activeConnection === connection) activeConnection = null
-                connection.disconnect()
-                throw error
-            }
-            if (code !in setOf(429, 503)) return connection
-            val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-            if (activeConnection === connection) activeConnection = null
-            connection.disconnect()
-            if (attempt >= 3) throw IllegalStateException("Commons-Katalog HTTP $code nach $attempt Wiederholungen; Quelle wird für diesen Lauf zurückgestellt.")
-            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(2L, 30L)
-            Thread.sleep(waitSeconds * 1_000L)
-            attempt++
-        }
+        if (cancelled.get()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
+        paceCommonsRequests()
+        return PublicWebMediaCatalog.openPublicConnection(
+            rawUrl = url,
+            connectTimeoutMs = connectTimeout,
+            readTimeoutMs = readTimeout,
+            onConnection = { activeConnection = it },
+            shouldStop = { cancelled.get() }
+        )
     }
 
     private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
@@ -398,10 +381,6 @@ internal class AutonomousImageTrainingService : Service() {
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
-            val finalHost = connection.url.host.orEmpty().lowercase()
-            if (finalHost != "wikimedia.org" && !finalHost.endsWith(".wikimedia.org")) {
-                throw IllegalStateException("Bildquelle leitete auf einen nicht freigegebenen Host um.")
-            }
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
@@ -434,7 +413,7 @@ internal class AutonomousImageTrainingService : Service() {
     private fun readText(url: String, maxBytes: Int): String {
         val connection = openCommonsConnection(url, 8_000, 12_000)
         try {
-            if (connection.responseCode !in 200..299) throw IllegalStateException("Commons-Katalog HTTP ${connection.responseCode}")
+            if (connection.responseCode !in 200..299) throw IllegalStateException("Öffentliche Quellseite HTTP ${connection.responseCode}")
             val output = java.io.ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(16 * 1024)
