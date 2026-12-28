@@ -752,12 +752,14 @@ class OnDeviceVideoTrainingService : Service() {
      * Each source is downloaded to app-private cache and deleted by processPublicWebVideo.
      * Completed catalog IDs are checkpointed after each successful clip.
      */
-    private fun autonomousVideoMaxBytes(durationMs: Long): Long = when {
-        durationMs >= 6L * 60L * 60L * 1000L -> 2L * 1024L * 1024L * 1024L
-        durationMs >= 3L * 60L * 60L * 1000L -> 1L * 1024L * 1024L * 1024L
-        durationMs >= 60L * 60L * 1000L -> 500L * 1024L * 1024L
-        durationMs >= 30L * 60L * 1000L -> 250L * 1024L * 1024L
-        else -> 100L * 1024L * 1024L
+    private fun autonomousVideoMaxBytes(durationMs: Long): Long {
+        // Per-file limit: 100 MiB at five minutes, scaling linearly to 2 GiB at six hours.
+        // The run may download as many files as time, storage and network allow.
+        val fiveMinutesMs = 5L * 60_000L
+        val sixHoursMs = 6L * 60L * 60L * 1000L
+        val fiveMinuteBytes = 100L * 1024L * 1024L
+        return (fiveMinuteBytes * durationMs.coerceIn(fiveMinutesMs, sixHoursMs) / fiveMinutesMs)
+            .coerceIn(fiveMinuteBytes, 2L * 1024L * 1024L * 1024L)
     }
 
     private fun processAutonomousCatalog(allowMobileData: Boolean, durationMs: Long) {
@@ -807,7 +809,6 @@ class OnDeviceVideoTrainingService : Service() {
         val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
-            if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
             checkStreamingStorage(allowMobileData)
             val discovery = try {
                 PublicWebMediaCatalog.discoverVideos(filesDir, pageBudget = 10, maxFileBytes = maxVideoBytes)
@@ -889,10 +890,6 @@ class OnDeviceVideoTrainingService : Service() {
                         sourceRateLimited = true
                         lastFailure = "HTTP 429/503 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
                         update("Videoquelle vorübergehend gedrosselt", candidate.title + " · " + lastFailure, 10, "running")
-                        break
-                    }
-                    if (lastFailure.contains("Video-Downloadlimit für die gewählte Laufzeit erreicht", true)) {
-                        update("Video-Downloadbudget erreicht", "Das konfigurierte 100-Mbit-Limit für die gewählte Laufzeit ist ausgeschöpft. Weitere Kandidaten werden nicht fälschlich als Videofehler gezählt.", 90, "running")
                         break
                     }
                     failed++
