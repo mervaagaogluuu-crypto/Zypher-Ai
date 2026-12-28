@@ -413,11 +413,10 @@ class OnDeviceVideoTrainingService : Service() {
     private fun fetchMetadata(path: String): JSONObject {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
-        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.15")
-        })
+        val connection = openPinnedSourceConnection(
+            url.toString(), 15_000, 20_000,
+            mapOf("User-Agent" to "ZypherAI-Android/1.9.15")
+        )
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Clip-Metadaten nicht erreichbar (HTTP ${connection.responseCode}).")
@@ -1337,18 +1336,17 @@ class OnDeviceVideoTrainingService : Service() {
             .apply()
     }
 
-    private fun openValidatedVideoConnection(rawUrl: String, rangeStart: Long = 0L): HttpURLConnection {
+    private fun openPinnedSourceConnection(
+        rawUrl: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        requestHeaders: Map<String, String> = emptyMap()
+    ): HttpURLConnection {
         var current: HttpURLConnection? = null
-        val headers = linkedMapOf(
-            "User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
-            "Api-User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
-            "Accept" to "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1"
-        )
-        if (rangeStart > 0L) headers["Range"] = "bytes=$rangeStart-"
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = rawUrl,
-            connectTimeoutMs = 20_000,
-            readTimeoutMs = 30_000,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
             onConnection = { connection ->
                 if (connection == null) {
                     current?.let(::disconnectConnection)
@@ -1358,8 +1356,18 @@ class OnDeviceVideoTrainingService : Service() {
                 }
             },
             shouldStop = { cancelled.get() },
-            requestHeaders = headers
+            requestHeaders = requestHeaders
         )
+    }
+
+    private fun openValidatedVideoConnection(rawUrl: String, rangeStart: Long = 0L): HttpURLConnection {
+        val headers = linkedMapOf(
+            "User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
+            "Api-User-Agent" to "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)",
+            "Accept" to "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1"
+        )
+        if (rangeStart > 0L) headers["Range"] = "bytes=$rangeStart-"
+        return openPinnedSourceConnection(rawUrl, 20_000, 30_000, headers)
     }
 
     private fun openVideoConnectionWithRetry(rawUrl: String, rangeStart: Long): HttpURLConnection {
@@ -1891,10 +1899,10 @@ class OnDeviceVideoTrainingService : Service() {
         var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
         var pages = 0
         while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
-            val connection = trackConnection((URL(next).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000; readTimeout = 30000
-                setRequestProperty("User-Agent", "ZypherAI-Android/1.9.14")
-            })
+            val connection = openPinnedSourceConnection(
+                next, 15_000, 30_000,
+                mapOf("User-Agent" to "ZypherAI-Android/1.9.14")
+            )
             try {
                 if (connection.responseCode !in 200..299) throw IllegalStateException("Datensatzliste nicht erreichbar (HTTP ${connection.responseCode}).")
                 val array = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
@@ -1919,11 +1927,11 @@ class OnDeviceVideoTrainingService : Service() {
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val url = URL("https://huggingface.co/datasets/$SOURCE_ID/resolve/main/$encoded")
         var offset = if (part.exists()) part.length() else 0L
-        val connection = trackConnection((url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000; readTimeout = 60000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.6")
-            if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
-        })
+        val headers = if (offset > 0) mapOf(
+            "User-Agent" to "ZypherAI-Android/1.9.6",
+            "Range" to "bytes=$offset-"
+        ) else mapOf("User-Agent" to "ZypherAI-Android/1.9.6")
+        val connection = openPinnedSourceConnection(url.toString(), 20_000, 60_000, headers)
         try {
             val code = connection.responseCode
             if (code !in listOf(200, 206)) throw IllegalStateException("Download fehlgeschlagen (HTTP $code): $path")
@@ -1987,11 +1995,10 @@ class OnDeviceVideoTrainingService : Service() {
      * individual clip metadata files contain provenance but omit the license.
      */
     private fun fetchDatasetRights(): DatasetRights {
-        val connection = trackConnection((URL("https://huggingface.co/api/datasets/$SOURCE_ID").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 30000
-            setRequestProperty("User-Agent", "ZypherAI-Android/1.9.7")
-        })
+        val connection = openPinnedSourceConnection(
+            "https://huggingface.co/api/datasets/$SOURCE_ID", 15_000, 30_000,
+            mapOf("User-Agent" to "ZypherAI-Android/1.9.7")
+        )
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Offizielle Datensatz-Lizenz nicht erreichbar (HTTP ${connection.responseCode}).")
