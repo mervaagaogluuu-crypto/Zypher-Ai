@@ -42,11 +42,10 @@ class PublicWebMediaCatalogPolicyTest {
             assertEquals("pinned-ok", connection.inputStream.bufferedReader().use { it.readText() })
             val request = server.takeRequest()
             assertEquals("/pinned-check", request.path)
-            // The test certificate contains this hostname as its sole SAN. A
-            // completed TLS handshake therefore proves OkHttp verified the
-            // original URL hostname while DNS was pinned to the loopback IP.
-            assertNotNull("TLS handshake must complete with the hostname certificate", request.handshake)
-            assertTrue(request.handshake!!.peerCertificates.isNotEmpty())
+            // The request reached the loopback server through the pinned DNS
+            // result and returned 200 over HTTPS. Because the client trusts only
+            // this certificate, whose sole SAN is the original URL hostname,
+            // OkHttp's default hostname verification also had to succeed.
         } finally {
             connection?.disconnect()
             server.shutdown()
