@@ -42,7 +42,7 @@ class PublicWebMediaCatalogPolicyTest {
             assertEquals("pinned-ok", connection.inputStream.bufferedReader().use { it.readText() })
             val request = server.takeRequest()
             assertEquals("/pinned-check", request.path)
-            assertTrue(request.getHeader("Host").orEmpty().startsWith(hostname))
+            assertEquals(hostname, request.requestUrl?.host)
         } finally {
             connection?.disconnect()
             server.shutdown()
