@@ -66,7 +66,8 @@ object ResearchEngine {
     data class Report(
         val candidates: List<Candidate>,
         val errors: List<String>,
-        val savedFile: File
+        val savedFile: File,
+        val diagnostics: JSONObject = JSONObject()
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("schemaVersion", 1)
@@ -78,6 +79,7 @@ object ResearchEngine {
             .put("errors", JSONArray(errors))
             .put("candidates", JSONArray().apply { candidates.forEach { put(it.toJson()) } })
             .put("savedPath", savedFile.absolutePath)
+            .put("providerDiagnostics", JSONObject(diagnostics.toString()))
     }
 
     fun discover(filesDir: File, maxPerProvider: Int = 20): Report {
@@ -94,22 +96,49 @@ object ResearchEngine {
         var githubSucceeded = false
         var huggingFaceSucceeded = false
         var openAlexSucceeded = false
+        val providerDiagnostics = JSONObject()
 
         runCatching { discoverGitHub(limit, githubPage) }
-            .onSuccess { candidates += it; githubSucceeded = true }
-            .onFailure { errors += "GitHub: ${safeError(it)}" }
+            .onSuccess {
+                candidates += it
+                githubSucceeded = true
+                providerDiagnostics.put("github", JSONObject().put("success", true).put("page", githubPage).put("returned", it.size))
+            }
+            .onFailure {
+                val message = safeError(it)
+                errors += "GitHub: $message"
+                providerDiagnostics.put("github", JSONObject().put("success", false).put("page", githubPage).put("error", message))
+            }
         runCatching { discoverHuggingFace(limit, huggingFaceOffset) }
-            .onSuccess { candidates += it; huggingFaceSucceeded = true }
-            .onFailure { errors += "Hugging Face: ${safeError(it)}" }
+            .onSuccess {
+                candidates += it
+                huggingFaceSucceeded = true
+                providerDiagnostics.put("huggingface", JSONObject().put("success", true).put("offset", huggingFaceOffset).put("limit", limit).put("returned", it.size))
+            }
+            .onFailure {
+                val message = safeError(it)
+                errors += "Hugging Face: $message"
+                providerDiagnostics.put("huggingface", JSONObject().put("success", false).put("offset", huggingFaceOffset).put("error", message))
+            }
         runCatching { discoverOpenAlex(limit, openAlexPage) }
-            .onSuccess { candidates += it; openAlexSucceeded = true }
-            .onFailure { errors += "OpenAlex: ${safeError(it)}" }
+            .onSuccess {
+                candidates += it
+                openAlexSucceeded = true
+                providerDiagnostics.put("openalex", JSONObject().put("success", true).put("page", openAlexPage).put("returned", it.size))
+            }
+            .onFailure {
+                val message = safeError(it)
+                errors += "OpenAlex: $message"
+                providerDiagnostics.put("openalex", JSONObject().put("success", false).put("page", openAlexPage).put("error", message))
+            }
 
         val nextState = JSONObject()
             .put("githubPage", if (githubSucceeded) if (githubPage >= 10) 1 else githubPage + 1 else githubPage)
             .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 975) 0 else huggingFaceOffset + limit else huggingFaceOffset)
             .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 100) 1 else openAlexPage + 1 else openAlexPage)
             .put("updatedAtEpochMs", System.currentTimeMillis())
+            .put("lastProviderDiagnostics", providerDiagnostics)
+            .put("lastCandidateCount", candidates.size)
         val stateAtomic = AtomicFile(stateFile)
         var stateStream: java.io.FileOutputStream? = null
         try {
@@ -155,7 +184,13 @@ object ResearchEngine {
             if (stream != null) atomic.failWrite(stream)
             throw failure
         }
-        return Report(unique, errors, destination)
+        providerDiagnostics.put("stateFile", stateFile.absolutePath)
+            .put("nextGithubPage", nextState.optInt("githubPage"))
+            .put("nextHuggingFaceOffset", nextState.optInt("huggingFaceOffset"))
+            .put("nextOpenAlexPage", nextState.optInt("openAlexPage"))
+            .put("candidateCountBeforeDeduplication", candidates.size)
+            .put("candidateCountAfterDeduplication", unique.size)
+        return Report(unique, errors, destination, providerDiagnostics)
     }
 
 
@@ -243,6 +278,9 @@ object ResearchEngine {
         var skippedKnown = 0
         var knowledgeRecordsSaved = 0
         var cycles = 0
+        val discoveryDiagnostics = JSONArray()
+        var totalProviderCandidates = 0
+        var totalKnownProviderCandidates = 0
         var interrupted = false
         var status = "completed"
         require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
@@ -313,6 +351,10 @@ object ResearchEngine {
                 .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson().put("processingStatus", "new_candidate")) } })
                 .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
                 .put("sourcesAlreadyKnown", knownEncountered.size)
+                .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
+                .put("providerCandidatesTotal", totalProviderCandidates)
+                .put("providerCandidatesAlreadyKnownTotal", totalKnownProviderCandidates)
+                .put("paginationStatePath", File(filesDir, "zypher-research/discovery-state.json").absolutePath)
                 .put("sourcesRejected", candidates.count { it.licenseStatus == "REJECTED" })
                 .put("sourcesRequiringLicenseReview", reviewCount)
                 .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
@@ -366,9 +408,12 @@ object ResearchEngine {
                 cycles++
                 val result = runCatching { discover(filesDir, 25) }
                 result.onSuccess { report ->
+                    totalProviderCandidates += report.candidates.size
+                    discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
+                            totalKnownProviderCandidates++
                             knownSourceRecords[key]?.let { knownEncountered.putIfAbsent(key, JSONObject(it.toString())) }
                         } else {
                             reviewed.putIfAbsent(key, candidate)
