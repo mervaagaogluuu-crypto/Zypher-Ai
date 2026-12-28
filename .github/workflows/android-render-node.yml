@@ -4,6 +4,7 @@ name: Zypher AI Android Build · Build Guard + Android
 # Core 0.31 adds inventory-backed container/codec metadata to per-video training reports.
 # Build verifies local imports, native Theora evidence, and report/checkpoint format provenance.
 # Release metadata is maintained only in android-render-node/release.properties.
+# Clean single-run restart after stopping stale Android builds.
 # Archived experiment contracts protect historical results/checkpoints; they are not app-version compatibility targets. Only current and immediately previous releases are compatibility targets.
 # Core 0.39 adds timed public research, a shared nightly run and explicit ExecuTorch GPU-delegate proof.
 # Native probe reports Ogg sync/packet failures and validates decoded YCbCr planes.
