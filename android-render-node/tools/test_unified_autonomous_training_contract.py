@@ -28,7 +28,7 @@ def main() -> None:
         "reconcileOrphanedRun(context)",
         "reconcileOrphanedWorkerStatuses(context)",
         "Veralteter Status ohne aktiven Android-Dienst bereinigt",
-        "100_000_000L / 8L",
+        "val fiveMinuteBytes = 100L * 1024L * 1024L",
         "durationBudgetBytes(safeDuration)",
         "fiveMinutesMs",
         "sixHoursMs",
@@ -65,17 +65,15 @@ def main() -> None:
         "checkpointReloadVerified",
         "LicenseUrl",
         '"licenseShortName", license',
-        '"copyrighted", meta.optJSONObject("Copyrighted")',
-        "licenseVersion",
-        'licenseScheme == "https"',
-        "ccLicenseUrlMatches",
+        'meta.optJSONObject("UsageTerms")?.optString("value")',
+        'meta.optJSONObject("Credit")?.optString("value")',
+        'meta.optJSONObject("AttributionRequired")?.optString("value")',
+        '"creator", creator',
+        '"attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty()',
         "discovery.linksQueued",
         "discovery.bootstrapRequired",
         "discovery.errors.forEach",
         "PublicWebMediaCatalog.openPublicConnection",
-        "publicDomainVerified",
-        "licenseNeedsAttribution",
-        "attributionPresent",
         "cancelled.get()",
         "activeConnection?.disconnect()",
         "consumeMediaBytes",
@@ -90,6 +88,21 @@ def main() -> None:
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
+    # License metadata is provenance only, never a discovery or ingestion gate.
+    require(IMAGE, (
+        'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
+        'if (!imageUrl.startsWith("https://") || imageUrl in seen)',
+        '.put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())',
+        '.put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())',
+    ), "public image metadata remains optional provenance")
+    for obsolete_license_gate in (
+        "publicDomainVerified",
+        "licenseNeedsAttribution",
+        "attributionPresent",
+        "recognizedLicense",
+        "ccLicenseUrlMatches",
+    ):
+        assert obsolete_license_gate not in IMAGE, obsolete_license_gate
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
@@ -106,7 +119,7 @@ def main() -> None:
     ), "image source exhaustion is not reported as full completion")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
-        "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
+        "Video-Download konnte keinem aktiven Lauf zugeordnet werden.",
         "sourceRateLimited",
         '"source_rate_limited", sourceRateLimited',
         'sourceRateLimited -> "partial"',

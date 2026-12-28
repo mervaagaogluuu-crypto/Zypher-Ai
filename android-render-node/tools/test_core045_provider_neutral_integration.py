@@ -65,9 +65,23 @@ checks = {
     "video candidates are probed for declared size before entering the queue":
         "probeMediaSize(item.mediaUrl" in catalog and 'requestMethod = "HEAD"' in catalog
         and 'Range" to "bytes=0-0"' in catalog and "sizeBytes = size" in catalog,
-    "unknown or oversized video candidates are rejected before ingestion":
-        "Videogröße nicht verifizierbar oder über dem Limit" in catalog
-        and "size?.takeIf { it in 1L..maxBytes }" in catalog,
+    "unknown-size video candidates remain eligible and the streaming downloader enforces the per-file cap":
+        "Unknown size: keep candidate; streaming downloader enforces the per-file cap." in catalog
+        and "size <= maxBytes -> size" in catalog,
+    "image learning retains public candidates without license metadata gates":
+        'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
+        and "val accepted = !restrictive" not in image
+        and "recognizedLicense" not in image,
+    "image and video limits are per-file and scale from 100 MiB to 2 GiB":
+        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
+        and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
+        and "2L * 1024L * 1024L * 1024L" in video,
+    "no cumulative run-wide media download budget blocks further files":
+        "There is deliberately no cumulative run-wide byte allowance." in
+            (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+        and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
+    "image crawler can bootstrap from the sibling public video catalog":
+        "loadSiblingMediaBootstrapSeeds(filesDir, kind)" in catalog,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
@@ -79,6 +93,10 @@ checks = {
         and "endsWith(\".wikimedia.org\")" not in image,
     "video ingestion uses the same pinned public connection":
         "PublicWebMediaCatalog.openPublicConnection" in video,
+    "research documents have no arbitrary response-size cap":
+        "MAX_RESPONSE_BYTES" not in research
+        and "contentLengthLong > MAX_RESPONSE_BYTES" not in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" not in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,

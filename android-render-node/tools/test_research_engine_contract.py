@@ -13,7 +13,7 @@ checks = {
     "new pages expand discovery through extracted links": "extractPublicLinks" in source and "newLinksDiscovered" in source,
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
-    "network responses remain bounded and time-limited": "MAX_RESPONSE_BYTES" in source and "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
+    "network responses remain time-limited": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     # ResearchEngine delegates network policy to PublicWebMediaCatalog. Validate the
     # complete call chain instead of requiring duplicate guards in the caller.
     "robots.txt disallow rules are respected": (
@@ -36,7 +36,7 @@ checks = {
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
     "research HTTP requests can be disconnected on stop": "cancelActiveRequests" in source and "activeConnections" in source,
     "network requests have connection and read timeouts": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
-    "responses are bounded by a hard byte limit": "MAX_RESPONSE_BYTES" in source and "Response exceeds size limit" in source,
+    "research responses have no arbitrary hard byte limit": "MAX_RESPONSE_BYTES" not in source and "Response exceeds size limit" not in source,
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
     "research metadata is persisted atomically on device": "writeAtomic(catalogFile" in source and '"research-catalog.json"' in source,
     "engine never downloads weights or executes candidate code": "provider_neutral_public_web_discovery" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,

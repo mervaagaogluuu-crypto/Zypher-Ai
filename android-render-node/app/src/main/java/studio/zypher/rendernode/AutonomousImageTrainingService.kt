@@ -22,7 +22,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Autonomous, license-gated public-web image ingestion and on-device prototype training. */
+/** Autonomous public-web image ingestion with provenance-only license metadata and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
@@ -151,59 +151,22 @@ internal class AutonomousImageTrainingService : Service() {
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) { skipped++; publishProgress(index); continue }
-                val meta = info.optJSONObject("extmetadata")
-                if (meta == null) { skipped++; publishProgress(index); continue }
+                // License, creator and copyright data are provenance only. Publicly
+                // reachable media is not excluded merely because this metadata is absent,
+                // unknown or restrictive; access controls and robots policy are enforced upstream.
+                val meta = info.optJSONObject("extmetadata") ?: JSONObject()
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
                 val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
-                val normalizedLicense = license.uppercase().replace('−', '-').replace('–', '-')
-                    .replace(Regex("\\s+"), " ").trim()
-                val restrictive = normalizedLicense.contains("NC") || normalizedLicense.contains("ND") ||
-                    normalizedLicense.contains("NON-COMMERCIAL") || normalizedLicense.contains("NO DERIVATIVES")
-                val recognizedLicense = normalizedLicense.startsWith("CC0") ||
-                    Regex("^CC BY(?:-SA)? (?:1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)(?:\\b|$)").containsMatchIn(normalizedLicense) ||
-                    normalizedLicense.contains("PUBLIC DOMAIN")
-                val publicDomainVerified = normalizedLicense.contains("PUBLIC DOMAIN") &&
-                    meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().equals("False", true)
-                val licenseNeedsAttribution = normalizedLicense.startsWith("CC BY")
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
-                val attributionPresent = creator.isNotBlank()
                 val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
-                val licenseVersion = Regex("^CC BY(?:-SA)? (1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)(?:\\b|$)")
-                    .find(normalizedLicense)?.groupValues?.get(1)
-                val licenseUri = runCatching { java.net.URI(normalizedLicenseUrl) }.getOrNull()
-                val licenseScheme = licenseUri?.scheme?.lowercase(Locale.ROOT)
-                val licenseHost = licenseUri?.host?.lowercase(Locale.ROOT)
-                val licensePath = licenseUri?.path?.trimEnd('/')
-                val ccLicenseUrlMatches = when {
-                    normalizedLicense.startsWith("CC0") ->
-                        licenseScheme == "https" && licenseHost == "creativecommons.org" &&
-                            licensePath == "/publicdomain/zero/1.0"
-                    normalizedLicense.startsWith("CC BY-SA") ->
-                        licenseVersion != null && licenseScheme == "https" && licenseHost == "creativecommons.org" &&
-                            licensePath == "/licenses/by-sa/$licenseVersion"
-                    normalizedLicense.startsWith("CC BY") ->
-                        licenseVersion != null && licenseScheme == "https" && licenseHost == "creativecommons.org" &&
-                            licensePath == "/licenses/by/$licenseVersion"
-                    else -> false
-                }
-                val accepted = !restrictive && recognizedLicense &&
-                    (ccLicenseUrlMatches || publicDomainVerified) &&
-                    (!licenseNeedsAttribution || attributionPresent)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
-                if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) {
+                if (!imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("licenseShortName", license)
                         .put("licenseUrl", normalizedLicenseUrl)
-                        .put("copyrighted", meta.optJSONObject("Copyrighted")?.optString("value").orEmpty())
                         .put("creator", creator)
-                        .put("reason", when {
-                            !recognizedLicense -> "Lizenz nicht eindeutig erkannt"
-                            restrictive -> "Nicht-kommerzielle oder nicht-abgeleitete Lizenz ausgeschlossen"
-                            !accepted -> "Lizenz-URL oder Public-Domain-Nachweis fehlt"
-                            licenseNeedsAttribution && !attributionPresent -> "Für CC BY/CC BY-SA fehlt die erforderliche Urheberangabe"
-                            else -> "Quelle bereits bekannt oder ungültige Medien-URL"
-                        }))
+                        .put("reason", if (imageUrl in seen) "Quelle bereits bekannt" else "Ungültige oder nicht öffentliche Medien-URL"))
                     publishProgress(index)
                     continue
                 }
@@ -387,7 +350,7 @@ internal class AutonomousImageTrainingService : Service() {
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
             val maxImage = maxImageBytes
-            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das Dateilimit von 100 MB.")
+            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)

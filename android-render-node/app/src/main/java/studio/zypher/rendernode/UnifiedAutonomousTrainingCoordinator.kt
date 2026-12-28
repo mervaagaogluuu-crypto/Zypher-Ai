@@ -58,12 +58,8 @@ internal object UnifiedAutonomousTrainingCoordinator {
             val usedKey = "downloaded_media_bytes_$worker"
             val used = prefs.getLong(usedKey, 0L)
             val limit = prefs.getLong("max_media_bytes_$worker", 0L)
-            // Video has a duration-scaled cumulative budget. Image learning is
-            // intentionally uncapped across the run; storage and per-file safety
-            // checks in its worker still apply.
-            if (worker == "video" && (limit <= 0L || bytes > (limit - used).coerceAtLeast(0L))) {
-                return false
-            }
+            // Duration controls only the maximum size of each individual file.
+            // There is deliberately no cumulative run-wide byte allowance.
             prefs.edit().putLong(usedKey, used + bytes).apply()
             return true
         }
@@ -72,10 +68,8 @@ internal object UnifiedAutonomousTrainingCoordinator {
     fun remainingMediaBytes(context: Context, worker: String): Long {
         if (worker != "video" && worker != "image") return 0L
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (worker == "image") return Long.MAX_VALUE
-        val used = prefs.getLong("downloaded_media_bytes_video", 0L)
-        val limit = prefs.getLong("max_media_bytes_video", 0L)
-        return if (limit > 0L) (limit - used).coerceAtLeast(0L) else 0L
+        // Per-file limits are enforced by the image/video downloaders instead.
+        return Long.MAX_VALUE
     }
 
     fun snapshot(context: Context): Snapshot {
@@ -95,14 +89,13 @@ internal object UnifiedAutonomousTrainingCoordinator {
     }
 
     private fun durationBudgetBytes(durationMs: Long): Long {
-        // Video allowance: 100 megabits per five minutes, scaled linearly
-        // with the selected duration. Keep the cap aligned with the UI's
-        // six-hour maximum; 100 Mbit = 12.5 MB (decimal network units).
+        // Per-file limit: 100 MiB at five minutes, scaled linearly to 2 GiB at six hours.
+        // This is not a cumulative allowance for the entire run.
         val fiveMinutesMs = 5L * 60_000L
         val sixHoursMs = 6L * 60L * 60L * 1000L
-        val fiveMinuteBytes = 100_000_000L / 8L
+        val fiveMinuteBytes = 100L * 1024L * 1024L
         return (fiveMinuteBytes * durationMs.coerceIn(fiveMinutesMs, sixHoursMs) / fiveMinutesMs)
-            .coerceAtLeast(fiveMinuteBytes)
+            .coerceIn(fiveMinuteBytes, MAX_MEDIA_BYTES)
     }
 
     /**

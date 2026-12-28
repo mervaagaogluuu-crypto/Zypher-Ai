@@ -114,6 +114,29 @@ internal object PublicWebMediaCatalog {
      * user-managed media seeds exist. This is a dynamic hand-off from Zypher's
      * own persisted public-web graph, not a hardcoded provider or topic list.
      */
+    private fun loadSiblingMediaBootstrapSeeds(filesDir: File, kind: String): List<String> {
+        val siblingKind = if (kind == "images") "videos" else "images"
+        val root = File(filesDir, "zypher-sources")
+        val urls = linkedSetOf<String>()
+        val catalog = File(root, siblingKind + "-catalog-v2.json")
+        if (catalog.isFile) runCatching {
+            val items = JSONArray(catalog.readText(StandardCharsets.UTF_8))
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                normalizePublicUrl(item.optString("pageUrl"))?.let { urls += it }
+                if (urls.size >= 50) break
+            }
+        }
+        val frontier = File(root, siblingKind + "-frontier.json")
+        if (urls.size < 50 && frontier.isFile) runCatching {
+            val items = JSONArray(frontier.readText(StandardCharsets.UTF_8))
+            for (index in 0 until items.length()) {
+                normalizePublicUrl(items.optString(index))?.let { urls += it }
+                if (urls.size >= 50) break
+            }
+        }
+        return urls.toList()
+    }
     private fun loadResearchBootstrapSeeds(filesDir: File): List<String> {
         val researchRoot = File(filesDir, "zypher-research")
         val urls = linkedSetOf<String>()
@@ -437,7 +460,7 @@ internal object PublicWebMediaCatalog {
             if (!isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
             val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
             if (size == null) {
-                sizeErrors += "Videogröße nicht verifizierbar oder über dem Limit: " + item.mediaUrl.take(180)
+                sizeErrors += "Videogröße konnte nicht sicher geprüft werden: " + item.mediaUrl.take(180)
                 return@mapNotNull null
             }
             val id = "web:" + sha256(item.mediaUrl).take(32)
@@ -483,7 +506,11 @@ internal object PublicWebMediaCatalog {
             val range = connection.getHeaderField("Content-Range").orEmpty()
             val total = Regex("(?i)^bytes\\s+0-0/(\\d+)$").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
             val size = total ?: if (connection.responseCode == 200) connection.contentLengthLong else null
-            return size?.takeIf { it in 1L..maxBytes }
+            return when {
+                size == null || size <= 0L -> -1L // Unknown size: keep candidate; streaming downloader enforces the per-file cap.
+                size <= maxBytes -> size
+                else -> null
+            }
         } catch (error: Throwable) {
             if (isRateLimited(error)) throw error
             return null
@@ -517,6 +544,7 @@ internal object PublicWebMediaCatalog {
             // HTTPS pages. Let image/video crawling continue from that graph rather
             // than requiring a second, manually configured bootstrap list.
             if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
+            if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
         }
         val visited = linkedSetOf<String>()
         runCatching {
