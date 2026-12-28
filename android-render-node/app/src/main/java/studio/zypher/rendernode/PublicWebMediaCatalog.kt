@@ -230,7 +230,8 @@ internal object PublicWebMediaCatalog {
                 continue
             }
             try {
-                val html = fetchText(pageUrl) ?: run {
+                val html = fetchText(pageUrl)
+                if (html == null) {
                     visited += pageUrl
                     continue
                 }
@@ -257,7 +258,7 @@ internal object PublicWebMediaCatalog {
         }
         val remaining = frontier.filter { it !in visited }.distinct().take(MAX_FRONTIER)
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
-        writeAtomic(stateFile, JSONArray().apply { visited.takeLast(10_000).forEach { put(it) } }.toString())
+        writeAtomic(stateFile, JSONArray().apply { visited.toList().takeLast(10_000).forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
             errors, bootstrapRequired, rateLimited)
@@ -309,8 +310,8 @@ internal object PublicWebMediaCatalog {
             if (!isPublicHttpsUrl(mediaUrl)) return@mapNotNull null
             val mime = when {
                 mediaUrl.substringBefore('?').endsWith(".webm", true) -> "video/webm"
-                mediaUrl.substringBefore('?').endsWith(".ogv", true) || mediaUrl.substringBefore('?").endsWith(".ogg", true) -> "video/ogg"
-                mediaUrl.substringBefore('?').endsWith(".mp4", true) || mediaUrl.substringBefore('?").endsWith(".m4v", true) -> "video/mp4"
+                mediaUrl.substringBefore('?').endsWith(".ogv", true) || mediaUrl.substringBefore('?').endsWith(".ogg", true) -> "video/ogg"
+                mediaUrl.substringBefore('?').endsWith(".mp4", true) || mediaUrl.substringBefore('?').endsWith(".m4v", true) -> "video/mp4"
                 mediaUrl.substringBefore('?').endsWith(".mov", true) -> "video/quicktime"
                 mediaUrl.substringBefore('?').endsWith(".png", true) -> "image/png"
                 mediaUrl.substringBefore('?').endsWith(".jpg", true) || mediaUrl.substringBefore('?').endsWith(".jpeg", true) -> "image/jpeg"
