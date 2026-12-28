@@ -395,8 +395,8 @@ internal class AutonomousImageTrainingService : Service() {
             if (cancelled.get()) throw InterruptedException("Commons-Anfrage wegen pausiertem Lernlauf abgebrochen.")
             paceCommonsRequests()
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = connectTimeout
-                readTimeout = readTimeout
+                this.connectTimeout = connectTimeout
+                this.readTimeout = readTimeout
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
                 setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
