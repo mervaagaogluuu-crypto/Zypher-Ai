@@ -88,9 +88,14 @@ internal object UnifiedAutonomousTrainingCoordinator {
     }
 
     private fun durationBudgetBytes(durationMs: Long): Long {
-        val sixHours = 6L * 60L * 60L * 1000L
-        return (MAX_MEDIA_BYTES * durationMs.coerceIn(5L * 60_000L, sixHours) / sixHours)
-            .coerceIn(100L * 1024L * 1024L, MAX_MEDIA_BYTES)
+        // Video allowance: 100 megabits per five minutes, scaled linearly
+        // with the selected duration. Keep the cap aligned with the UI's
+        // six-hour maximum; 100 Mbit = 12.5 MB (decimal network units).
+        val fiveMinutesMs = 5L * 60_000L
+        val sixHoursMs = 6L * 60L * 60L * 1000L
+        val fiveMinuteBytes = 100_000_000L / 8L
+        return (fiveMinuteBytes * durationMs.coerceIn(fiveMinutesMs, sixHoursMs) / fiveMinutesMs)
+            .coerceAtLeast(fiveMinuteBytes)
     }
 
     /**
