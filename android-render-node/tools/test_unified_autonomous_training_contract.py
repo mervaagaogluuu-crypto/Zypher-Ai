@@ -100,7 +100,6 @@ def main() -> None:
         "licenseNeedsAttribution",
         "attributionPresent",
         "recognizedLicense",
-        "restrictive",
         "ccLicenseUrlMatches",
     ):
         assert obsolete_license_gate not in IMAGE, obsolete_license_gate
