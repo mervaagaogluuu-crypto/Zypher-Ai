@@ -53,6 +53,18 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun retryAfterSupportsDeltaSecondsAndHttpDate() {
+        val now = 1_767_225_600_000L // 2026-01-01T00:00:00Z
+        assertEquals(15_000L, PublicWebMediaCatalog.retryAfterDelayMs("15", now))
+        assertEquals(
+            120_000L,
+            PublicWebMediaCatalog.retryAfterDelayMs("Thu, 01 Jan 2026 00:02:00 GMT", now)
+        )
+        assertNull(PublicWebMediaCatalog.retryAfterDelayMs("not-a-date", now))
+        assertEquals(0L, PublicWebMediaCatalog.retryAfterDelayMs("Wed, 31 Dec 2025 23:59:00 GMT", now))
+    }
+
+    @Test
     fun normalizationPreservesEncodedPathAndQueryOctets() {
         val normalized = PublicWebMediaCatalog.normalizePublicUrl(
             "HTTPS://CDN.Example:443/a%2Fb%20c/%25file?token=a%2Bb%3D%26x%3D1&plus=a+b#fragment"
