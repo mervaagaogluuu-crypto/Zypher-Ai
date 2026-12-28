@@ -13,13 +13,13 @@ checks = {
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
     "network responses remain bounded and time-limited": "MAX_RESPONSE_BYTES" in source and "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     "research engine is native Kotlin in the Android app": "object ResearchEngine" in source,
-    "abstract inverted indexes are reconstructed into readable research text": "abstract_inverted_index" in source and "joinToString" in source,
+    "HTML titles and descriptions are extracted as source metadata": "<title" in source and "og:description" in source,
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
     "research HTTP requests can be disconnected on stop": "cancelActiveRequests" in source and "activeConnections" in source,
     "network requests have connection and read timeouts": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     "responses are bounded by a hard byte limit": "MAX_RESPONSE_BYTES" in source and "Response exceeds size limit" in source,
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
-    "research metadata is persisted atomically on device": "AtomicFile(destination)" in source and '"research-catalog.json"' in source,
+    "research metadata is persisted atomically on device": "writeAtomic(catalogFile" in source and '"research-catalog.json"' in source,
     "engine never downloads weights or executes candidate code": "metadata_plus_licensed_abstract_corpus" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
     "provider results are deduplicated": "distinctBy" in source,
 
@@ -34,7 +34,7 @@ checks = {
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
-    "catalog preserves prior source records across scans": "mergedCatalog" in source and "mergedCatalog.values" in source and "research-catalog.json" in source,
+    "catalog preserves prior source records across scans": "val merged = linkedMapOf" in source and "merged.values" in source and "research-catalog.json" in source,
 
     "manual and nightly reports use separate durable destinations": '"reports", "night-internal"' in source and 'File(filesDir, "zypher-research/$reportSubdirectory")' in source,
     "research enforces storage, memory, thermal and battery safety": "filesDir.usableSpace" in source and "memory.availMem" in source and "THERMAL_STATUS_SEVERE" in source and "BATTERY_PROPERTY_CAPACITY" in source,
