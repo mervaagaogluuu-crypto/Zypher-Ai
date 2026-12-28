@@ -58,12 +58,8 @@ internal object UnifiedAutonomousTrainingCoordinator {
             val usedKey = "downloaded_media_bytes_$worker"
             val used = prefs.getLong(usedKey, 0L)
             val limit = prefs.getLong("max_media_bytes_$worker", 0L)
-            // Video has a duration-scaled cumulative budget. Image learning is
-            // intentionally uncapped across the run; storage and per-file safety
-            // checks in its worker still apply.
-            if (worker == "video" && (limit <= 0L || bytes > (limit - used).coerceAtLeast(0L))) {
-                return false
-            }
+            // Duration controls only the maximum size of each individual file.
+            // There is deliberately no cumulative run-wide byte allowance.
             prefs.edit().putLong(usedKey, used + bytes).apply()
             return true
         }
