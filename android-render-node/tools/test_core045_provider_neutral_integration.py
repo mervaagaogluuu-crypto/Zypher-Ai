@@ -35,6 +35,17 @@ checks = {
     "crawler respects robots policy and blocks private network targets":
         "robotsAllowed(pageUrl)" in catalog and "requirePublicHost(uri.host)" in catalog
         and "isSiteLocalAddress" in catalog,
+    "image provenance preserves the actual discovered source page": 
+        'page.optString("sourcePage")' in image and "Wikimedia Commons" not in image,
+    "image reports identify the provider-neutral public web source":
+        '"sourceProvider", "Public web"' in image and '"searchCohorts"' not in image,
+    "image report exposes crawler bootstrap and rate-limit diagnostics":
+        '"discoveryBootstrapRequired", discovery.bootstrapRequired' in image
+        and '"discoveryRateLimited", discovery.rateLimited' in image,
+    "CC BY and CC BY-SA records explicitly require attribution":
+        'item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")' in catalog,
+    "robots policy cache is scoped by scheme, host and port":
+        'URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()' in catalog,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
