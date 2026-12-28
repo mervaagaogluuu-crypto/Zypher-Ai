@@ -52,7 +52,10 @@ internal class AutonomousImageTrainingService : Service() {
             val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
             val currentRunId = prefs.getString("run_id", "").orEmpty()
             if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentRunId) {
-                stopSelf(startId)
+                if (!active) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
             cancelled.set(true)
