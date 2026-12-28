@@ -47,6 +47,14 @@ internal class AutonomousImageTrainingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Ignore stale stop intents from a previous run. Otherwise a delayed
+            // ACTION_STOP can immediately cancel the next run after it starts.
+            val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
+            val currentRunId = prefs.getString("run_id", "").orEmpty()
+            if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentRunId) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
             cancelled.set(true)
             activeConnection?.disconnect()
             thread?.interrupt()
