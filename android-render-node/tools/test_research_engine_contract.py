@@ -12,6 +12,8 @@ checks = {
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
     "network responses remain bounded and time-limited": "MAX_RESPONSE_BYTES" in source and "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
+    "robots.txt disallow rules are respected": "robotsAllowed(address)" in source and "robots.txt" in source and "Disallow:" in source,
+    "private and local network destinations are blocked": "InetAddress.getAllByName" in source and "Private or local network destinations are blocked" in source,
     "research engine is native Kotlin in the Android app": "object ResearchEngine" in source,
     "HTML titles and descriptions are extracted as source metadata": "<title" in source and "og:description" in source,
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
@@ -20,7 +22,7 @@ checks = {
     "responses are bounded by a hard byte limit": "MAX_RESPONSE_BYTES" in source and "Response exceeds size limit" in source,
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
     "research metadata is persisted atomically on device": "writeAtomic(catalogFile" in source and '"research-catalog.json"' in source,
-    "engine never downloads weights or executes candidate code": "metadata_plus_licensed_abstract_corpus" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
+    "engine never downloads weights or executes candidate code": "provider_neutral_public_web_discovery" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
     "provider results are deduplicated": "distinctBy" in source,
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
