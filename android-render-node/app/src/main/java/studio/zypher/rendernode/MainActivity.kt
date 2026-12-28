@@ -1012,7 +1012,7 @@ class MainActivity : Activity() {
                 setText(PublicWebMediaCatalog.loadSeeds(filesDir).joinToString("\n"))
                 hint = "https://example.org/public-catalog\nEine öffentliche HTTPS-Startseite pro Zeile"
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                    android.text.InputType.TYPE_TEXT_FLAG_URI
+                    android.text.InputType.TYPE_TEXT_VARIATION_URI
                 minLines = 4
                 maxLines = 8
                 setPadding(dp(16), dp(12), dp(16), dp(12))
