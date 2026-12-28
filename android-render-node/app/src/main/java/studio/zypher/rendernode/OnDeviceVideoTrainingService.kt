@@ -72,6 +72,12 @@ class OnDeviceVideoTrainingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // ACTION_STOP can create a fresh service instance after the worker already
+            // exited. Recover the persisted run ID so the unified coordinator can
+            // finalize that run and freeze its timer instead of leaving it "stopping".
+            if (activeRunId.isNullOrBlank()) {
+                activeRunId = prefs.getString("run_id", "")?.takeIf { it.isNotBlank() }
+            }
             if (workerActive) {
                 cancelled.set(true)
                 disconnectActiveConnections()
