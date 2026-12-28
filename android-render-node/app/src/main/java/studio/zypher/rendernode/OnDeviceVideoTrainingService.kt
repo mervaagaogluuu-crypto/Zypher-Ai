@@ -491,9 +491,20 @@ class OnDeviceVideoTrainingService : Service() {
             File(filesDir, "zypher-training/web-downloads").listFiles()?.filter { file ->
                 file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video"))
             }?.forEach(::deleteTemporary)
+            val remainingFiles = listOf(
+                File(filesDir, "zypher-training/frames"),
+                File(filesDir, "zypher-training/web-downloads")
+            ).sumOf { root ->
+                if (!root.exists()) 0 else root.walkTopDown().count { file ->
+                    file.isFile && (file.name.endsWith(".part") || file.name.endsWith(".video") ||
+                        file.name.endsWith(".animation.mp4") || file.name.endsWith(".import"))
+                }
+            }
+            if (remainingFiles > 0) throw IllegalStateException("Video-Bereinigung unvollständig: $remainingFiles temporäre Dateien verbleiben.")
             prefs.edit()
                 .putInt("last_cleanup_files", deletedFiles)
                 .putLong("last_cleanup_bytes", deletedBytes)
+                .putInt("last_cleanup_remaining_files", remainingFiles)
                 .putLong("last_cleanup_at", System.currentTimeMillis())
                 .putString("last_cleanup_status", "completed")
                 .putString("last_cleanup_error", "")
