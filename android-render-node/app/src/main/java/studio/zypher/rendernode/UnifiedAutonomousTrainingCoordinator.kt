@@ -242,6 +242,49 @@ internal object UnifiedAutonomousTrainingCoordinator {
         }
     }
 
+
+    /**
+     * Emergency-only hard abort. Persist the terminal marker first, request service shutdown,
+     * then terminate this app process so no in-process worker thread can continue running.
+     * Checkpoints and learned weights are deliberately untouched.
+     */
+    fun forceStop(context: Context) {
+        val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val runId = unified.getString("run_id", "").orEmpty()
+        unified.edit()
+            .putBoolean("stop_requested", true)
+            .putBoolean("force_abort_requested", true)
+            .putString("status", "force_aborted")
+            .putString("phase", "Erzwungener Abbruch · App-Prozess wird beendet")
+            .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+            .apply()
+        listOf(
+            "zypher_ondevice_training",
+            "zypher_research_runs",
+            "zypher_autonomous_image_training"
+        ).forEach { name ->
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+                .putString("status", "force_aborted")
+                .putInt("progress", 0)
+                .putString("phase", "Durch erzwungenen Abbruch beendet")
+                .putLong("force_aborted_at", System.currentTimeMillis())
+                .apply()
+        }
+        runCatching {
+            context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
+        }
+        runCatching {
+            context.stopService(Intent(context, ResearchRunService::class.java))
+        }
+        runCatching {
+            context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
+        }
+        if (runId.isNotBlank()) {
+            unified.edit().putString("force_aborted_run_id", runId).apply()
+        }
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
     fun tryFinalizeManual(context: Context, runId: String) {
         val unified = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (unified.getString("run_id", "") != runId || unified.getString("mode", "") != "manual") return
