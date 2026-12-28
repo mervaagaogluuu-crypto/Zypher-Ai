@@ -63,7 +63,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             val usedKey = "downloaded_media_bytes_$worker"
             val maxKey = "max_media_bytes_$worker"
             val used = prefs.getLong(usedKey, 0L)
-            val limit = prefs.getLong(maxKey, 32L * 1024L * 1024L).coerceIn(32L * 1024L * 1024L, MAX_MEDIA_BYTES)
+            val limit = prefs.getLong(maxKey, 100L * 1024L * 1024L).coerceIn(100L * 1024L * 1024L, MAX_MEDIA_BYTES)
             if (bytes > limit - used) {
                 prefs.edit().putString("last_error", "$worker-Downloadlimit erreicht ($limit Bytes).")
                     .putString("phase", if (worker == "video") "Video-Datenlimit erreicht" else "Bild-Datenlimit erreicht")
@@ -102,7 +102,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
     private fun durationBudgetBytes(durationMs: Long): Long {
         val sixHours = 6L * 60L * 60L * 1000L
         return (MAX_MEDIA_BYTES * durationMs.coerceIn(5L * 60_000L, sixHours) / sixHours)
-            .coerceIn(32L * 1024L * 1024L, MAX_MEDIA_BYTES)
+            .coerceIn(100L * 1024L * 1024L, MAX_MEDIA_BYTES)
     }
 
     /**
@@ -159,6 +159,37 @@ internal object UnifiedAutonomousTrainingCoordinator {
         return true
     }
 
+    /** Clear stale worker preferences even when the unified run was already finalized.
+     * Android may remove a foreground service after its stop callback, while its worker
+     * preference still says "running". Such a stale flag must not block every new start.
+     */
+    private fun reconcileOrphanedWorkerStatuses(context: Context) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        @Suppress("DEPRECATION")
+        val runningServices = manager.getRunningServices(Int.MAX_VALUE)
+            .mapNotNull { it.service?.className }.toSet()
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val endedAt = android.os.SystemClock.elapsedRealtime()
+        val workers = listOf(
+            Triple("zypher_ondevice_training", OnDeviceVideoTrainingService::class.java.name, "Video"),
+            Triple("zypher_research_runs", ResearchRunService::class.java.name, "KI-Forschung"),
+            Triple("zypher_autonomous_image_training", AutonomousImageTrainingService::class.java.name, "Bildlernen")
+        )
+        workers.forEach { (prefsName, serviceName, label) ->
+            val workerPrefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            if (workerPrefs.getString("status", "idle") in activeStates && serviceName !in runningServices) {
+                workerPrefs.edit()
+                    .putString("status", "interrupted_partial")
+                    .putInt("progress", 0)
+                    .putString("message", "$label: Veralteter Status ohne aktiven Android-Dienst bereinigt; neuer Start ist freigegeben.")
+                    .putString("phase", "Unterbrochener Workerstatus bereinigt")
+                    .putLong("run_finished_elapsed_ms", endedAt)
+                    .putLong("finished_at", System.currentTimeMillis())
+                    .apply()
+            }
+        }
+    }
+
     fun start(
         context: Context,
         durationMs: Long,
@@ -169,6 +200,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         runResearch: Boolean = true,
         runImages: Boolean = true
     ): String? {
+        reconcileOrphanedWorkerStatuses(context)
         reconcileOrphanedRun(context)
         if (!runVideo && !runResearch && !runImages) return "Bitte einen Lernbereich auswählen."
         if (nightRun) return "Automatische Nachtläufe sind deaktiviert."
@@ -184,7 +216,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
         if (joining && unified.getBoolean("stop_requested", false)) return "Der aktuelle Lauf wird gerade gestoppt."
 
         val now = System.currentTimeMillis()
-        if (!joining && listOf(videoPrefs, researchPrefs, imagePrefs).any { it.getString("status", "idle") in activeStates }) {
+        if (!joining && ((runVideo && videoPrefs.getString("status", "idle") in activeStates) ||
+            (runResearch && researchPrefs.getString("status", "idle") in activeStates) ||
+            (runImages && imagePrefs.getString("status", "idle") in activeStates))) {
             return "Ein Worker meldet noch einen alten aktiven Status. Bitte erst den tatsächlichen Dienststatus prüfen."
         }
         val safeDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
