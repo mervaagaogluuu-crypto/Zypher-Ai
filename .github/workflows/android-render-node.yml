@@ -460,33 +460,3 @@ jobs:
           name: zypher-render-node-debug
           path: android-render-node/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-); do unzip -p "$APK" "$dex" | strings; done)"
-          if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
-            echo "::error::Completed experiment/validation runners are still packaged in the release APK."
-            exit 1
-          fi
-          for required in "ResearchRunService" "NightRunCoordinator" "GPU-DELEGATE-NACHWEIS"; do
-            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
-              echo "::error::Required Core 0.39 feature is missing from the release APK: $required"
-              exit 1
-            fi
-          done
-          for required in "org/pytorch/executorch/training/TrainingModule" "org/pytorch/executorch/training/SGD"; do
-            if [[ "$DEX_STRINGS" != *"$required"* ]]; then
-              echo "::error::Training Extension API is missing from the final release APK: $required"
-              exit 1
-            fi
-          done
-          echo "Verified release APK includes required research/night/GPU proof code and ExecuTorch Training APIs."
-      - name: Upload signed release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zypher-render-node-release
-          path: android-render-node/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zypher-render-node-debug
-          path: android-render-node/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
