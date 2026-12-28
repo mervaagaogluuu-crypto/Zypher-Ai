@@ -91,8 +91,8 @@ object ResearchEngine {
         stateFile.parentFile?.mkdirs()
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         val githubPage = state.optInt("githubPage", 1).coerceIn(1, 60)
-        val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 975)
-        val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 100)
+        val huggingFaceOffset = state.optInt("huggingFaceOffset", 0).coerceIn(0, 9999)
+        val openAlexPage = state.optInt("openAlexPage", 1).coerceIn(1, 2400)
         var githubSucceeded = false
         var huggingFaceSucceeded = false
         var openAlexSucceeded = false
@@ -134,8 +134,8 @@ object ResearchEngine {
 
         val nextState = JSONObject()
             .put("githubPage", if (githubSucceeded) if (githubPage >= 60) 1 else githubPage + 1 else githubPage)
-            .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 975) 0 else huggingFaceOffset + limit else huggingFaceOffset)
-            .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 100) 1 else openAlexPage + 1 else openAlexPage)
+            .put("huggingFaceOffset", if (huggingFaceSucceeded) if (huggingFaceOffset >= 9999) 0 else huggingFaceOffset + limit else huggingFaceOffset)
+            .put("openAlexPage", if (openAlexSucceeded) if (openAlexPage >= 2400) 1 else openAlexPage + 1 else openAlexPage)
             .put("updatedAtEpochMs", System.currentTimeMillis())
             .put("lastProviderDiagnostics", providerDiagnostics)
             .put("lastCandidateCount", candidates.size)
@@ -477,13 +477,21 @@ object ResearchEngine {
     private fun discoverGitHub(limit: Int, page: Int): List<Candidate> {
         // Rotate across distinct research intents before paging deeper within each query.
         // This avoids repeatedly exhausting only the narrow "video generation diffusion transformer" result set.
+        // Rotate research across generation, reasoning, speech, multimodality,
+        // architecture, efficiency, safety and on-device deployment.
         val queries = listOf(
-            "video generation diffusion transformer",
-            "text to video diffusion model",
-            "image to video generation",
-            "video diffusion temporal consistency",
-            "generative video transformer",
-            "open source video generation"
+            "video generation diffusion transformer", "text to video diffusion model",
+            "image to video generation", "video diffusion temporal consistency",
+            "generative video transformer", "open source video generation",
+            "text to image diffusion model", "image generation transformer",
+            "image editing inpainting outpainting", "image super resolution upscaling",
+            "multimodal large language model", "vision language model",
+            "speech recognition automatic speech recognition", "text to speech neural",
+            "voice assistant conversational AI", "audio generation speech synthesis",
+            "large language model reasoning", "retrieval augmented generation",
+            "neural network architecture efficient inference", "on device machine learning mobile",
+            "model quantization pruning distillation", "AI agent planning tool use",
+            "robotics embodied artificial intelligence", "AI alignment evaluation safety"
         )
         val queryIndex = (page - 1) % queries.size
         val apiPage = (page - 1) / queries.size + 1
@@ -509,7 +517,19 @@ object ResearchEngine {
     }
 
     private fun discoverHuggingFace(limit: Int, offset: Int): List<Candidate> {
-        val json = JSONArray(get("https://huggingface.co/api/models?pipeline_tag=text-to-video&sort=lastModified&direction=-1&limit=$limit&offset=$offset"))
+        val topics = listOf(
+            "text-to-video", "image-to-video", "text-to-image", "image-generation",
+            "image-editing", "super-resolution", "image-segmentation", "vision-language",
+            "text-generation", "conversational", "automatic-speech-recognition",
+            "text-to-speech", "audio-generation", "multimodal", "embedding",
+            "reranking", "reinforcement-learning", "depth-estimation",
+            "video-classification", "optical-flow", "object-detection", "diffusion"
+        )
+        val pageIndex = offset / limit.coerceAtLeast(1)
+        val topic = topics[pageIndex % topics.size]
+        val apiOffset = (pageIndex / topics.size) * limit
+        val search = URLEncoder.encode(topic, "UTF-8")
+        val json = JSONArray(get("https://huggingface.co/api/models?search=$search&sort=lastModified&direction=-1&limit=$limit&offset=$apiOffset"))
         return (0 until json.length()).mapNotNull { index ->
             val item = json.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("id")
@@ -540,15 +560,25 @@ object ResearchEngine {
      */
     private fun discoverOpenAlex(limit: Int, page: Int): List<Candidate> {
         val topics = listOf(
-            "generative video diffusion models",
-            "image generation diffusion transformer",
-            "temporal consistency video generation",
-            "multimodal representation learning"
+            "generative video diffusion models", "text to video generation", "image to video generation",
+            "image generation diffusion transformer", "image editing and super resolution",
+            "temporal consistency video generation", "multimodal representation learning",
+            "large language model reasoning", "transformer neural network architectures",
+            "retrieval augmented generation", "AI agents planning and tool use",
+            "speech recognition", "neural text to speech", "voice assistants conversational systems",
+            "audio generation and understanding", "vision language models",
+            "efficient neural network inference", "mobile on device machine learning",
+            "model quantization pruning distillation", "reinforcement learning",
+            "robotics embodied artificial intelligence", "AI safety robustness evaluation",
+            "data efficient machine learning", "continual learning and adaptation"
         )
+        val topicIndex = (page - 1) % topics.size
+        val apiPage = (page - 1) / topics.size + 1
+        val topic = topics[topicIndex]
         val results = mutableListOf<Candidate>()
-        for (topic in topics) {
+        run {
             val query = URLEncoder.encode(topic, "UTF-8")
-            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&page=$page&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
+            val address = "https://api.openalex.org/works?search=$query&filter=is_oa:true,has_abstract:true&per-page=${limit.coerceAtMost(25)}&page=$apiPage&select=id,doi,title,publication_year,open_access,best_oa_location,primary_location,authorships,abstract_inverted_index"
             val root = JSONObject(getOpenAlex(address))
             val items = root.optJSONArray("results") ?: JSONArray()
             for (index in 0 until items.length()) {
