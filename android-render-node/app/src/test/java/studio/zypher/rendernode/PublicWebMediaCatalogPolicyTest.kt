@@ -121,6 +121,57 @@ class PublicWebMediaCatalogPolicyTest {
         assertTrue(isPublic("2606:4700:4700::1111"))
     }
 
+    @Test
+    fun structuredVideoMetadataExtractsDirectMediaLicenseAndCreator() {
+        val html = """
+            <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@type": "VideoObject",
+              "name": "Public animation",
+              "contentUrl": "https://cdn.example.org/animation.webm",
+              "license": "https://creativecommons.org/licenses/by/4.0/",
+              "creator": {"@type": "Person", "name": "Example Artist"}
+            }
+            </script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "video")
+        assertEquals(1, media.size)
+        assertEquals("https://cdn.example.org/animation.webm", media.single().mediaUrl)
+        assertEquals("Public animation", media.single().title)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", media.single().licenseUrl)
+        assertEquals("Example Artist", media.single().creator)
+    }
+
+    @Test
+    fun structuredImageMetadataUsesThumbnailAndExplicitLicense() {
+        val html = """
+            <script type="application/ld+json">
+            {"@type":"ImageObject","name":"Open image",
+             "thumbnailUrl":"https://cdn.example.org/open-image.jpg",
+             "license":"CC0 1.0",
+             "licenseUrl":"https://creativecommons.org/publicdomain/zero/1.0"}
+            </script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "image")
+        assertEquals(1, media.size)
+        assertEquals("https://cdn.example.org/open-image.jpg", media.single().mediaUrl)
+        assertEquals("CC0 1.0", media.single().license)
+        assertEquals("https://creativecommons.org/publicdomain/zero/1.0", media.single().licenseUrl)
+    }
+
+    @Test
+    fun terminalHttpFailuresAreRetiredButTransientFailuresRemainRetryable() {
+        assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 401"))
+        assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 403 · forbidden"))
+        assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 404"))
+        assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 408"))
+        assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 425"))
+        assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 429"))
+        assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 503"))
+        assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("DNS lookup failed"))
+    }
+
     private fun isPublic(value: String): Boolean {
         val address = InetAddress.getByName(value)
         assertNotNull(address)
