@@ -190,6 +190,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun structuredVideoWithoutLicenseStillProducesPublicMediaCandidate() {
+        val html = """
+            <script type="application/ld+json">
+            {"@type":"VideoObject","name":"Unlicensed metadata video",
+             "contentUrl":"https://cdn.example.org/public-video.webm"}
+            </script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "video")
+        assertEquals(1, media.size)
+        assertEquals("https://cdn.example.org/public-video.webm", media.single().mediaUrl)
+        assertEquals("", media.single().license)
+        assertEquals("", media.single().licenseUrl)
+    }
+
+    @Test
     fun structuredVideoInheritsUnambiguousLicenseAndCreatorFromJsonLdGraph() {
         val html = """
             <script type="application/ld+json">
