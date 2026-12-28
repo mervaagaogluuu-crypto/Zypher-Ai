@@ -21,7 +21,7 @@ checks = {
         and "fun isAllowedByRobots(address: String)" in catalog
         and "if (!isAllowedByRobots(current))" in catalog
         and 'fetchText("$origin/robots.txt", checkRobots = false)' in catalog
-        and '"Disallow:"' in catalog
+        and 'key == "disallow"' in catalog
     ),
     "private and local network destinations are blocked": (
         "PublicWebMediaCatalog.openPublicConnection(" in source
