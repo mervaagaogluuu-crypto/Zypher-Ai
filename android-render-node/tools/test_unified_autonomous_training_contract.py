@@ -28,7 +28,7 @@ def main() -> None:
         "reconcileOrphanedRun(context)",
         "reconcileOrphanedWorkerStatuses(context)",
         "Veralteter Status ohne aktiven Android-Dienst bereinigt",
-        "100_000_000L / 8L",
+        "val fiveMinuteBytes = 100L * 1024L * 1024L",
         "durationBudgetBytes(safeDuration)",
         "fiveMinutesMs",
         "sixHoursMs",
@@ -106,7 +106,7 @@ def main() -> None:
     ), "image source exhaustion is not reported as full completion")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
-        "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
+        "Video-Download konnte keinem aktiven Lauf zugeordnet werden.",
         "sourceRateLimited",
         '"source_rate_limited", sourceRateLimited',
         'sourceRateLimited -> "partial"',
