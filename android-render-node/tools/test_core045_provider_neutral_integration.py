@@ -93,6 +93,10 @@ checks = {
         and "endsWith(\".wikimedia.org\")" not in image,
     "video ingestion uses the same pinned public connection":
         "PublicWebMediaCatalog.openPublicConnection" in video,
+    "research documents have no arbitrary response-size cap":
+        "MAX_RESPONSE_BYTES" not in research
+        and "contentLengthLong > MAX_RESPONSE_BYTES" not in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" not in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
