@@ -177,12 +177,12 @@ internal class AutonomousImageTrainingService : Service() {
                 val publicDomainVerified = normalizedLicense.contains("PUBLIC DOMAIN") &&
                     meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().equals("False", true)
                 val licenseNeedsAttribution = normalizedLicense.startsWith("CC BY")
+                val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val attributionPresent = creator.isNotBlank()
                 val accepted = !restrictive && recognizedLicense &&
                     (licenseUrl.startsWith("https://creativecommons.org/") || publicDomainVerified) &&
                     (!licenseNeedsAttribution || attributionPresent)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
-                val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
