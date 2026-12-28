@@ -340,9 +340,11 @@ internal object PublicWebMediaCatalog {
         if (b.size == 16) {
             if ((b[0] and 0xfe) == 0xfc) return false // unique-local fc00::/7
             if ((b[0] and 0xe0) != 0x20) return false // only global-unicast 2000::/3
-            if (b[0] == 0x20 && b[1] == 0x01 && (b[2] == 0x00 || b[2] == 0x01)) {
-                // IANA special-purpose 2001::/23, including Teredo, benchmarking,
-                // ORCHID and documentation allocations. Conservative by design.
+            if (b[0] == 0x20 && b[1] == 0x01 &&
+                (b[2] == 0x00 || b[2] == 0x01 ||
+                    (b[2] == 0x0d && b[3] == 0xb8))) {
+                // IANA special-purpose 2001::/23 plus the separate 2001:db8::/32
+                // documentation prefix. The latter is not inside 2001::/23.
                 return false
             }
             if (b[0] == 0x20 && b[1] == 0x02) return false // 6to4 can embed private IPv4 destinations
