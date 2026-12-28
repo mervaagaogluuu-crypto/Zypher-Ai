@@ -129,8 +129,8 @@ internal class AutonomousImageTrainingService : Service() {
             val candidatesById = linkedMapOf<Long, JSONObject>()
             for (query in searchCohorts) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
-                for (pageOffset in listOf(0, 50)) {
-                    if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
+                var pageOffset = 0
+                while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
                     val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsroffset=$pageOffset&gsrsearch=" +
                         URLEncoder.encode(query, "UTF-8") +
                         "&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize&iiurlwidth=512&format=json"
@@ -143,7 +143,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("searchQuery", query)
                             .put("pageOffset", pageOffset)
                             .put("error", error.message ?: error.javaClass.simpleName))
-                        continue
+                        break
                     }
                     val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
                     val iterator = pages.keys()
@@ -152,7 +152,11 @@ internal class AutonomousImageTrainingService : Service() {
                         val pageId = page.optLong("pageid", -1L)
                         if (pageId > 0L) candidatesById.putIfAbsent(pageId, page)
                     }
+                    // Continue through every available result page. There is deliberately
+                    // no app-level 100-image cap; the run deadline and source pagination
+                    // govern discovery, while duplicate IDs are removed above.
                     if (pages.length() < 50) break
+                    pageOffset += 50
                 }
             }
             val candidates = candidatesById.values.toList()
@@ -278,6 +282,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
+                .put("targetDurationMs", duration)
+                .put("completionReason", when {
+                    cancelled.get() -> "manual_stop"
+                    android.os.SystemClock.elapsedRealtime() >= deadline -> "time_limit_reached"
+                    else -> "source_catalog_exhausted"
+                })
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
                 .put("generationReady", false).put("items", reports)
             val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
