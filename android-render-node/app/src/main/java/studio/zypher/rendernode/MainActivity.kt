@@ -1007,6 +1007,36 @@ class MainActivity : Activity() {
         val trainingStorage = text("Downloadbudget: wird je Lernbereich berechnet", 12f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
 
+        onDeviceCard.addView(action("ÖFFENTLICHE STARTQUELLEN VERWALTEN") {
+            val editor = android.widget.EditText(this).apply {
+                setText(PublicWebMediaCatalog.loadSeeds(filesDir).joinToString("\n"))
+                hint = "https://example.org/public-catalog\nEine öffentliche HTTPS-Startseite pro Zeile"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                    android.text.InputType.TYPE_TEXT_FLAG_URI
+                minLines = 4
+                maxLines = 8
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Provider-neutrale Startquellen")
+                .setMessage("Füge öffentliche HTTPS-Such- oder Katalogseiten ein. Zypher folgt erlaubten Links selbstständig. Keine Zugangsdaten, privaten Adressen oder geschützten Inhalte. Unklare Lizenzen werden nicht zum Lernen verwendet.")
+                .setView(editor)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Quellen speichern") { _, _ ->
+                    runCatching { PublicWebMediaCatalog.saveSeeds(filesDir, editor.text.toString()) }
+                        .onSuccess { count ->
+                            trainingStatus.text = "$count öffentliche Startquellen gespeichert."
+                            trainingDetail.text = "Forschung, Bildlernen und Videolernen verwenden dieselbe neutrale Startliste."
+                        }
+                        .onFailure { error ->
+                            AlertDialog.Builder(this).setTitle("Quellen nicht gespeichert")
+                                .setMessage(error.message ?: "Ungültige Startquelle.")
+                                .setPositiveButton("Schließen", null).show()
+                        }
+                }
+                .show()
+        })
+
         fun addTrainingStartButton(label: String, runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
             onDeviceCard.addView(action(label) {
                 var selectedMinutes = 5
