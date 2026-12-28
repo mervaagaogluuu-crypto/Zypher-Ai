@@ -87,7 +87,7 @@ def main() -> None:
     ), "unified report preserves actionable video failure diagnostics")
     require(IMAGE, (
         'completionReason == "time_limit_reached"',
-        '"partial_source_exhausted"',
+        'processed > 0 -> "partial"',
         '.put("completionReason", completionReason)',
     ), "image source exhaustion is not reported as full completion")
     require(VIDEO, (
