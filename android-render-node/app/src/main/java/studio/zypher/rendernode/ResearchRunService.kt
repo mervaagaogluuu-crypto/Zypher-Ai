@@ -36,6 +36,14 @@ class ResearchRunService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Ignore a delayed stop for an earlier run so it cannot shut down the
+            // executor or mark a newly started research run as stopped.
+            val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
+            val currentRunId = getSharedPreferences(PREFS, MODE_PRIVATE).getString("run_id", "").orEmpty()
+            if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentRunId) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
             stopRequested.set(true)
             ResearchEngine.cancelActiveRequests()
             worker.shutdownNow()
