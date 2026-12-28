@@ -45,7 +45,7 @@ class OnDeviceVideoTrainingService : Service() {
 
     private fun disconnectConnection(connection: HttpURLConnection) {
         activeConnections.remove(connection)
-        runCatching { connection.disconnect() }
+        PublicWebMediaCatalog.disconnectPublicConnection(connection)
     }
 
     private fun disconnectActiveConnections() {
