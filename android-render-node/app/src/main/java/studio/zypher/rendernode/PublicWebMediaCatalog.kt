@@ -437,7 +437,7 @@ internal object PublicWebMediaCatalog {
             if (!isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
             val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
             if (size == null) {
-                sizeErrors += "Videogröße nicht verifizierbar oder über dem Limit: " + item.mediaUrl.take(180)
+                sizeErrors += "Videogröße konnte nicht sicher geprüft werden: " + item.mediaUrl.take(180)
                 return@mapNotNull null
             }
             val id = "web:" + sha256(item.mediaUrl).take(32)
@@ -483,7 +483,11 @@ internal object PublicWebMediaCatalog {
             val range = connection.getHeaderField("Content-Range").orEmpty()
             val total = Regex("(?i)^bytes\\s+0-0/(\\d+)$").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
             val size = total ?: if (connection.responseCode == 200) connection.contentLengthLong else null
-            return size?.takeIf { it in 1L..maxBytes }
+            return when {
+                size == null || size <= 0L -> -1L // Unknown size: keep candidate; streaming downloader enforces the per-file cap.
+                size <= maxBytes -> size
+                else -> null
+            }
         } catch (error: Throwable) {
             if (isRateLimited(error)) throw error
             return null
