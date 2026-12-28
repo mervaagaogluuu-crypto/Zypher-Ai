@@ -20,6 +20,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Autonomous, license-gated Wikimedia Commons image ingestion and CPU prototype training. */
