@@ -810,7 +810,20 @@ class OnDeviceVideoTrainingService : Service() {
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
             checkStreamingStorage(allowMobileData)
-            val candidates = WebVideoCatalog.discover(10, page, maxVideoBytes)
+            val candidates = try {
+                WebVideoCatalog.discover(10, page, maxVideoBytes)
+            } catch (error: Throwable) {
+                val message = error.message ?: error.javaClass.simpleName
+                if (message.contains("HTTP 429", true) || message.contains("HTTP 503", true) ||
+                    message.contains("Rate-Limit", true) || message.contains("temporäre Überlastung", true)) {
+                    sourceRateLimited = true
+                    lastFailure = "Katalogquelle vorübergehend gedrosselt: $message"
+                    prefs.edit().putString("last_error", lastFailure)
+                        .putLong("last_error_at", System.currentTimeMillis()).apply()
+                    break
+                }
+                throw error
+            }
             prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + 1)
                 .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size).apply()
             if (candidates.isEmpty()) {
@@ -852,9 +865,10 @@ class OnDeviceVideoTrainingService : Service() {
                     if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                     lastFailure = error.message ?: error.javaClass.simpleName
-                    if (lastFailure.contains("HTTP 429", true) || lastFailure.contains("Rate-Limit", true)) {
+                    if (lastFailure.contains("HTTP 429", true) || lastFailure.contains("HTTP 503", true) ||
+                        lastFailure.contains("Rate-Limit", true) || lastFailure.contains("temporäre Überlastung", true)) {
                         sourceRateLimited = true
-                        lastFailure = "HTTP 429 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
+                        lastFailure = "HTTP 429/503 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
                         update("Videoquelle vorübergehend gedrosselt", candidate.title + " · " + lastFailure, 10, "running")
                         break
                     }
@@ -1341,7 +1355,7 @@ class OnDeviceVideoTrainingService : Service() {
         var attempt = 0
         while (true) {
             val connection = openValidatedVideoConnection(rawUrl, rangeStart)
-            if (connection.responseCode != 429 || attempt >= 4) return connection
+            if (connection.responseCode !in setOf(429, 503) || attempt >= 4) return connection
             val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
             val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(2L, 60L)
             disconnectConnection(connection)
