@@ -98,6 +98,11 @@ internal object PublicWebMediaCatalog {
         activeConnections.clear()
     }
 
+    fun disconnectPublicConnection(connection: HttpURLConnection) {
+        activeConnections.remove(connection)
+        runCatching { connection.disconnect() }
+    }
+
     fun isPublicHttpsUrl(raw: String): Boolean {
         val normalized = normalizePublicUrl(raw) ?: return false
         return runCatching { requirePublicHost(URI(normalized).host); true }.getOrDefault(false)
@@ -403,7 +408,7 @@ internal object PublicWebMediaCatalog {
         } catch (_: Throwable) {
             // Try a bounded one-byte range probe when HEAD is unsupported.
         } finally {
-            connection?.disconnect()
+            connection?.let(::disconnectPublicConnection)
         }
         connection = null
         try {
