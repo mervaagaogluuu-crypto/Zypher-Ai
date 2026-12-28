@@ -350,7 +350,7 @@ internal class AutonomousImageTrainingService : Service() {
             if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
             val declared = connection.contentLengthLong
             val maxImage = maxImageBytes
-            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das Dateilimit von 100 MB.")
+            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
