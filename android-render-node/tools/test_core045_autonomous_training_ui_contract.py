@@ -33,6 +33,13 @@ assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'putString("status", "stopping")' in coordinator
 assert "tryFinalizeManual" in coordinator
 assert "cleanupReady" in coordinator
+assert "reconcileOrphanedRun(context)" in coordinator
+assert "getRunningServices(Int.MAX_VALUE)" in coordinator
+assert "interrupted_partial" in coordinator
+assert "reconcileOrphanedRun(this)" in activity
+assert "ABBRUCH ERZWINGEN" not in activity
+assert "forceStopTrainingButton" not in activity
+assert "fun forceStop(context: Context)" not in coordinator
 assert 'if (runVideo) video.edit().putString("status", "stopped")' in coordinator
 assert 'if (runResearch) research.edit().putString("status", "stopped")' in coordinator
 assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinator
