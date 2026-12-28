@@ -526,7 +526,6 @@ object ResearchEngine {
             readTimeoutMs = READ_TIMEOUT_MS,
             requestHeaders = mapOf(
                 "Accept" to "text/html,application/xhtml+xml,application/xml,text/xml",
-                "User-Agent" to "Zypher-AI-Research/2.0",
                 "Accept-Encoding" to "identity"
             )
         )
