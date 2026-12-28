@@ -104,7 +104,7 @@ def main() -> None:
         "VIDEOLERNEN STARTEN",
         "BILDLERNEN STARTEN",
         "MODELLDATEN ANZEIGEN",
-        "Downloads: Video",
+        "Downloads gesamt: Video",
         "Bereinigung:",
         "UnifiedAutonomousTrainingCoordinator.stop(this)",
         "reconcileOrphanedRun(this)",
