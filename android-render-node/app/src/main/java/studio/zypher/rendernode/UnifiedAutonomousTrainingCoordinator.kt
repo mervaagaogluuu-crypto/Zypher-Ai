@@ -408,7 +408,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val imageReport = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
         val researchReportFile = research.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
         val researchReport = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
-        val researchCandidates = researchReport.optJSONArray("sources") ?: JSONArray()
+        val researchCandidates = JSONArray().apply {
+            val fresh = researchReport.optJSONArray("sources") ?: JSONArray()
+            val known = researchReport.optJSONArray("alreadyKnownSources") ?: JSONArray()
+            for (index in 0 until fresh.length()) fresh.optJSONObject(index)?.let { put(it) }
+            for (index in 0 until known.length()) known.optJSONObject(index)?.let { put(it) }
+        }
         val selectedVideo = unified.getBoolean("selected_video", false)
         val selectedResearch = unified.getBoolean("selected_research", false)
         val selectedImages = unified.getBoolean("selected_images", false)
