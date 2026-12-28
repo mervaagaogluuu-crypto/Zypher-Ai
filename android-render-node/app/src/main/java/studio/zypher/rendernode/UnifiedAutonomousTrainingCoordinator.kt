@@ -55,9 +55,15 @@ internal object UnifiedAutonomousTrainingCoordinator {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (prefs.getString("run_id", null) != runId) return false
-            // Telemetry only: never impose a cumulative run cap. Workers enforce per-file limits.
             val usedKey = "downloaded_media_bytes_$worker"
             val used = prefs.getLong(usedKey, 0L)
+            val limit = prefs.getLong("max_media_bytes_$worker", 0L)
+            // Video has a duration-scaled cumulative budget. Image learning is
+            // intentionally uncapped across the run; storage and per-file safety
+            // checks in its worker still apply.
+            if (worker == "video" && (limit <= 0L || bytes > (limit - used).coerceAtLeast(0L))) {
+                return false
+            }
             prefs.edit().putLong(usedKey, used + bytes).apply()
             return true
         }
@@ -66,9 +72,10 @@ internal object UnifiedAutonomousTrainingCoordinator {
     fun remainingMediaBytes(context: Context, worker: String): Long {
         if (worker != "video" && worker != "image") return 0L
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val used = prefs.getLong("downloaded_media_bytes_$worker", 0L)
-        val limit = prefs.getLong("max_media_bytes_$worker", 0L)
-        return Long.MAX_VALUE
+        if (worker == "image") return Long.MAX_VALUE
+        val used = prefs.getLong("downloaded_media_bytes_video", 0L)
+        val limit = prefs.getLong("max_media_bytes_video", 0L)
+        return if (limit > 0L) (limit - used).coerceAtLeast(0L) else 0L
     }
 
     fun snapshot(context: Context): Snapshot {
