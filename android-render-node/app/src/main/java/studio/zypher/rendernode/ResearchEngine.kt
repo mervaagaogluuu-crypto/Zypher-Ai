@@ -71,7 +71,7 @@ object ResearchEngine {
         fun toJson(): JSONObject = JSONObject()
             .put("schemaVersion", 1)
             .put("engine", "Zypher Research Engine")
-            .put("mode", "metadata_plus_licensed_abstract_corpus")
+            .put("mode", "provider_neutral_public_web_discovery")
             .put("candidateCount", candidates.size)
             .put("approvedCount", candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" })
             .put("reviewRequiredCount", candidates.count { it.licenseStatus == "REVIEW_REQUIRED" })
@@ -108,7 +108,12 @@ object ResearchEngine {
         val visited = linkedSetOf<String>()
         val priorVisited = state.optJSONArray("visited") ?: JSONArray()
         for (i in 0 until priorVisited.length()) priorVisited.optString(i).takeIf { it.isNotBlank() }?.let { visited += it }
-        val batch = frontier.filter { it !in visited }.take(limit)
+        var batch = frontier.filter { it !in visited }.take(limit)
+        if (batch.isEmpty() && frontier.isNotEmpty()) {
+            // Revisit the graph after exhausting its current frontier to detect changed pages.
+            visited.clear()
+            batch = frontier.take(limit)
+        }
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
         var fetchedCount = 0
@@ -383,7 +388,7 @@ object ResearchEngine {
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte OpenAlex-Abstracts werden als lokales Retrieval-Korpus mit Quellenprovenienz gespeichert. Dies trainiert oder aktualisiert keine neuronalen Modellgewichte; technische Signale bleiben heuristisch.")
+                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte lizenzgeprüfte öffentliche Textzusammenfassungen werden als lokales Retrieval-Korpus mit Quellenprovenienz gespeichert. Dies trainiert oder aktualisiert keine neuronalen Modellgewichte; technische Signale bleiben heuristisch.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -439,7 +444,7 @@ object ResearchEngine {
                             // Persist only clearly licensed, substantive abstracts as a local
                             // retrieval corpus. This is knowledge archival, not model training.
                             if (candidate.licenseStatus == "APPROVED_FOR_REVIEW" &&
-                                candidate.provider == "openalex" && candidate.summary.length >= 200) {
+                                candidate.summary.length >= 200) {
                                 val corpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
                                 corpus.parentFile?.mkdirs()
                                 val record = JSONObject()
@@ -449,7 +454,7 @@ object ResearchEngine {
                                     .put("license", candidate.license)
                                     .put("attribution", candidate.attribution)
                                     .put("provider", candidate.provider)
-                                    .put("abstract", candidate.summary)
+                                    .put("contentSummary", candidate.summary)
                                     .put("capturedAtEpochMs", System.currentTimeMillis())
                                 corpus.appendText(record.toString() + "\n", StandardCharsets.UTF_8)
                                 knowledgeRecordsSaved++
@@ -536,9 +541,6 @@ object ResearchEngine {
         return if (normalized in approvedLicenses) "APPROVED_FOR_REVIEW" else "REVIEW_REQUIRED"
     }
 
-    private fun isHttpsGitHubUrl(value: String): Boolean =
-        runCatching { URL(value).let { it.protocol == "https" && it.host == "github.com" } }.getOrDefault(false)
-
-    private fun safeError(error: Throwable): String =
+        private fun safeError(error: Throwable): String =
         (error.message ?: error.javaClass.simpleName).replace(Regex("[\\r\\n]+"), " ").take(180)
 }
