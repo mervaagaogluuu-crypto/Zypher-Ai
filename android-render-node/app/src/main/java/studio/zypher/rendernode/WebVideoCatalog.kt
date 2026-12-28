@@ -22,7 +22,9 @@ internal object WebVideoCatalog {
         val creator: String,
         val license: String,
         val source: String,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val licenseUrl: String = "",
+        val attribution: String = ""
     )
 
     fun discover(maxPerSource: Int = 8, page: Int = 1, maxFileBytes: Long = 100L * 1024L * 1024L): List<Candidate> {
