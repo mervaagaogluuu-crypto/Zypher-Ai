@@ -554,7 +554,7 @@ object ResearchEngine {
             return output.toString("UTF-8")
         } finally {
             activeConnections.remove(connection)
-            connection.disconnect()
+            PublicWebMediaCatalog.disconnectPublicConnection(connection)
         }
     }
 
