@@ -131,6 +131,7 @@ internal object PublicWebMediaCatalog {
                 this.requestMethod = requestMethod
                 setRequestProperty("User-Agent", CONTACT_AGENT)
                 setRequestProperty("Accept", "image/*,video/*,text/html,application/xhtml+xml,*/*;q=0.5")
+                setRequestProperty("Accept-Encoding", "identity")
                 requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
             }
             activeConnections += connection
