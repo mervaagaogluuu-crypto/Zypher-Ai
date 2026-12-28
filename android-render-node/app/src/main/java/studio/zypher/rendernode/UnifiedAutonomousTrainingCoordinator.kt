@@ -407,10 +407,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val imageReport = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
         val researchReportFile = research.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
         val researchReport = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
-        val researchCatalogFile = File(context.filesDir, "zypher-research/research-catalog.json")
-        val researchCatalog = researchCatalogFile.takeIf { it.isFile }
-            ?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
-        val researchCandidates = researchCatalog.optJSONArray("candidates") ?: JSONArray()
+        val researchCandidates = researchReport.optJSONArray("sources") ?: JSONArray()
         val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
         val latestVideoReport = runCatching {
             JSONObject(video.getString("autonomous_training_latest_report", "{}") ?: "{}")
