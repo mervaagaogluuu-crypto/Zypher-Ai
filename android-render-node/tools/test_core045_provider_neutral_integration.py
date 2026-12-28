@@ -94,6 +94,11 @@ checks = {
     "dataset metadata and dataset downloads also use the pinned video helper":
         "openPinnedSourceConnection(" in video and "URL(next).openConnection()" not in video
         and "url.openConnection()" not in video,
+    "robots policy is rechecked for every redirect destination before connecting":
+        "if (!isAllowedByRobots(current))" in catalog
+        and "if (checkRobots && !isAllowedByRobots(current))" in catalog,
+    "range-probe connections are removed from the active registry on cleanup":
+        "connection?.let(::disconnectPublicConnection)" in catalog,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
