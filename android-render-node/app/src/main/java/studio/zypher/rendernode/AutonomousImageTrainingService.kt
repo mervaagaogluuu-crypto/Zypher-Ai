@@ -120,53 +120,25 @@ internal class AutonomousImageTrainingService : Service() {
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
-            // Search several independent subject cohorts instead of one generic bitmap query.
-            // Each cohort is bounded, deduplicated and license-checked before any media bytes are fetched.
-            val searchCohorts = listOf(
-                "nature",
-                "wildlife",
-                "architecture",
-                "scientific illustration",
-                "technology diagram",
-                "astronomy"
-            )
-            val candidatesById = linkedMapOf<Long, JSONObject>()
-            for (query in searchCohorts) {
-                if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) break
-                var pageOffset = 0
-                while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
-                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsroffset=$pageOffset&gsrsearch=" +
-                        URLEncoder.encode(query, "UTF-8") +
-                        "&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize&iiurlwidth=512&format=json"
-                    val root = try {
-                        JSONObject(readText(api, 6 * 1024 * 1024))
-                    } catch (error: Throwable) {
-                        failures++
-                        reports.put(JSONObject()
-                            .put("provider", "Wikimedia Commons")
-                            .put("searchQuery", query)
-                            .put("pageOffset", pageOffset)
-                            .put("error", error.message ?: error.javaClass.simpleName))
-                        break
-                    }
-                    val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
-                    val iterator = pages.keys()
-                    while (iterator.hasNext()) {
-                        val page = pages.optJSONObject(iterator.next()) ?: continue
-                        val pageId = page.optLong("pageid", -1L)
-                        if (pageId > 0L) candidatesById.putIfAbsent(pageId, page)
-                    }
-                    // Continue through every available result page. There is deliberately
-                    // no app-level 100-image cap; the run deadline and source pagination
-                    // govern discovery, while duplicate IDs are removed above.
-                    if (pages.length() < 50) break
-                    pageOffset += 50
-                }
-            }
-            val candidates = candidatesById.values.toList()
-            prefs.edit().putInt("images_candidates_found", candidates.size)
-                .putString("image_search_provider", "Wikimedia Commons · 6 subject cohorts · paginated")
+            // Discover from the user's provider-neutral public HTTPS seed graph.
+            // No fixed providers or subject cohorts are privileged by the training service.
+            val discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)
+            val candidates = discovery.candidates
+            prefs.edit()
+                .putInt("images_candidates_found", candidates.size)
+                .putInt("images_discovery_pages_visited", discovery.pagesVisited)
+                .putInt("images_discovery_links_queued", discovery.linksQueued)
+                .putInt("images_discovery_frontier_remaining", discovery.remainingFrontier)
+                .putString("image_search_provider", "Provider-neutral public web")
                 .apply()
+            if (discovery.bootstrapRequired) {
+                reports.put(JSONObject()
+                    .put("provider", "Public web")
+                    .put("error", "Keine Startquellen hinterlegt. Unter Training zuerst öffentliche HTTPS-Startseiten hinzufügen."))
+            }
+            discovery.errors.forEach { error ->
+                reports.put(JSONObject().put("provider", "Public web").put("error", error))
+            }
             fun publishProgress(index: Int) {
                 val percent = ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100)
                 prefs.edit().putInt("progress", percent)
