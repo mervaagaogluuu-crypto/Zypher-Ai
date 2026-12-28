@@ -15,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509TrustManager
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -179,6 +181,19 @@ internal object PublicWebMediaCatalog {
         return PinnedHttpURLConnection(URL(uri.toASCIIString()), addresses, connectTimeoutMs, readTimeoutMs)
     }
 
+    // Test seam: permits a local HTTPS fixture while exercising the same production
+    // OkHttp adapter and DNS pinning path. Never called by application code.
+    internal fun newPinnedConnectionForTest(
+        rawUrl: String,
+        pinnedAddresses: List<InetAddress>,
+        sslSocketFactory: SSLSocketFactory,
+        trustManager: X509TrustManager
+    ): HttpURLConnection {
+        val uri = URI(normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Ungültige Test-URL."))
+        return PinnedHttpURLConnection(URL(uri.toASCIIString()), pinnedAddresses, 5_000, 5_000,
+            sslSocketFactory, trustManager)
+    }
+
     /**
      * OkHttp's Dns hook binds the actual TCP connection to the exact address list
      * that passed the public-address policy. TLS still sees the original hostname,
@@ -188,7 +203,9 @@ internal object PublicWebMediaCatalog {
         url: URL,
         private val pinnedAddresses: List<InetAddress>,
         private val connectTimeoutMs: Int,
-        private val readTimeoutMs: Int
+        private val readTimeoutMs: Int,
+        private val testSslSocketFactory: SSLSocketFactory? = null,
+        private val testTrustManager: X509TrustManager? = null
     ) : HttpURLConnection(url) {
         private val requestHeaders = linkedMapOf<String, String>()
         private var call: okhttp3.Call? = null
@@ -207,6 +224,11 @@ internal object PublicWebMediaCatalog {
                 .followSslRedirects(false)
                 .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
                 .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .apply {
+                    if (testSslSocketFactory != null && testTrustManager != null) {
+                        sslSocketFactory(testSslSocketFactory, testTrustManager)
+                    }
+                }
                 .build()
             val builder = Request.Builder().url(url)
             requestHeaders.forEach { (name, value) -> builder.header(name, value) }
