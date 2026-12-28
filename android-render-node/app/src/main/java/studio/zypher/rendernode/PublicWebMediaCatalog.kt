@@ -804,9 +804,9 @@ internal object PublicWebMediaCatalog {
     }
 
     internal fun extractLicenseLink(html: String): String? {
-        return Regex("(?is)<(?:link|a)\\\\b[^>]*>").findAll(html).firstNotNullOfOrNull { tag ->
+        return Regex("(?is)<(?:link|a)\\b[^>]*>").findAll(html).firstNotNullOfOrNull { tag ->
             val rel = attribute(tag.value, "rel")
-            if (rel.split(Regex("\\\\s+")).any { it.equals("license", true) }) attribute(tag.value, "href").takeIf { it.isNotBlank() }
+            if (rel.split(Regex("\\s+")).any { it.equals("license", true) }) attribute(tag.value, "href").takeIf { it.isNotBlank() }
             else null
         }
     }
