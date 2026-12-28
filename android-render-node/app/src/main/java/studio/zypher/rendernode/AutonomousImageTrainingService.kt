@@ -29,8 +29,8 @@ internal class AutonomousImageTrainingService : Service() {
     private var thread: Thread? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val commonsRequestLock = Any()
-    private var lastCommonsRequestElapsed = 0L
+    private val publicRequestLock = Any()
+    private var lastPublicRequestElapsed = 0L
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -354,19 +354,19 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun paceCommonsRequests() {
-        val waitMs = synchronized(commonsRequestLock) {
+    private fun pacePublicRequests() {
+        val waitMs = synchronized(publicRequestLock) {
             val now = android.os.SystemClock.elapsedRealtime()
-            val wait = (lastCommonsRequestElapsed + 1_500L - now).coerceAtLeast(0L)
-            lastCommonsRequestElapsed = now + wait
+            val wait = (lastPublicRequestElapsed + 1_500L - now).coerceAtLeast(0L)
+            lastPublicRequestElapsed = now + wait
             wait
         }
         if (waitMs > 0L) Thread.sleep(waitMs)
     }
 
-    private fun openCommonsConnection(url: String, connectTimeout: Int, readTimeout: Int): HttpURLConnection {
+    private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int): HttpURLConnection {
         if (cancelled.get()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
-        paceCommonsRequests()
+        pacePublicRequests()
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = url,
             connectTimeoutMs = connectTimeout,
@@ -377,7 +377,7 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
-        val connection = openCommonsConnection(url, 8_000, 12_000)
+        val connection = openPublicMediaConnection(url, 8_000, 12_000)
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
@@ -411,7 +411,7 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun readText(url: String, maxBytes: Int): String {
-        val connection = openCommonsConnection(url, 8_000, 12_000)
+        val connection = openPublicMediaConnection(url, 8_000, 12_000)
         try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Öffentliche Quellseite HTTP ${connection.responseCode}")
             val output = java.io.ByteArrayOutputStream()
@@ -420,7 +420,7 @@ internal class AutonomousImageTrainingService : Service() {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (output.size() + count > maxBytes) throw IllegalStateException("Commons-Katalogantwort überschreitet das Limit.")
+                    if (output.size() + count > maxBytes) throw IllegalStateException("Öffentliche Quellantwort überschreitet das Limit.")
                     output.write(buffer, 0, count)
                 }
             }
