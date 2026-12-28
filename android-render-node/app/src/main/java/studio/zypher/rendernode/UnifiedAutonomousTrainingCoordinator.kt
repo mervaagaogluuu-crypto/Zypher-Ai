@@ -60,16 +60,9 @@ internal object UnifiedAutonomousTrainingCoordinator {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (prefs.getString("run_id", null) != runId) return false
+            // Telemetry only: never impose a cumulative run cap. Workers enforce per-file limits.
             val usedKey = "downloaded_media_bytes_$worker"
-            val maxKey = "max_media_bytes_$worker"
             val used = prefs.getLong(usedKey, 0L)
-            val limit = prefs.getLong(maxKey, 100L * 1024L * 1024L).coerceIn(100L * 1024L * 1024L, MAX_MEDIA_BYTES)
-            if (bytes > limit - used) {
-                prefs.edit().putString("last_error", "$worker-Downloadlimit erreicht ($limit Bytes).")
-                    .putString("phase", if (worker == "video") "Video-Datenlimit erreicht" else "Bild-Datenlimit erreicht")
-                    .apply()
-                return false
-            }
             prefs.edit().putLong(usedKey, used + bytes).apply()
             return true
         }
@@ -80,7 +73,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val used = prefs.getLong("downloaded_media_bytes_$worker", 0L)
         val limit = prefs.getLong("max_media_bytes_$worker", 0L)
-        return (limit - used).coerceAtLeast(0L)
+        return Long.MAX_VALUE
     }
 
     fun snapshot(context: Context): Snapshot {
