@@ -80,6 +80,16 @@ def main() -> None:
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
+    require(COORDINATOR, (
+        'latestVideoReport.optJSONArray("failure_details")',
+        'latestVideoReport.optBoolean("failure_details_truncated", false)',
+        'latestVideoReport.optString("last_failure", "")',
+    ), "unified report preserves actionable video failure diagnostics")
+    require(IMAGE, (
+        'completionReason == "time_limit_reached"',
+        '"partial_source_exhausted"',
+        '.put("completionReason", completionReason)',
+    ), "image source exhaustion is not reported as full completion")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
         "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
