@@ -5,10 +5,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -54,12 +60,14 @@ internal object PublicWebMediaCatalog {
         val rateLimited: Boolean
     )
 
+    private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
+
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val MAX_FRONTIER = 5_000
     private const val MAX_LINKS_PER_PAGE = 500
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
-    private val robotsCache = ConcurrentHashMap<String, List<String>>()
+    private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
 
     fun saveSeeds(filesDir: File, raw: String): Int {
         val seeds = raw.lineSequence().map { it.trim() }.filter { it.isNotBlank() }
@@ -91,6 +99,11 @@ internal object PublicWebMediaCatalog {
         activeConnections.clear()
     }
 
+    fun disconnectPublicConnection(connection: HttpURLConnection) {
+        activeConnections.remove(connection)
+        runCatching { connection.disconnect() }
+    }
+
     fun isPublicHttpsUrl(raw: String): Boolean {
         val normalized = normalizePublicUrl(raw) ?: return false
         return runCatching { requirePublicHost(URI(normalized).host); true }.getOrDefault(false)
@@ -101,23 +114,28 @@ internal object PublicWebMediaCatalog {
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         onConnection: (HttpURLConnection?) -> Unit = {},
-        shouldStop: () -> Boolean = { false }
+        shouldStop: () -> Boolean = { false },
+        requestMethod: String = "GET",
+        requestHeaders: Map<String, String> = emptyMap()
     ): HttpURLConnection {
         var current = normalizePublicUrl(rawUrl)
             ?: throw IllegalArgumentException("Nur öffentliche HTTPS-Medienadressen ohne Zugangsdaten sind erlaubt.")
+        require(requestMethod in setOf("GET", "HEAD")) { "Nicht unterstützte HTTP-Methode." }
         var redirects = 0
         var retries = 0
         while (true) {
             if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
+            if (!isAllowedByRobots(current)) {
+                throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
+            }
             val uri = URI(current)
-            requirePublicHost(uri.host)
-            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
+            val connection = newPinnedConnection(current, connectTimeoutMs, readTimeoutMs).apply {
                 instanceFollowRedirects = false
-                requestMethod = "GET"
+                this.requestMethod = requestMethod
                 setRequestProperty("User-Agent", CONTACT_AGENT)
                 setRequestProperty("Accept", "image/*,video/*,text/html,application/xhtml+xml,*/*;q=0.5")
+                setRequestProperty("Accept-Encoding", "identity")
+                requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
             }
             activeConnections += connection
             onConnection(connection)
@@ -145,9 +163,7 @@ internal object PublicWebMediaCatalog {
                 onConnection(null)
                 connection.disconnect()
                 retries++
-                try {
-                    Thread.sleep(waitSeconds * 1_000L)
-                } catch (interrupted: InterruptedException) {
+                try { Thread.sleep(waitSeconds * 1_000L) } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw interrupted
                 }
@@ -157,17 +173,185 @@ internal object PublicWebMediaCatalog {
         }
     }
 
+    private fun newPinnedConnection(rawUrl: String, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
+        val uri = URI(normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Ungültige öffentliche HTTPS-URL."))
+        val addresses = resolvePublicAddresses(uri.host)
+        return PinnedHttpURLConnection(URL(uri.toASCIIString()), addresses, connectTimeoutMs, readTimeoutMs)
+    }
+
+    /**
+     * OkHttp's Dns hook binds the actual TCP connection to the exact address list
+     * that passed the public-address policy. TLS still sees the original hostname,
+     * so SNI and certificate hostname verification remain enabled.
+     */
+    private class PinnedHttpURLConnection(
+        url: URL,
+        private val pinnedAddresses: List<InetAddress>,
+        private val connectTimeoutMs: Int,
+        private val readTimeoutMs: Int
+    ) : HttpURLConnection(url) {
+        private val requestHeaders = linkedMapOf<String, String>()
+        private var call: okhttp3.Call? = null
+        private var response: Response? = null
+
+        override fun connect() {
+            if (connected) return
+            val dns = okhttp3.Dns { hostname ->
+                if (hostname.equals(url.host, ignoreCase = true)) pinnedAddresses
+                else PublicWebMediaCatalog.resolvePublicAddresses(hostname)
+            }
+            val client = OkHttpClient.Builder()
+                .dns(dns)
+                .proxy(Proxy.NO_PROXY)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+            val builder = Request.Builder().url(url)
+            requestHeaders.forEach { (name, value) -> builder.header(name, value) }
+            val request = builder.method(requestMethod, null).build()
+            val pending = client.newCall(request)
+            call = pending
+            response = pending.execute()
+            connected = true
+        }
+
+        override fun getResponseCode(): Int {
+            connect()
+            return response!!.code
+        }
+
+        override fun getInputStream(): java.io.InputStream {
+            connect()
+            val result = response!!
+            if (result.code !in 200..299) throw IOException("HTTP ${result.code}")
+            return result.body?.byteStream() ?: java.io.ByteArrayInputStream(ByteArray(0))
+        }
+
+        override fun getErrorStream(): java.io.InputStream? {
+            connect()
+            val result = response!!
+            return if (result.code >= 400) result.body?.byteStream() else null
+        }
+
+        override fun getHeaderField(name: String?): String? {
+            if (name == null) return null
+            connect()
+            return response!!.header(name)
+        }
+
+        override fun getHeaderFields(): Map<String, List<String>> {
+            connect()
+            return response!!.headers.toMultimap()
+        }
+
+        override fun getContentType(): String? {
+            connect()
+            return response!!.body?.contentType()?.toString() ?: response!!.header("Content-Type")
+        }
+
+        override fun getContentLengthLong(): Long {
+            connect()
+            val headerLength = response!!.header("Content-Length")?.toLongOrNull()
+            if (headerLength != null && headerLength >= 0L) return headerLength
+            return response!!.body?.contentLength() ?: -1L
+        }
+
+        override fun setRequestMethod(method: String) {
+            require(method == "GET" || method == "HEAD") { "Nicht unterstützte HTTP-Methode." }
+            super.setRequestMethod(method)
+        }
+
+        override fun setRequestProperty(key: String, value: String) {
+            check(!connected) { "Verbindung wurde bereits aufgebaut." }
+            requestHeaders[key] = value
+        }
+
+        override fun addRequestProperty(key: String, value: String) {
+            setRequestProperty(key, value)
+        }
+
+        override fun getRequestProperty(key: String?): String? = key?.let { requestHeaders[it] }
+
+        override fun getRequestProperties(): Map<String, List<String>> =
+            requestHeaders.mapValues { listOf(it.value) }
+
+        override fun disconnect() {
+            call?.cancel()
+            response?.close()
+            response = null
+            connected = false
+        }
+
+        override fun usingProxy(): Boolean = false
+    }
+
+    private fun resolvePublicAddresses(host: String?): List<InetAddress> {
+        require(!host.isNullOrBlank()) { "Öffentliche URL ohne Host." }
+        val addresses = InetAddress.getAllByName(host).distinctBy { it.hostAddress }
+        require(addresses.isNotEmpty() && addresses.all(::isGloballyRoutable)) {
+            "Private, reservierte oder lokale Netzwerkziele sind blockiert."
+        }
+        return addresses
+    }
+
+    private fun isGloballyRoutable(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+            address.isSiteLocalAddress || address.isMulticastAddress) return false
+        val b = address.address.map { it.toInt() and 0xff }
+        if (b.size == 4) {
+            val a = b[0]; val second = b[1]; val third = b[2]
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return false
+            if (a == 100 && second in 64..127) return false
+            if (a == 169 && second == 254) return false
+            if (a == 172 && second in 16..31) return false
+            if (a == 192 && (second == 0 || second == 168)) return false
+            if (a == 198 && second in 18..19) return false
+            if (a == 198 && second == 51 && third == 100) return false
+            if (a == 203 && second == 0 && third == 113) return false
+            if (a == 192 && second == 88 && third == 99) return false
+            if (a == 255) return false
+            return true
+        }
+        if (b.size == 16) {
+            if ((b[0] and 0xfe) == 0xfc) return false
+            if ((b[0] and 0xe0) != 0x20) return false // only global-unicast 2000::/3
+            if (b[0] == 0x20 && b[1] == 0x01 &&
+                (b[2] == 0x00 || b[2] == 0x02 || (b[2] == 0x0d && b[3] == 0xb8))) return false
+            if (b[0] == 0x20 && b[1] == 0x02) return false // 6to4 can embed private IPv4 destinations
+            if (b[0] == 0x3f && b[1] == 0xff) return false // IPv6 documentation prefix
+            if (b.take(10).all { it == 0 } && b[10] == 0xff && b[11] == 0xff) {
+                val v4 = InetAddress.getByAddress(b.takeLast(4).map { it.toByte() }.toByteArray())
+                return isGloballyRoutable(v4)
+            }
+        }
+        return true
+    }
+
+
     fun discoverImages(filesDir: File, maxCandidates: Int = 500): Discovery<JSONObject> {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
-        return Discovery(crawl.items.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
+        val permitted = crawl.items.filter {
+            isReusableLicense(it.license, it.licenseUrl, it.creator, it.copyrighted) &&
+                isAllowedByRobots(it.mediaUrl)
+        }
+        return Discovery(permitted.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceIn(1, 30),
             maxCandidates = 500, mediaKind = "video")
+        val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
-            if (!isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted)) return@mapNotNull null
+            if (!isReusableLicense(item.license, item.licenseUrl, item.creator, item.copyrighted) ||
+                !isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
+            val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
+            if (size == null) {
+                sizeErrors += "Videogröße nicht verifizierbar oder über dem Limit: " + item.mediaUrl.take(180)
+                return@mapNotNull null
+            }
             val id = "web:" + sha256(item.mediaUrl).take(32)
             WebVideoCatalog.Candidate(
                 id = id,
@@ -177,13 +361,43 @@ internal object PublicWebMediaCatalog {
                 creator = item.creator,
                 license = item.license,
                 source = "Public web",
-                sizeBytes = 0L,
+                sizeBytes = size,
                 licenseUrl = item.licenseUrl,
                 attribution = item.creator
             )
         }.distinctBy { it.mediaUrl }.take(500)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued, crawl.remainingFrontier,
-            crawl.errors, crawl.bootstrapRequired, crawl.rateLimited)
+            crawl.errors + sizeErrors.take(100), crawl.bootstrapRequired, crawl.rateLimited)
+    }
+
+    private fun probeMediaSize(url: String, maxBytes: Long): Long? {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = openPublicConnection(url, 8_000, 12_000, requestMethod = "HEAD")
+            val code = connection.responseCode
+            if (code in 200..299) {
+                val size = connection.contentLengthLong
+                if (size in 1L..maxBytes) return size
+                if (size > maxBytes) return null
+            } else if (code !in setOf(405, 501)) return null
+        } catch (_: Throwable) {
+            // Try a bounded one-byte range probe when HEAD is unsupported.
+        } finally {
+            connection?.let(::disconnectPublicConnection)
+        }
+        connection = null
+        try {
+            connection = openPublicConnection(url, 8_000, 12_000, requestHeaders = mapOf("Range" to "bytes=0-0"))
+            if (connection.responseCode !in setOf(200, 206)) return null
+            val range = connection.getHeaderField("Content-Range").orEmpty()
+            val total = Regex("(?i)^bytes\\s+0-0/(\\d+)$").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val size = total ?: if (connection.responseCode == 200) connection.contentLengthLong else null
+            return size?.takeIf { it in 1L..maxBytes }
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            connection?.let(::disconnectPublicConnection)
+        }
     }
 
     private fun crawl(
@@ -225,7 +439,7 @@ internal object PublicWebMediaCatalog {
         var rateLimited = false
         for (pageUrl in batch) {
             if (found.size >= maxCandidates) break
-            if (!robotsAllowed(pageUrl)) {
+            if (!isAllowedByRobots(pageUrl)) {
                 visited += pageUrl
                 continue
             }
@@ -307,7 +521,7 @@ internal object PublicWebMediaCatalog {
         }
         return mediaUrls.mapNotNull { (raw, _) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
-            if (!isPublicHttpsUrl(mediaUrl)) return@mapNotNull null
+            if (!isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl)) return@mapNotNull null
             val mime = when {
                 mediaUrl.substringBefore('?').endsWith(".webm", true) -> "video/webm"
                 mediaUrl.substringBefore('?').endsWith(".ogv", true) || mediaUrl.substringBefore('?').endsWith(".ogg", true) -> "video/ogg"
@@ -427,27 +641,62 @@ internal object PublicWebMediaCatalog {
         URI("https", null, uri.host.lowercase(Locale.ROOT), uri.port, uri.path, uri.query, null).toASCIIString()
     }.getOrNull()
 
-    private fun requirePublicHost(host: String?) {
-        require(!host.isNullOrBlank()) { "Öffentliche URL ohne Host." }
-        val addresses = InetAddress.getAllByName(host)
-        require(addresses.isNotEmpty() && addresses.all {
-            !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress &&
-                !it.isSiteLocalAddress && !it.isMulticastAddress
-        }) { "Private oder lokale Netzwerkziele sind blockiert." }
+    private fun requirePublicHost(host: String?) { resolvePublicAddresses(host) }
+
+    private fun parseRobotsRules(text: String): List<RobotsRule> {
+        data class Group(val agents: MutableList<String> = mutableListOf(), val rules: MutableList<RobotsRule> = mutableListOf())
+        val groups = mutableListOf<Group>()
+        var current: Group? = null
+        for (raw in text.lineSequence()) {
+            val line = raw.substringBefore("#").trim()
+            if (line.isBlank() || !line.contains(":")) continue
+            val key = line.substringBefore(":").trim().lowercase(Locale.ROOT)
+            val value = line.substringAfter(":").trim()
+            if (key == "user-agent") {
+                if (current == null || current!!.rules.isNotEmpty()) {
+                    current = Group()
+                    groups += current!!
+                }
+                current!!.agents += value.lowercase(Locale.ROOT)
+            } else if (key == "allow" || key == "disallow") {
+                if (current != null && value.isNotEmpty()) {
+                    val specificity = value.replace("*", "").removeSuffix("$").length
+                    current!!.rules += RobotsRule(key == "allow", value, specificity)
+                }
+            }
+        }
+        val agent = CONTACT_AGENT.substringBefore('/').lowercase(Locale.ROOT)
+        val matching = groups.filter { group -> group.agents.any { it == "*" || agent.startsWith(it) } }
+        val specificity = matching.flatMap { it.agents }.filter { it != "*" && agent.startsWith(it) }.maxOfOrNull { it.length }
+        val selected = if (specificity == null) matching.filter { "*" in it.agents }
+            else matching.filter { group -> group.agents.any { it != "*" && agent.startsWith(it) && it.length == specificity } }
+        return selected.flatMap { it.rules }
     }
 
-    private fun robotsAllowed(address: String): Boolean {
+    private fun robotsRuleMatches(pattern: String, path: String): Boolean {
+        val anchored = pattern.endsWith("$")
+        val body = if (anchored) pattern.dropLast(1) else pattern
+        val regex = Regex("^" + body.split("*").joinToString(".*") { Regex.escape(it) } + if (anchored) "$" else ".*$")
+        return regex.matches(path)
+    }
+
+    fun isAllowedByRobots(address: String): Boolean {
         val uri = URI(address)
-        // robots.txt policy is scoped to the origin, including non-default ports.
         val origin = URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()
         val rules = robotsCache.computeIfAbsent(origin) {
-            val robots = runCatching { fetchText("$origin/robots.txt", checkRobots = false).orEmpty() }.getOrDefault("")
-            robots.lineSequence().map { it.substringBefore("#").trim() }
-                .filter { it.startsWith("Disallow:", true) }
-                .map { it.substringAfter(":").trim() }.filter { it.isNotBlank() }.toList()
+            try {
+                parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false).orEmpty())
+            } catch (error: Throwable) {
+                val status = Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                // RFC 9309: 4xx means unavailable; 5xx and network failures are unreachable.
+                if (status != null && status in 400..499 && status != 429) emptyList()
+                else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
+            }
         }
         val path = uri.rawPath.ifBlank { "/" } + (uri.rawQuery?.let { "?$it" } ?: "")
-        return rules.none { it == "/" || path.startsWith(it) }
+        val matching = rules.filter { robotsRuleMatches(it.pattern, path) }
+        val best = matching.maxOfOrNull { it.specificity } ?: return true
+        return matching.filter { it.specificity == best }.any { it.allow }
     }
 
     private fun fetchText(rawUrl: String, checkRobots: Boolean = true): String? {
@@ -455,11 +704,11 @@ internal object PublicWebMediaCatalog {
         var redirects = 0
         var retries = 0
         while (true) {
+            if (checkRobots && !isAllowedByRobots(current)) {
+                throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
+            }
             val uri = URI(current)
-            requirePublicHost(uri.host)
-            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 12_000
+            val connection = newPinnedConnection(current, 8_000, 12_000).apply {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", CONTACT_AGENT)

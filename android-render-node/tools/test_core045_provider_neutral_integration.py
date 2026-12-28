@@ -7,6 +7,7 @@ catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 video = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
+gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
     "user can manage public HTTPS bootstrap URLs from the Training screen":
@@ -33,7 +34,7 @@ checks = {
         "isReusableLicense(item.license" in catalog and "NON-COMMERCIAL" in catalog
         and "NO DERIVATIVES" in catalog,
     "crawler respects robots policy and blocks private network targets":
-        "robotsAllowed(pageUrl)" in catalog and "requirePublicHost(uri.host)" in catalog
+        "isAllowedByRobots(pageUrl)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
         and "isSiteLocalAddress" in catalog,
     "image provenance preserves the actual discovered source page": 
         'page.optString("sourcePage")' in image and "Wikimedia Commons" not in image,
@@ -46,6 +47,58 @@ checks = {
         'item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")' in catalog,
     "robots policy cache is scoped by scheme, host and port":
         'URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()' in catalog,
+    "actual HTTP connections use a pinned OkHttp DNS result":
+        "PinnedHttpURLConnection" in catalog and ".dns(dns)" in catalog
+        and "pinnedAddresses" in catalog and "Proxy.NO_PROXY" in catalog,
+    "pinned HTTP adapter preserves normal TLS hostname verification":
+        "TLS still sees the original hostname" in catalog
+        and "followSslRedirects(false)" in catalog,
+    "all discovered redirects are revalidated and followed manually":
+        "normalizePublicUrl(uri.resolve(location).toString())" in catalog
+        and "redirects++ >= 5" in catalog,
+    "video candidates are probed for declared size before entering the queue":
+        "probeMediaSize(item.mediaUrl" in catalog and 'requestMethod = "HEAD"' in catalog
+        and 'Range" to "bytes=0-0"' in catalog and "sizeBytes = size" in catalog,
+    "unknown or oversized video candidates are rejected before ingestion":
+        "Videogröße nicht verifizierbar oder über dem Limit" in catalog
+        and "size?.takeIf { it in 1L..maxBytes }" in catalog,
+    "robots parser honors user-agent groups and Allow precedence":
+        'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
+        and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
+    "media URLs are checked against the media host robots policy":
+        "!isAllowedByRobots(mediaUrl)" in catalog,
+    "image ingestion no longer restricts public sources to Wikimedia":
+        "PublicWebMediaCatalog.openPublicConnection" in image
+        and "finalHost != \"wikimedia.org\"" not in image
+        and "endsWith(\".wikimedia.org\")" not in image,
+    "video ingestion uses the same pinned public connection":
+        "PublicWebMediaCatalog.openPublicConnection" in video,
+    "research crawling uses the same pinned public connection and robots parser":
+        "PublicWebMediaCatalog.openPublicConnection" in research
+        and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
+    "OkHttp dependency is present for deterministic DNS pinning":
+        'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
+    "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
+        "status != null && status in 400..499 && status != 429" in catalog
+        and "pattern = \"/\"" in catalog,
+    "IPv6 special-use ranges are excluded from public destinations":
+        "only global-unicast 2000::/3" in catalog
+        and "6to4 can embed private IPv4 destinations" in catalog,
+    "pinned connections are released from the shared active-request registry":
+        "disconnectPublicConnection(connection)" in image
+        and "disconnectPublicConnection(connection)" in video
+        and "disconnectPublicConnection(connection)" in research,
+    "crawler, image, video and research paths contain no raw URLConnection creation":
+        "openConnection(" not in catalog and "openConnection(" not in image
+        and "openConnection(" not in video and "openConnection(" not in research,
+    "dataset metadata and dataset downloads also use the pinned video helper":
+        "openPinnedSourceConnection(" in video and "URL(next).openConnection()" not in video
+        and "url.openConnection()" not in video,
+    "robots policy is rechecked for every redirect destination before connecting":
+        "if (!isAllowedByRobots(current))" in catalog
+        and "if (checkRobots && !isAllowedByRobots(current))" in catalog,
+    "range-probe connections are removed from the active registry on cleanup":
+        "connection?.let(::disconnectPublicConnection)" in catalog,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
