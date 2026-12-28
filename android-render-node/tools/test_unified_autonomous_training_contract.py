@@ -105,6 +105,8 @@ def main() -> None:
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
         "Video-Downloadlimit für die gewählte Laufzeit erreicht.",
         "sourceRateLimited",
+        '"source_rate_limited", sourceRateLimited',
+        'sourceRateLimited -> "partial"',
         "restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt.",
         'message.contains("HTTP 503", true)',
         "setOf(429, 503)",
