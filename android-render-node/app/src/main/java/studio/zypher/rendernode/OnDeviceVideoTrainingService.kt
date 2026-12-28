@@ -804,6 +804,7 @@ class OnDeviceVideoTrainingService : Service() {
         var failed = 0
         var emptyPages = 0
         var lastFailure = ""
+        var sourceRateLimited = false
         val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
@@ -851,6 +852,12 @@ class OnDeviceVideoTrainingService : Service() {
                     if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
                     lastFailure = error.message ?: error.javaClass.simpleName
+                    if (lastFailure.contains("HTTP 429", true) || lastFailure.contains("Rate-Limit", true)) {
+                        sourceRateLimited = true
+                        lastFailure = "HTTP 429 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
+                        update("Videoquelle vorübergehend gedrosselt", candidate.title + " · " + lastFailure, 10, "running")
+                        break
+                    }
                     if (lastFailure.contains("Video-Downloadlimit für die gewählte Laufzeit erreicht", true)) {
                         update("Video-Downloadbudget erreicht", "Das konfigurierte 100-Mbit-Limit für die gewählte Laufzeit ist ausgeschöpft. Weitere Kandidaten werden nicht fälschlich als Videofehler gezählt.", 90, "running")
                         break
@@ -891,6 +898,11 @@ class OnDeviceVideoTrainingService : Service() {
                         .putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
                     update("Video übersprungen", candidate.title + " · " + (if (permanent) "dauerhaft ausgeschlossen" else "erneuter Versuch möglich") + " · " + lastFailure.take(180), 10, "running")
                 }
+            }
+            if (sourceRateLimited) {
+                // Keep the current catalog page so unprocessed candidates are not silently skipped.
+                prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
+                break
             }
             page++
             prefs.edit().putInt("web_catalog_page", page).apply()
@@ -1296,7 +1308,8 @@ class OnDeviceVideoTrainingService : Service() {
                 readTimeout = 30_000
                 instanceFollowRedirects = false
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.20.0 (on-device video ingestion)")
+                setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
+                setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public video ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
                 setRequestProperty("Accept", "video/*,application/ogg,application/x-ogg,audio/ogg,application/octet-stream;q=0.9,*/*;q=0.1")
                 if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
             })
@@ -1328,9 +1341,9 @@ class OnDeviceVideoTrainingService : Service() {
         var attempt = 0
         while (true) {
             val connection = openValidatedVideoConnection(rawUrl, rangeStart)
-            if (connection.responseCode != 429 || attempt >= 3) return connection
+            if (connection.responseCode != 429 || attempt >= 4) return connection
             val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(1L, 20L)
+            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(2L, 60L)
             disconnectConnection(connection)
             if (cancelled.get()) throw InterruptedException("Videoabruf wegen pausiertem Lernlauf unterbrochen.")
             if (SystemClock.elapsedRealtime() + waitSeconds * 1_000L >= autonomousDeadlineElapsedRealtime) {
