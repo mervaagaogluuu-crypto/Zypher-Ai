@@ -444,6 +444,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshOnDeviceStatus() {
+        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val unifiedRunId = unified.getString("run_id", "").orEmpty()
         val unifiedState = unified.getString("status", "idle") ?: "idle"
@@ -474,6 +475,7 @@ class MainActivity : Activity() {
             "budget_exhausted" -> "Datenlimit erreicht"
             "stopping" -> "Wird sicher beendet"
             "stopped" -> "Gestoppt"
+            "interrupted_partial" -> "Vorheriger Lauf unterbrochen · neuer Start möglich"
             else -> state
         }
         trainingStatusView?.text = "$titleText · $stateLabel"
@@ -486,7 +488,7 @@ class MainActivity : Activity() {
         val startedAt = if (isUnifiedRun) unified.getLong("started_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_started_elapsed_ms", 0L)
         val finishedAt = if (isUnifiedRun) unified.getLong("finished_at_elapsed_ms", 0L) else trainingPrefs.getLong("run_finished_elapsed_ms", 0L)
         val isActive = state == "starting" || state == "running" || state == "cancelling" || state == "stopping"
-        val stopped = unifiedState == "stopped" || state == "stopped"
+        val stopped = unifiedState in setOf("stopped", "interrupted_partial") || state in setOf("stopped", "interrupted_partial")
         val elapsedMs = when {
             stopped -> 0L
             startedAt <= 0L -> null
@@ -513,7 +515,7 @@ class MainActivity : Activity() {
                 imageProgress.takeIf { runImages }
             )
             val measuredProgress = selectedProgress.average().toInt().coerceIn(0, 100)
-            trainingProgressView?.progress = if (unifiedState == "stopped") 0 else measuredProgress
+            trainingProgressView?.progress = if (unifiedState in setOf("stopped", "interrupted_partial")) 0 else measuredProgress
             val videoUsedMb = unified.getLong("downloaded_media_bytes_video", 0L) / (1024L * 1024L)
             val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
             val workerProgress = listOfNotNull(
