@@ -30,7 +30,7 @@ def main() -> None:
         "Veralteter Status ohne aktiven Android-Dienst bereinigt",
         "coerceIn(100L * 1024L * 1024L, MAX_MEDIA_BYTES)",
         "getRunningServices(Int.MAX_VALUE)",
-        "val stoppingRunId = unified.getString(\\\"run_id\\\", \\\"\\\").orEmpty()",
+        'val stoppingRunId = unified.getString("run_id", "").orEmpty()',
         "putExtra(OnDeviceVideoTrainingService.EXTRA_RUN_ID, stoppingRunId)",
         "putExtra(ResearchRunService.EXTRA_RUN_ID, stoppingRunId)",
         "putExtra(AutonomousImageTrainingService.EXTRA_RUN_ID, stoppingRunId)",
