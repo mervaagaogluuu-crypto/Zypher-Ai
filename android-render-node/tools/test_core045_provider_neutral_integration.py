@@ -110,6 +110,10 @@ checks = {
     "executable JVM behavior tests cover URL encoding and IP policy":
         "testImplementation(\"junit:junit:4.13.2\")" in gradle
         and (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").is_file(),
+    "pinned HTTPS adapter is behavior-tested against a local TLS server":
+        "mockwebserver:4.12.0" in gradle and "okhttp-tls:4.12.0" in gradle
+        and "pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname" in
+            (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
 }
 
 failed = [name for name, passed in checks.items() if not passed]
