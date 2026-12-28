@@ -543,7 +543,11 @@ class MainActivity : Activity() {
             val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
             val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
             val imageCleanup = imagePrefs.getString("last_cleanup_status", "offen")
-            trainingStorageView?.text = "Downloads: Video $videoUsedMb/$videoLimitMb MB · Bilder $imageUsedMb/$imageLimitMb MB\nBereinigung: $cleanedFiles Dateien · ${cleanedBytes / (1024L * 1024L)} MB · Video $videoCleanup / Bild $imageCleanup"
+            val videoRemaining = trainingPrefs.getInt("last_cleanup_remaining_files", -1)
+            val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1)
+            val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
+            val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
+            trainingStorageView?.text = "Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB\nBereinigung: $cleanedFiles gelöscht · ${cleanedBytes / (1024L * 1024L)} MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nStatus: Video $videoCleanup / Bild $imageCleanup\nFehler: ${(videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }}"
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
