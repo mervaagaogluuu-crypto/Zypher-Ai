@@ -99,6 +99,35 @@ internal object PublicWebMediaCatalog {
         return file.readLines(StandardCharsets.UTF_8).mapNotNull(::normalizePublicUrl).distinct().take(50)
     }
 
+    /**
+     * Reuse URLs already discovered by the independent research crawler when no
+     * user-managed media seeds exist. This is a dynamic hand-off from Zypher's
+     * own persisted public-web graph, not a hardcoded provider or topic list.
+     */
+    private fun loadResearchBootstrapSeeds(filesDir: File): List<String> {
+        val researchRoot = File(filesDir, "zypher-research")
+        val urls = linkedSetOf<String>()
+        val catalogFile = File(researchRoot, "research-catalog.json")
+        if (catalogFile.isFile) runCatching {
+            val candidates = JSONObject(catalogFile.readText(StandardCharsets.UTF_8))
+                .optJSONArray("candidates") ?: JSONArray()
+            for (index in 0 until candidates.length()) {
+                val item = candidates.optJSONObject(index) ?: continue
+                normalizePublicUrl(item.optString("url"))?.let { urls += it }
+                if (urls.size >= 50) break
+            }
+        }
+        val frontierFile = File(researchRoot, "discovery-frontier.json")
+        if (urls.size < 50 && frontierFile.isFile) runCatching {
+            val frontier = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
+            for (index in 0 until frontier.length()) {
+                normalizePublicUrl(frontier.optString(index))?.let { urls += it }
+                if (urls.size >= 50) break
+            }
+        }
+        return urls.toList()
+    }
+
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { runCatching { it.disconnect() } }
         activeConnections.clear()
@@ -473,7 +502,13 @@ internal object PublicWebMediaCatalog {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
         }
-        if (frontier.isEmpty()) frontier.addAll(loadSeeds(filesDir))
+        if (frontier.isEmpty()) {
+            frontier.addAll(loadSeeds(filesDir))
+            // A completed research run may already have discovered useful public
+            // HTTPS pages. Let image/video crawling continue from that graph rather
+            // than requiring a second, manually configured bootstrap list.
+            if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
+        }
         val visited = linkedSetOf<String>()
         runCatching {
             val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
