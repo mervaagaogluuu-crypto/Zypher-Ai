@@ -41,7 +41,10 @@ class ResearchRunService : Service() {
             val requestedStopRunId = intent.getStringExtra(EXTRA_RUN_ID)
             val currentRunId = getSharedPreferences(PREFS, MODE_PRIVATE).getString("run_id", "").orEmpty()
             if (!requestedStopRunId.isNullOrBlank() && requestedStopRunId != currentRunId) {
-                stopSelf(startId)
+                if (!running) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
             stopRequested.set(true)
