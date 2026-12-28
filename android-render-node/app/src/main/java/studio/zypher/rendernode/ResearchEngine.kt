@@ -100,6 +100,8 @@ object ResearchEngine {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
         }
+        // Bootstrap research from the same user-managed public HTTPS seed list as media learning.
+        if (frontier.isEmpty()) frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
         // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
         if (frontier.isEmpty() && catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
