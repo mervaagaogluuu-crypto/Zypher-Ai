@@ -17,7 +17,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * License-gated public research discovery with a local abstract retrieval corpus.
+ * Provider-neutral public research discovery with a local abstract retrieval corpus.
  * It never downloads model weights or executes source code. All network responses are bounded.
  */
 object ResearchEngine {
@@ -152,7 +152,16 @@ object ResearchEngine {
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
                 }
-            }.onFailure { errors += "$address: ${safeError(it)}" }
+            }.onFailure { failure ->
+                val message = safeError(failure)
+                errors += "$address: $message"
+                // Authentication/authorization and other permanent client errors
+                // cannot be repaired by retrying the same public URL. Retire this
+                // frontier entry and continue discovering other public sources.
+                if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) {
+                    visited += address
+                }
+            }
         }
         val remaining = frontier.filter { it !in visited }.distinct().take(5000)
         val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
