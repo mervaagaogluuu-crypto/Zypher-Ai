@@ -85,6 +85,10 @@ def main() -> None:
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
         'latestVideoReport.optString("last_failure", "")',
     ), "unified report preserves actionable video failure diagnostics")
+    require(COORDINATOR, (
+        'researchReport.optJSONArray("providerDiagnostics")',
+        'researchReport.optInt("cyclesCompleted", 0)',
+    ), "unified report exposes actual research discovery diagnostics")
     require(IMAGE, (
         'completionReason == "time_limit_reached"',
         'processed > 0 -> "partial"',
