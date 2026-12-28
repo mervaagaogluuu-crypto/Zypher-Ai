@@ -403,7 +403,7 @@ jobs:
           test -s "$VULKAN_REPORT/libvulkan_backend.a"
           test "$(sha256sum "$VULKAN_REPORT/libvulkan_backend.a" | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 "$VULKAN_REPORT/vulkan-backend-sha256.txt")"
           echo "Verified arm64 ExecuTorch JNI runtime, separately hashed Vulkan backend archive, ETDump API, TrainingModule, SGD, and native training JNI implementation."
-      - name: Build debug APK
+      - name: Build signed debug and release APKs
         env:
           THEORA_ANDROID_PREFIX: ${{ runner.temp }}/zypher-theora-arm64
           ZYPHER_DEBUG_STORE_PASSWORD: ${{ secrets.ZYPHER_DEBUG_STORE_PASSWORD }}
@@ -412,36 +412,46 @@ jobs:
           set -euo pipefail
           command -v glslc
           glslc --version
-          gradle -p android-render-node assembleDebug
-          APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"
+          gradle -p android-render-node assembleDebug assembleRelease
           VERSION_CODE="$(sed -n 's/^VERSION_CODE=//p' android-render-node/release.properties)"
           APP_VERSION="$(sed -n 's/^APP_VERSION=//p' android-render-node/release.properties)"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='${VERSION_CODE}' versionName='${APP_VERSION}'"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/zypher-signature.txt
-          grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" /tmp/zypher-signature.txt
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libexecutorch.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
-          unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
-          echo "Verified APK packages shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
-          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex$'); do unzip -p "$APK" "$dex" | strings; done)"
+          for VARIANT in debug release; do
+            if [ "$VARIANT" = debug ]; then APK="android-render-node/app/build/outputs/apk/debug/app-debug.apk"; else APK="android-render-node/app/build/outputs/apk/release/app-release.apk"; fi
+            test -s "$APK"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='studio.zypher.rendernode' versionCode='${VERSION_CODE}' versionName='${APP_VERSION}'"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee "/tmp/zypher-signature-$VARIANT.txt"
+            grep -Fqi "532b18e8b2c9b11c837c06ea3ea7a4eb21bdbc4ed4b2004f00cbbd66fc1c3316" "/tmp/zypher-signature-$VARIANT.txt"
+            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libc++_shared.so"
+            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libexecutorch.so"
+            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libfbjni.so"
+            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/libzypher_vulkan_probe.so"
+            echo "Verified $VARIANT APK signature, release metadata, shared C++ runtime, ExecuTorch JNI, fbjni, and native Theora decoder."
+          done
+          APK="android-render-node/app/build/outputs/apk/release/app-release.apk"
+          DEX_STRINGS="$(for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex); do unzip -p "$APK" "$dex" | strings; done)"
           if [[ "$DEX_STRINGS" == *"LearningExperiments101To105"* || "$DEX_STRINGS" == *"IndependentLearningValidation"* || "$DEX_STRINGS" == *"ContinuousLearningChallenge"* ]]; then
-            echo "::error::Completed experiment/validation runners are still packaged in the public APK."
+            echo "::error::Completed experiment/validation runners are still packaged in the release APK."
             exit 1
           fi
           for required in "ResearchRunService" "NightRunCoordinator" "GPU-DELEGATE-NACHWEIS"; do
             if [[ "$DEX_STRINGS" != *"$required"* ]]; then
-              echo "::error::Required Core 0.39 feature is missing from the APK: $required"
+              echo "::error::Required Core 0.39 feature is missing from the release APK: $required"
               exit 1
             fi
           done
           for required in "org/pytorch/executorch/training/TrainingModule" "org/pytorch/executorch/training/SGD"; do
             if [[ "$DEX_STRINGS" != *"$required"* ]]; then
-              echo "::error::Training Extension API is missing from the final APK: $required"
+              echo "::error::Training Extension API is missing from the final release APK: $required"
               exit 1
             fi
           done
-          echo "Verified completed experiment runners are archived and Core 0.39 research/night/GPU proof code plus ExecuTorch Training APIs are packaged."
+          echo "Verified release APK includes required research/night/GPU proof code and ExecuTorch Training APIs."
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zypher-render-node-release
+          path: android-render-node/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
