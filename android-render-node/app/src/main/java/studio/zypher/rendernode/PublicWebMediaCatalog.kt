@@ -595,52 +595,53 @@ internal object PublicWebMediaCatalog {
         val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
-            .ifBlank { structured.firstOrNull()?.title.orEmpty() }
             .let(::decodeHtml).replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(400)
-        val creator = meta(html, "author", "dc.creator", "article:author", "creator")
-            .ifBlank { structured.firstOrNull()?.creator.orEmpty() }.let(::decodeHtml).take(500)
-        val copyright = meta(html, "copyrighted", "dc.rights.copyrighted")
-            .ifBlank { structured.firstOrNull()?.copyrighted.orEmpty() }.let(::decodeHtml)
+        val creator = meta(html, "author", "dc.creator", "article:author", "creator").let(::decodeHtml).take(500)
+        val copyright = meta(html, "copyrighted", "dc.rights.copyrighted").let(::decodeHtml)
         val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright")
-            .ifBlank { structured.firstOrNull()?.license.orEmpty() }
-        val licenseLink = Regex("(?is)<link\\b[^>]*>").findAll(html).firstNotNullOfOrNull { tag ->
-            val rel = attribute(tag.value, "rel")
-            if (rel.split(Regex("\\s+")).any { it.equals("license", true) }) attribute(tag.value, "href") else null
-        }.orEmpty().ifBlank { structured.firstOrNull()?.licenseUrl.orEmpty() }
+        val licenseLink = extractLicenseLink(html).orEmpty()
         val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
-        val license = normalizeLicenseName(licenseMeta, licenseUrl)
-        val mediaUrls = linkedSetOf<Pair<String, String>>()
-        structured.forEach { media -> mediaUrls += media.mediaUrl to kind }
+        val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
+        structured.forEach { media -> mediaUrls += media.mediaUrl to media }
         if (kind == "image") {
             for (tag in Regex("(?is)<(?:img|source)\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
-                if (value.isNotBlank()) mediaUrls += value to "image"
+                if (value.isNotBlank()) mediaUrls += value to null
                 val srcset = attribute(tag.value, "srcset")
-                srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to "image" }
+                srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
             }
             for (key in listOf("og:image", "og:image:url", "twitter:image", "image_src")) {
                 val value = meta(html, key)
-                if (value.isNotBlank()) mediaUrls += value to "image"
+                if (value.isNotBlank()) mediaUrls += value to null
             }
         } else {
             for (tag in Regex("(?is)<(?:video|source)\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src")
-                if (value.isNotBlank()) mediaUrls += value to "video"
+                if (value.isNotBlank()) mediaUrls += value to null
             }
             for (key in listOf("og:video", "og:video:url", "twitter:player:stream")) {
                 val value = meta(html, key)
-                if (value.isNotBlank()) mediaUrls += value to "video"
+                if (value.isNotBlank()) mediaUrls += value to null
             }
             for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html).take(MAX_LINKS_PER_PAGE)) {
                 val href = attribute(tag.value, "href")
                 if (href.substringBefore('?').substringAfterLast('.').lowercase(Locale.ROOT) in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v")) {
-                    mediaUrls += href to "video"
+                    mediaUrls += href to null
                 }
             }
         }
-        return mediaUrls.mapNotNull { (raw, _) ->
+        return mediaUrls.mapNotNull { (raw, structuredMedia) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
             if (!isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl)) return@mapNotNull null
+            val itemLicenseUrl = structuredMedia?.licenseUrl?.takeIf { it.isNotBlank() }?.let { resolve(pageUrl, it) }.orEmpty()
+                .ifBlank { licenseUrl }
+            val itemLicense = normalizeLicenseName(
+                structuredMedia?.license?.takeIf { it.isNotBlank() } ?: licenseMeta,
+                itemLicenseUrl
+            )
+            val itemCreator = structuredMedia?.creator?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: creator
+            val itemCopyright = structuredMedia?.copyrighted?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: copyright
+            val itemTitle = structuredMedia?.title?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: title
             val mime = when {
                 mediaUrl.substringBefore('?').endsWith(".webm", true) -> "video/webm"
                 mediaUrl.substringBefore('?').endsWith(".ogv", true) || mediaUrl.substringBefore('?').endsWith(".ogg", true) -> "video/ogg"
@@ -653,8 +654,8 @@ internal object PublicWebMediaCatalog {
                 mediaUrl.substringBefore('?').endsWith(".avif", true) -> "image/avif"
                 else -> if (kind == "image") "image/unknown" else "video/unknown"
             }
-            PageMedia(pageUrl, title, creator, license, licenseUrl,
-                copyright.ifBlank { if (license.contains("PUBLIC DOMAIN", true)) "False" else "" },
+            PageMedia(pageUrl, itemTitle, itemCreator, itemLicense, itemLicenseUrl,
+                itemCopyright.ifBlank { if (itemLicense.contains("PUBLIC DOMAIN", true)) "False" else "" },
                 mediaUrl, mime)
         }
     }
@@ -686,6 +687,23 @@ internal object PublicWebMediaCatalog {
                 .ifBlank { value.optString("name") }
             else -> ""
         }
+        fun uniqueField(selector: (JSONObject) -> String): String {
+            val values = objects.map(selector).filter { it.isNotBlank() }.distinct()
+            return values.singleOrNull().orEmpty()
+        }
+        // Some Schema.org graphs put the license/creator on a parent CreativeWork
+        // while the nested ImageObject/VideoObject contains only contentUrl. Inherit
+        // graph-level metadata only when it is unambiguous; never guess across licenses.
+        val inheritedLicenseRaw = uniqueField { item ->
+            val value = scalar(item.opt("license"))
+            if (value.startsWith("https://", true)) "" else value
+        }
+        val inheritedLicenseUrl = uniqueField { item ->
+            val raw = scalar(item.opt("license"))
+            if (raw.startsWith("https://", true)) raw else scalar(item.opt("licenseUrl"))
+        }
+        val inheritedCreator = uniqueField { item -> scalar(item.opt("creator")).ifBlank { scalar(item.opt("author")) } }
+        val inheritedCopyright = uniqueField { item -> scalar(item.opt("copyrighted")).ifBlank { scalar(item.opt("copyrightNotice")) } }
         val result = linkedMapOf<String, StructuredMedia>()
         for (item in objects) {
             val rawMedia = if (kind == "image") {
@@ -696,12 +714,18 @@ internal object PublicWebMediaCatalog {
             if (rawMedia.isBlank()) continue
             val rawLicense = scalar(item.opt("license"))
             val explicitLicenseUrl = scalar(item.opt("licenseUrl"))
-            val licenseUrl = if (rawLicense.startsWith("https://", true)) rawLicense else explicitLicenseUrl
-            val license = if (rawLicense.startsWith("https://", true)) "" else rawLicense
+            val ownLicenseUrl = if (rawLicense.startsWith("https://", true)) rawLicense else explicitLicenseUrl
+            val ownLicense = if (rawLicense.startsWith("https://", true)) "" else rawLicense
             val creator = scalar(item.opt("creator")).ifBlank { scalar(item.opt("author")) }
             val copyrighted = scalar(item.opt("copyrighted")).ifBlank { scalar(item.opt("copyrightNotice")) }
             val title = scalar(item.opt("name")).ifBlank { scalar(item.opt("headline")) }
-            result.putIfAbsent(rawMedia, StructuredMedia(rawMedia, title, creator, license, licenseUrl, copyrighted))
+            result.putIfAbsent(rawMedia, StructuredMedia(
+                rawMedia, title,
+                creator.ifBlank { inheritedCreator },
+                ownLicense.ifBlank { inheritedLicenseRaw },
+                ownLicenseUrl.ifBlank { inheritedLicenseUrl },
+                copyrighted.ifBlank { inheritedCopyright }
+            ))
         }
         return result.values.toList()
     }
@@ -777,6 +801,14 @@ internal object PublicWebMediaCatalog {
             resolve(base, href)?.let { links += it }
         }
         return links
+    }
+
+    internal fun extractLicenseLink(html: String): String? {
+        return Regex("(?is)<(?:link|a)\\b[^>]*>").findAll(html).firstNotNullOfOrNull { tag ->
+            val rel = attribute(tag.value, "rel")
+            if (rel.split(Regex("\\s+")).any { it.equals("license", true) }) attribute(tag.value, "href").takeIf { it.isNotBlank() }
+            else null
+        }
     }
 
     private fun meta(html: String, vararg names: String): String {

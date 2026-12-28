@@ -189,6 +189,59 @@ class PublicWebMediaCatalogPolicyTest {
         assertFalse(PublicWebMediaCatalog.isTerminalHttpFailure("DNS lookup failed"))
     }
 
+    @Test
+    fun structuredVideoInheritsUnambiguousLicenseAndCreatorFromJsonLdGraph() {
+        val html = """
+            <script type="application/ld+json">
+            {"@graph":[
+              {"@type":"CreativeWork","license":"https://creativecommons.org/licenses/by/4.0/",
+               "creator":{"@type":"Person","name":"Graph Creator"}},
+              {"@type":"VideoObject","name":"Graph Video",
+               "contentUrl":"https://cdn.example.org/graph-video.webm"}
+            ]}
+            </script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "video")
+        assertEquals(1, media.size)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", media.single().licenseUrl)
+        assertEquals("Graph Creator", media.single().creator)
+        assertEquals("Graph Video", media.single().title)
+    }
+
+    @Test
+    fun structuredVideoDoesNotInheritAmbiguousGraphLicense() {
+        val html = """
+            <script type="application/ld+json">
+            {"@graph":[
+              {"@type":"CreativeWork","license":"https://creativecommons.org/licenses/by/4.0/"},
+              {"@type":"CreativeWork","license":"https://creativecommons.org/publicdomain/zero/1.0"},
+              {"@type":"VideoObject","contentUrl":"https://cdn.example.org/ambiguous.webm"}
+            ]}
+            </script>
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractStructuredMedia(html, "video")
+        assertEquals(1, media.size)
+        assertEquals("", media.single().licenseUrl)
+        assertEquals("", media.single().license)
+    }
+
+    @Test
+    fun licenseLinkParserRecognizesAnchorAndLinkElements() {
+        assertEquals(
+            "https://creativecommons.org/licenses/by/4.0/",
+            PublicWebMediaCatalog.extractLicenseLink(
+                """<a href="https://creativecommons.org/licenses/by/4.0/" rel="external license">CC BY</a>"""
+            )
+        )
+        assertEquals(
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+            PublicWebMediaCatalog.extractLicenseLink(
+                """<link rel="license" href="https://creativecommons.org/publicdomain/zero/1.0/">"""
+            )
+        )
+        assertNull(PublicWebMediaCatalog.extractLicenseLink("""<a href="https://example.org/">ordinary</a>"""))
+    }
+
     private fun isPublic(value: String): Boolean {
         val address = InetAddress.getByName(value)
         assertNotNull(address)
