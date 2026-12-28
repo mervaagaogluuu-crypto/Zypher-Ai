@@ -46,6 +46,35 @@ checks = {
         'item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")' in catalog,
     "robots policy cache is scoped by scheme, host and port":
         'URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()' in catalog,
+    "actual HTTP connections use a pinned OkHttp DNS result":
+        "PinnedHttpURLConnection" in catalog and ".dns(dns)" in catalog
+        and "pinnedAddresses" in catalog and "Proxy.NO_PROXY" in catalog,
+    "pinned HTTP adapter preserves normal TLS hostname verification":
+        "TLS still sees the original hostname" in catalog
+        and "followSslRedirects(false)" in catalog,
+    "all discovered redirects are revalidated and followed manually":
+        "normalizePublicUrl(uri.resolve(location).toString())" in catalog
+        and "redirects++ >= 5" in catalog,
+    "video candidates are probed for declared size before entering the queue":
+        "probeMediaSize(item.mediaUrl" in catalog and 'requestMethod = "HEAD"' in catalog
+        and 'Range" to "bytes=0-0"' in catalog and "sizeBytes = size" in catalog,
+    "unknown or oversized video candidates are rejected before ingestion":
+        "Videogröße nicht verifizierbar oder über dem Limit" in catalog
+        and "size?.takeIf { it in 1L..maxBytes }" in catalog,
+    "robots parser honors user-agent groups and Allow precedence":
+        'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
+        and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
+    "media URLs are checked against the media host robots policy":
+        "!isAllowedByRobots(mediaUrl)" in catalog,
+    "image ingestion no longer restricts public sources to Wikimedia":
+        "PublicWebMediaCatalog.openPublicConnection" in image
+        and "finalHost != \"wikimedia.org\"" not in image
+        and "endsWith(\".wikimedia.org\")" not in image,
+    "video ingestion uses the same pinned public connection":
+        "PublicWebMediaCatalog.openPublicConnection" in video,
+    "research crawling uses the same pinned public connection and robots parser":
+        "PublicWebMediaCatalog.openPublicConnection" in research
+        and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
 }
 
 failed = [name for name, passed in checks.items() if not passed]
