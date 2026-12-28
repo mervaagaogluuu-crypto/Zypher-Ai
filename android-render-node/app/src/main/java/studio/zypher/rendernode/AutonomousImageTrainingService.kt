@@ -29,6 +29,8 @@ internal class AutonomousImageTrainingService : Service() {
     private var thread: Thread? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val commonsRequestLock = Any()
+    private var lastCommonsRequestElapsed = 0L
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -186,22 +188,25 @@ internal class AutonomousImageTrainingService : Service() {
                 val restrictive = normalizedLicense.contains("NC") || normalizedLicense.contains("ND") ||
                     normalizedLicense.contains("NON-COMMERCIAL") || normalizedLicense.contains("NO DERIVATIVES")
                 val recognizedLicense = normalizedLicense.startsWith("CC0") ||
-                    normalizedLicense.matches(Regex("CC BY(-SA)? 2\\.0.*")) ||
-                    normalizedLicense.matches(Regex("CC BY(-SA)? 3\\.0.*")) ||
-                    normalizedLicense.matches(Regex("CC BY(-SA)? 4\\.0.*")) ||
+                    Regex("^CC BY(?:-SA)? (?:1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)(?:\\b|$)").containsMatchIn(normalizedLicense) ||
                     normalizedLicense.contains("PUBLIC DOMAIN")
                 val publicDomainVerified = normalizedLicense.contains("PUBLIC DOMAIN") &&
                     meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().equals("False", true)
                 val licenseNeedsAttribution = normalizedLicense.startsWith("CC BY")
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val attributionPresent = creator.isNotBlank()
+                val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val accepted = !restrictive && recognizedLicense &&
-                    (licenseUrl.startsWith("https://creativecommons.org/") || publicDomainVerified) &&
+                    ((normalizedLicenseUrl.startsWith("https://creativecommons.org/licenses/")) || publicDomainVerified) &&
                     (!licenseNeedsAttribution || attributionPresent)
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 if (!accepted || !imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
+                        .put("licenseShortName", license)
+                        .put("licenseUrl", normalizedLicenseUrl)
+                        .put("copyrighted", meta.optJSONObject("Copyrighted")?.optString("value").orEmpty())
+                        .put("creator", creator)
                         .put("reason", when {
                             !recognizedLicense -> "Lizenz nicht eindeutig erkannt"
                             restrictive -> "Nicht-kommerzielle oder nicht-abgeleitete Lizenz ausgeschlossen"
@@ -242,7 +247,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("sourcePage", "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title"), "UTF-8"))
                             .put("mediaUrl", imageUrl)
                             .put("license", license)
-                            .put("licenseUrl", licenseUrl)
+                            .put("licenseUrl", normalizedLicenseUrl)
                             .put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())
                             .put("creator", creator)
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
@@ -355,14 +360,47 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 12_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "ZypherAI/1.0 (on-device licensed media ingestion)")
+    private fun paceCommonsRequests() {
+        val waitMs = synchronized(commonsRequestLock) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val wait = (lastCommonsRequestElapsed + 1_500L - now).coerceAtLeast(0L)
+            lastCommonsRequestElapsed = now + wait
+            wait
         }
-        activeConnection = connection
+        if (waitMs > 0L) Thread.sleep(waitMs)
+    }
+
+    private fun openCommonsConnection(url: String, connectTimeout: Int, readTimeout: Int): HttpURLConnection {
+        var attempt = 0
+        while (true) {
+            if (cancelled.get()) throw InterruptedException("Commons-Anfrage wegen pausiertem Lernlauf abgebrochen.")
+            paceCommonsRequests()
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeout
+                readTimeout = readTimeout
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
+                setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public media ingestion; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
+            }
+            activeConnection = connection
+            val code = try { connection.responseCode } catch (error: Throwable) {
+                if (activeConnection === connection) activeConnection = null
+                connection.disconnect()
+                throw error
+            }
+            if (code !in setOf(429, 503)) return connection
+            val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+            if (activeConnection === connection) activeConnection = null
+            connection.disconnect()
+            if (attempt >= 3) throw IllegalStateException("Commons-Katalog HTTP $code nach $attempt Wiederholungen; Quelle wird für diesen Lauf zurückgestellt.")
+            val waitSeconds = (retryAfter ?: (2L shl attempt)).coerceIn(2L, 30L)
+            Thread.sleep(waitSeconds * 1_000L)
+            attempt++
+        }
+    }
+
+    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
+        val connection = openCommonsConnection(url, 8_000, 12_000)
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
@@ -400,12 +438,7 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun readText(url: String, maxBytes: Int): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 12_000
-            setRequestProperty("User-Agent", "ZypherAI/1.0")
-        }
-        activeConnection = connection
+        val connection = openCommonsConnection(url, 8_000, 12_000)
         try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Commons-Katalog HTTP ${connection.responseCode}")
             val output = java.io.ByteArrayOutputStream()
