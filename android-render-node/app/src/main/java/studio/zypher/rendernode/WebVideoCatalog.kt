@@ -131,15 +131,16 @@ internal object WebVideoCatalog {
                 readTimeout = 18_000
                 instanceFollowRedirects = false
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "ZypherAI/1.27.0 (public catalog discovery; Android on-device learner)")
+                setRequestProperty("User-Agent", "ZypherAI/1.38 (Android; public video catalog discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
+                setRequestProperty("Api-User-Agent", "ZypherAI/1.38 (Android; public video catalog discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)")
                 setRequestProperty("Accept", "application/json")
             }
             try {
                 val code = connection.responseCode
-                if (code == 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+                if (code in setOf(429, 503) && attempt < MAX_RATE_LIMIT_RETRIES) {
                     val retryAfterSeconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-                    val exponentialSeconds = 2L shl attempt
-                    val waitMs = ((retryAfterSeconds ?: exponentialSeconds).coerceIn(1L, MAX_RETRY_WAIT_SECONDS)) * 1_000L
+                    val exponentialSeconds = 3L shl attempt
+                    val waitMs = ((retryAfterSeconds ?: exponentialSeconds).coerceIn(2L, MAX_RETRY_WAIT_SECONDS)) * 1_000L
                     attempt += 1
                     connection.disconnect()
                     try {
@@ -151,7 +152,7 @@ internal object WebVideoCatalog {
                     continue
                 }
                 if (code !in 200..299) {
-                    if (code == 429) throw IllegalStateException("Katalogantwort HTTP 429 · Rate-Limit nach $attempt Wiederholungen; Quelle wird für diesen Lauf übersprungen.")
+                    if (code == 429 || code == 503) throw IllegalStateException("Katalogantwort HTTP $code · Rate-Limit/temporäre Überlastung nach $attempt Wiederholungen; Quelle wird für diesen Lauf übersprungen.")
                     throw IllegalStateException("Katalogantwort HTTP $code")
                 }
                 val bodyBytes = connection.inputStream.use { input ->
@@ -174,8 +175,8 @@ internal object WebVideoCatalog {
         }
     }
 
-    private const val MAX_RATE_LIMIT_RETRIES = 3
-    private const val MAX_RETRY_WAIT_SECONDS = 20L
+    private const val MAX_RATE_LIMIT_RETRIES = 4
+    private const val MAX_RETRY_WAIT_SECONDS = 60L
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
