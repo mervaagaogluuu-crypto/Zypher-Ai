@@ -320,46 +320,7 @@ internal object PublicWebMediaCatalog {
         return true
     }
 
-    private class PinnedTlsSocketFactory(
-        private val host: String,
-        private val addresses: List<InetAddress>,
-        private val connectTimeoutMs: Int
-    ) : SSLSocketFactory() {
-        private val delegate = HttpsURLConnection.getDefaultSSLSocketFactory()
-        private fun connectPinned(port: Int, bindHost: InetAddress? = null, bindPort: Int = 0): Socket {
-            var last: IOException? = null
-            for (address in addresses) {
-                try {
-                    return Socket().apply {
-                        if (bindHost != null) bind(InetSocketAddress(bindHost, bindPort))
-                        connect(InetSocketAddress(address, port), connectTimeoutMs)
-                    }
-                } catch (error: IOException) { last = error }
-            }
-            throw last ?: IOException("Keine geprüfte öffentliche DNS-Adresse erreichbar.")
-        }
-        private fun layer(socket: Socket, peerHost: String, port: Int, autoClose: Boolean): Socket =
-            delegate.createSocket(socket, peerHost, port, autoClose)
-        override fun createSocket(host: String, port: Int): Socket = layer(connectPinned(port), host, port, true)
-        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-            layer(connectPinned(port, localHost, localPort), host, port, true)
-        override fun createSocket(address: InetAddress, port: Int): Socket {
-            require(address in addresses) { "Ungeprüfte Zieladresse blockiert." }
-            return layer(Socket().apply { connect(InetSocketAddress(address, port), connectTimeoutMs) }, host, port, true)
-        }
-        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket {
-            require(address in addresses) { "Ungeprüfte Zieladresse blockiert." }
-            return layer(Socket().apply {
-                bind(InetSocketAddress(localAddress, localPort))
-                connect(InetSocketAddress(address, port), connectTimeoutMs)
-            }, host, port, true)
-        }
-        override fun createSocket(socket: Socket, host: String, port: Int, autoClose: Boolean): Socket =
-            layer(socket, host, port, autoClose)
-        override fun createSocket(): Socket = throw IOException("Ungebundener TLS-Socket ist nicht erlaubt.")
-        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
-        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
-    }
+
     fun discoverImages(filesDir: File, maxCandidates: Int = 500): Discovery<JSONObject> {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
         return Discovery(crawl.items.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
