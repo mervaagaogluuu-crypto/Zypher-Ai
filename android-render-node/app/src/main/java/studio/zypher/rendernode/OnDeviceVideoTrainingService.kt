@@ -810,8 +810,8 @@ class OnDeviceVideoTrainingService : Service() {
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
             checkStreamingStorage(allowMobileData)
-            val candidates = try {
-                WebVideoCatalog.discover(10, page, maxVideoBytes)
+            val discovery = try {
+                PublicWebMediaCatalog.discoverVideos(filesDir, pageBudget = 10, maxFileBytes = maxVideoBytes)
             } catch (error: Throwable) {
                 val message = error.message ?: error.javaClass.simpleName
                 if (message.contains("HTTP 429", true) || message.contains("HTTP 503", true) ||
@@ -825,8 +825,27 @@ class OnDeviceVideoTrainingService : Service() {
                 }
                 throw error
             }
-            prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + 1)
-                .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size).apply()
+            val candidates = discovery.candidates
+            prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + discovery.pagesVisited)
+                .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size)
+                .putInt("autonomous_catalog_links_queued", prefs.getInt("autonomous_catalog_links_queued", 0) + discovery.linksQueued)
+                .putInt("autonomous_catalog_frontier_remaining", discovery.remainingFrontier).apply()
+            if (discovery.errors.isNotEmpty()) {
+                discovery.errors.take(20).forEach { error ->
+                    failureDetails.put(JSONObject().put("source", "Public web").put("message", error))
+                }
+            }
+            if (discovery.rateLimited) {
+                sourceRateLimited = true
+                lastFailure = "Öffentliche Quelle drosselt Zypher; die gespeicherte Frontier bleibt für den nächsten Lauf erhalten."
+                update("Videoquelle vorübergehend gedrosselt", lastFailure, 10, "running")
+                break
+            }
+            if (discovery.bootstrapRequired) {
+                lastFailure = "Keine öffentlichen Startquellen hinterlegt. Unter Training zuerst öffentliche HTTPS-Startseiten hinzufügen."
+                prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
+                break
+            }
             if (candidates.isEmpty()) {
                 emptyPages++
                 page++
