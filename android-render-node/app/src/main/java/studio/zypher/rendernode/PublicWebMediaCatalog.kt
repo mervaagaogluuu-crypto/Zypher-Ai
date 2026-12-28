@@ -20,6 +20,9 @@ import javax.net.ssl.X509TrustManager
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.Date
+import java.util.TimeZone
+import java.text.SimpleDateFormat
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -159,13 +162,13 @@ internal object PublicWebMediaCatalog {
                 continue
             }
             if (code in setOf(429, 503) && retries < 3) {
-                val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-                val waitSeconds = (retryAfter ?: (2L shl retries)).coerceIn(2L, 30L)
+                val retryAfterMs = retryAfterDelayMs(connection.getHeaderField("Retry-After"))
+                val waitMs = (retryAfterMs ?: ((2L shl retries) * 1_000L)).coerceIn(2_000L, 300_000L)
                 activeConnections.remove(connection)
                 onConnection(null)
                 connection.disconnect()
                 retries++
-                try { Thread.sleep(waitSeconds * 1_000L) } catch (interrupted: InterruptedException) {
+                try { Thread.sleep(waitMs) } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw interrupted
                 }
@@ -173,6 +176,25 @@ internal object PublicWebMediaCatalog {
             }
             return connection
         }
+    }
+
+    internal fun retryAfterDelayMs(header: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+        val value = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        value.toLongOrNull()?.let { seconds ->
+            if (seconds < 0L) return null
+            return if (seconds > Long.MAX_VALUE / 1_000L) Long.MAX_VALUE else seconds * 1_000L
+        }
+        val formatter = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("GMT")
+        }
+        val retryAt = runCatching { formatter.parse(value)?.time }.getOrNull() ?: return null
+        return (retryAt - nowMs).coerceAtLeast(0L)
+    }
+
+    private fun isRateLimited(error: Throwable): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("HTTP 429", true) || message.contains("HTTP 503", true)
     }
 
     private fun newPinnedConnection(rawUrl: String, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
@@ -410,8 +432,11 @@ internal object PublicWebMediaCatalog {
                 val size = connection.contentLengthLong
                 if (size in 1L..maxBytes) return size
                 if (size > maxBytes) return null
+            } else if (code in setOf(429, 503)) {
+                throw IOException("HTTP $code · Quelle hat Zypher gedrosselt.")
             } else if (code !in setOf(405, 501)) return null
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            if (isRateLimited(error)) throw error
             // Try a bounded one-byte range probe when HEAD is unsupported.
         } finally {
             connection?.let(::disconnectPublicConnection)
@@ -424,7 +449,8 @@ internal object PublicWebMediaCatalog {
             val total = Regex("(?i)^bytes\\s+0-0/(\\d+)$").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
             val size = total ?: if (connection.responseCode == 200) connection.contentLengthLong else null
             return size?.takeIf { it in 1L..maxBytes }
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            if (isRateLimited(error)) throw error
             return null
         } finally {
             connection?.let(::disconnectPublicConnection)
