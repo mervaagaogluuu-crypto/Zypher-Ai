@@ -106,6 +106,8 @@ internal class AutonomousImageTrainingService : Service() {
         var totalOptimizerUpdates = 0L
         var imageParameterCount = 0
         var maxChangedParameters = 0
+        var trainingEligibleSources = 0
+        var licenseReviewOpen = 0
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
@@ -164,6 +166,7 @@ internal class AutonomousImageTrainingService : Service() {
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
             var lastFrontierRemaining = discovery.remainingFrontier
+            val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
             var anyRateLimited = discovery.rateLimited
             while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
@@ -182,6 +185,7 @@ internal class AutonomousImageTrainingService : Service() {
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                    allDiscoveryErrors.addAll(discovery.errors)
                     candidates = discovery.candidates
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
@@ -234,6 +238,10 @@ internal class AutonomousImageTrainingService : Service() {
                     reports.put(JSONObject().put("outcome", "skipped")
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
+                        .put("skipCategory", "missing_media_metadata")
+                        .put("downloadStatus", "not_started")
+                        .put("mimeType", "unbekannt")
+                        .put("resolution", "unbekannt")
                         .put("reason", "Keine abrufbaren Bildinformationen in diesem Treffer"))
                     publishProgress(index)
                     continue
@@ -261,6 +269,8 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
                         .put("height", info.optInt("thumbheight", info.optInt("height", 0)))
                         .put("resolution", "${info.optInt("thumbwidth", info.optInt("width", 0))}x${info.optInt("thumbheight", info.optInt("height", 0))}")
+                        .put("skipCategory", if (imageUrl in seen) "duplicate_url" else "invalid_or_non_public_url")
+                        .put("downloadStatus", "not_started")
                         .put("reason", if (imageUrl in seen) "Quelle bereits bekannt" else "Ungültige oder nicht öffentliche Medien-URL"))
                     publishProgress(index)
                     continue
@@ -345,6 +355,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("width", imageWidth)
                             .put("height", imageHeight)
                             .put("resolution", "${imageWidth}x${imageHeight}")
+                            .put("skipCategory", "duplicate_content")
+                            .put("downloadStatus", "downloaded_and_decoded")
                             .put("reason", "Bildinhalt anhand SHA-256 bereits bekannt"))
                         publishProgress(index)
                         continue
@@ -377,6 +389,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("creator", creator)
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
                             .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
+                            .put("licenseReviewStatus", if (license.isBlank() || normalizedLicenseUrl.isBlank()) "open" else "metadata_present")
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
                             .put("mimeType", imageMime)
@@ -391,6 +404,8 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        trainingEligibleSources++
+                        if (license.isBlank() || normalizedLicenseUrl.isBlank()) licenseReviewOpen++
                         prefs.edit().putInt("images_processed", processed).apply()
                     } finally {
                         bitmap.recycle()
@@ -411,7 +426,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("width", imageWidth)
                             .put("height", imageHeight)
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
-                            .put("skipCategory", "unsupported_or_not_publicly_downloadable")
+                            .put("skipCategory", classifyImageSkip(error))
                             .put("reason", error.message ?: "Bildformat oder Quelle nicht verwendbar"))
                     } else if (error is InterruptedException && cancelled.get()) {
                         reports.put(JSONObject().put("outcome", "not_attempted")
@@ -491,6 +506,21 @@ internal class AutonomousImageTrainingService : Service() {
             val candidateOutcomesRecorded = (0 until reports.length()).count {
                 reports.optJSONObject(it)?.has("outcome") == true
             }
+            val skipReasonCounts = JSONObject()
+            val failureTypeCounts = JSONObject()
+            for (index in 0 until reports.length()) {
+                val item = reports.optJSONObject(index) ?: continue
+                when (item.optString("outcome")) {
+                    "skipped" -> {
+                        val category = item.optString("skipCategory").ifBlank { "unspecified" }
+                        skipReasonCounts.put(category, skipReasonCounts.optInt(category, 0) + 1)
+                    }
+                    "failed" -> {
+                        val category = item.optString("errorType").ifBlank { "unknown" }
+                        failureTypeCounts.put(category, failureTypeCounts.optInt(category, 0) + 1)
+                    }
+                }
+            }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
                 .put("discoveryPagesVisited", totalDiscoveryPages)
@@ -498,7 +528,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryFrontierRemaining", lastFrontierRemaining)
                 .put("discoveryRateLimited", anyRateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
-                .put("discoveryErrors", JSONArray(discovery.errors))
+                .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", discovery.bootstrapSource)
@@ -506,6 +536,11 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("trainingEligibleSources", trainingEligibleSources)
+                .put("licenseReviewOpen", licenseReviewOpen)
+                .put("skipReasonCounts", skipReasonCounts)
+                .put("failureTypeCounts", failureTypeCounts)
+                .put("discoveryErrorCount", allDiscoveryErrors.size)
                 .put("trainingSteps", totalTrainingSteps)
                 .put("optimizerUpdates", totalOptimizerUpdates)
                 .put("parameterCount", imageParameterCount)
@@ -516,7 +551,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("modelSha256", latestModelHash)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
-                .put("discoveryErrors", JSONArray(discovery.errors))
+                .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
                 .put("completionReason", completionReason)
@@ -527,9 +562,7 @@ internal class AutonomousImageTrainingService : Service() {
             val firstImageFailure = (0 until reports.length()).asSequence()
                 .mapNotNull { reports.optJSONObject(it) }
                 .firstOrNull { it.optString("outcome") == "failed" }
-            val diagnosticLastError = if (processed == 0 && firstImageFailure != null) {
-                firstImageFailure.optString("error", "Bildverarbeitung fehlgeschlagen")
-            } else ""
+            val diagnosticLastError = firstImageFailure?.optString("error", "Bildverarbeitung fehlgeschlagen").orEmpty()
             prefs.edit().putString("latest_report_path", reportFile.absolutePath)
                 .putString("latest_report", report.toString()).putString("status", status)
                 .putString("last_error", diagnosticLastError)
@@ -782,6 +815,21 @@ internal class AutonomousImageTrainingService : Service() {
             .put("reason", reason)
     }
 
+    private fun classifyImageSkip(error: Throwable): String {
+        val message = (error.message ?: "").lowercase(Locale.ROOT)
+        return when {
+            message.contains("robots.txt") -> "robots_disallowed"
+            message.contains("http 401") || message.contains("http 403") || message.contains("http 404") ||
+                message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
+            message.contains("bereits bekannt") -> "duplicate"
+            message.contains("überschreitet") || message.contains("datei-limit") -> "size_limit"
+            message.contains("svg") || message.contains("tiff") || message.contains("icon") -> "unsupported_format"
+            message.contains("mime") || message.contains("rasterbild") -> "unsupported_mime"
+            message.contains("bildheader") || message.contains("dekodierbar") || message.contains("decoder") -> "decode_failed"
+            else -> "not_usable"
+        }
+    }
+
     private fun classifyImageFailure(error: Throwable): String {
         val message = (error.message ?: "").lowercase(Locale.ROOT)
         return when {
@@ -789,10 +837,14 @@ internal class AutonomousImageTrainingService : Service() {
             error is OutOfMemoryError -> "memory"
             message.contains("http ") || message.contains("http-") -> "http"
             message.contains("timeout") || message.contains("timed out") -> "timeout"
-            message.contains("dns") || message.contains("unknownhost") || message.contains("unable to resolve") -> "dns"
+            message.contains("unknownhost") || message.contains("unable to resolve") || message.contains("dns") -> "dns"
             message.contains("bildformat") || message.contains("bildheader") || message.contains("decode") -> "decode"
             message.contains("speicher") || message.contains("storage") -> "storage"
             message.contains("network") || message.contains("netzwerk") || message.contains("connection") -> "network"
+            error is java.net.SocketTimeoutException -> "timeout"
+            error is java.net.UnknownHostException -> "dns"
+            error is java.net.ConnectException -> "connection"
+            error is java.io.IOException -> "io"
             else -> error.javaClass.simpleName.ifBlank { "unknown" }
         }
     }
