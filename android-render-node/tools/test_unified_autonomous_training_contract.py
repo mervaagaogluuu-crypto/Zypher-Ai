@@ -87,7 +87,7 @@ def main() -> None:
         "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
         "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })",
-        'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")',
+        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
@@ -104,7 +104,10 @@ def main() -> None:
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
-    assert "if (shouldStop()) throw InterruptedException" in image_download, "manual cancellation must still interrupt an active image download"
+    assert "if (shouldStop())" not in image_download, "manual stop must drain the active image file"
+    assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
+    stop_block = IMAGE[IMAGE.index('if (intent?.action == ACTION_STOP)'):IMAGE.index('if (intent?.action == ACTION_START)')]
+    assert "thread?.interrupt()" not in stop_block and "activeConnection?.disconnect()" not in stop_block, "manual stop must not destroy active image work"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
