@@ -20,9 +20,9 @@ checks = {
     # complete call chain instead of requiring duplicate guards in the caller.
     "robots.txt disallow rules are respected": (
         "PublicWebMediaCatalog.openPublicConnection(" in source
-        and "fun isAllowedByRobots(address: String)" in catalog
-        and "if (!isAllowedByRobots(current))" in catalog
-        and 'fetchText("$origin/robots.txt", checkRobots = false)' in catalog
+        and "fun isAllowedByRobots(address: String, shouldStop:" in catalog
+        and "if (!isAllowedByRobots(current, shouldStop))" in catalog
+        and 'fetchText("$origin/robots.txt", checkRobots = false, shouldStop = shouldStop)' in catalog
         and 'key == "disallow"' in catalog
     ),
     "private and local network destinations are blocked": (
