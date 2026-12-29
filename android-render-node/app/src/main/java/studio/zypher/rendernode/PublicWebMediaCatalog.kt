@@ -94,6 +94,43 @@ internal object PublicWebMediaCatalog {
      * Each worker owns its own query cursor, engine history and durable result cache.
      */
     private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
+    private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
+    private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
+
+    /**
+     * Discover independent SearXNG search instances from the public live-status
+     * directory. This is an additional bootstrap path, not a content-domain
+     * allowlist; instances are still checked by the normal public-HTTPS policy.
+     */
+    private fun discoverDirectorySearchProviders(
+        state: JSONObject,
+        providers: MutableList<SearchProvider>,
+        shouldStop: () -> Boolean
+    ) {
+        val now = System.currentTimeMillis()
+        val lastChecked = state.optLong("providerDirectoryCheckedAtEpochMs", 0L)
+        if (now - lastChecked < SEARCH_PROVIDER_DIRECTORY_REFRESH_MS || shouldStop()) return
+        val body = runCatching { fetchText(SEARCH_PROVIDER_DIRECTORY_URL, shouldStop = shouldStop) }.getOrNull()
+            ?: return
+        val instances = runCatching { JSONObject(body).optJSONObject("instances") }.getOrNull() ?: return
+        var discovered = 0
+        val keys = instances.keys()
+        while (keys.hasNext() && !shouldStop()) {
+            val instanceUrl = keys.next()
+            val item = instances.optJSONObject(instanceUrl) ?: continue
+            val http = item.optJSONObject("http") ?: continue
+            if (http.optInt("status_code", -1) != 200 || !http.isNull("error")) continue
+            if ((item.optJSONArray("comments")?.length() ?: 0) > 0) continue
+            val base = normalizePublicUrl(instanceUrl) ?: continue
+            val template = base.trimEnd('/') + "/search?q={searchTerms}"
+            if (providers.any { it.template == template }) continue
+            providers += SearchProvider("searxng-" + sha256(base).take(20), template, SEARCH_PROVIDER_DIRECTORY_URL)
+            discovered++
+        }
+        state.put("providerDirectoryCheckedAtEpochMs", now)
+            .put("providerDirectoryLastDiscovered", discovered)
+    }
+
     private fun defaultSearchProviders() = listOf(
         SearchProvider("ddg-html", "https://html.duckduckgo.com/html/?q={searchTerms}"),
         SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50")
@@ -176,6 +213,7 @@ internal object PublicWebMediaCatalog {
         val urls = linkedSetOf<String>()
         (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
         val providers = loadSearchProviders(state)
+        discoverDirectorySearchProviders(state, providers, shouldStop)
         val history = state.optJSONArray("searchHistory") ?: JSONArray()
         val seen = linkedSetOf<String>()
         state.optJSONArray("seenQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { seen += it } }
