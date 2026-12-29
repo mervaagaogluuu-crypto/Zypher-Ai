@@ -707,6 +707,109 @@ class MainActivity : Activity() {
         refreshOnDeviceStatus()
     }
 
+
+    /**
+     * Shows the actual source records emitted by the three independent workers.
+     * Search history and download outcomes are read from run-scoped reports, never inferred.
+     */
+    private fun showTrainingSourceHistory() {
+        val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+        val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        fun json(raw: String?): JSONObject = runCatching { JSONObject(raw ?: "{}") }.getOrElse { JSONObject() }
+        fun array(value: JSONObject, key: String): JSONArray = value.optJSONArray(key) ?: JSONArray()
+        fun appendEntries(out: StringBuilder, entries: JSONArray, emptyLabel: String) {
+            if (entries.length() == 0) {
+                out.append("  ").append(emptyLabel).append("\\n")
+                return
+            }
+            for (index in 0 until entries.length()) {
+                val item = entries.optJSONObject(index) ?: continue
+                val title = item.optString("title").ifBlank { item.optString("name") }
+                    .ifBlank { item.optString("id").ifBlank { "Eintrag ${index + 1}" } }
+                val status = item.optString("outcome").ifBlank {
+                    item.optString("processingStatus").ifBlank { item.optString("status") }
+                }.ifBlank { if (item.has("error")) "Fehler" else "gefunden" }
+                val url = item.optString("sourcePage").ifBlank { item.optString("url") }
+                    .ifBlank { item.optString("mediaUrl") }
+                val reason = item.optString("reason").ifBlank {
+                    item.optString("error").ifBlank { item.optString("message") }
+                }
+                val bytes = item.optLong("downloadedBytes", item.optLong("fileBytes", 0L))
+                out.append("  • ").append(title.take(180)).append("\\n")
+                    .append("    Status: ").append(status).append("\\n")
+                if (url.isNotBlank()) out.append("    URL: ").append(url.take(500)).append("\\n")
+                if (bytes > 0L) out.append("    Größe: ").append(String.format(Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0))).append("\\n")
+                val license = item.optString("license").ifBlank { item.optString("licenseShortName") }
+                if (license.isNotBlank()) out.append("    Lizenz: ").append(license.take(160)).append("\\n")
+                if (reason.isNotBlank()) out.append("    Hinweis: ").append(reason.take(320)).append("\\n")
+            }
+        }
+        val imageReport = json(imagePrefs.getString("latest_report", "{}"))
+        val videoReport = json(videoPrefs.getString("autonomous_training_latest_report", "{}"))
+        val researchReport = json(researchPrefs.getString("latest_report", "{}"))
+        val out = StringBuilder()
+        out.append("BILDLERNEN\\n")
+            .append("Gefunden: ").append(imageReport.optInt("candidatesFound", imagePrefs.getInt("images_candidates_found", 0)))
+            .append(" · verarbeitet: ").append(imageReport.optInt("imagesProcessed", imagePrefs.getInt("images_processed", 0)))
+            .append(" · übersprungen: ").append(imageReport.optInt("imagesSkipped", imagePrefs.getInt("images_skipped", 0)))
+            .append(" · Fehler: ").append(imageReport.optInt("imagesFailed", imagePrefs.getInt("images_failed", 0))).append("\\n")
+            .append("Suchseiten: ").append(imageReport.optInt("discoveryPagesVisited", imagePrefs.getInt("images_discovery_pages_visited", 0)))
+            .append(" · Rest-Warteschlange: ").append(imageReport.optInt("discoveryFrontierRemaining", imagePrefs.getInt("images_discovery_frontier_remaining", 0))).append("\\n")
+        val imageBootstrap = imageReport.optString("bootstrapSource")
+        if (imageBootstrap.isNotBlank()) out.append("Index-Nachweis: ").append(imageBootstrap).append(" · Seite ").append(imageReport.optInt("bootstrapPage", -1)).append("\\n")
+        appendEntries(out, array(imageReport, "items"), "Noch keine Bildquellen protokolliert.")
+        out.append("\\nVIDEOLERNEN\\n")
+            .append("Gefunden: ").append(videoReport.optInt("catalog_candidates_found", videoPrefs.getInt("autonomous_catalog_candidates_found", 0)))
+            .append(" · gelernt: ").append(videoReport.optInt("videos_trained", videoPrefs.getInt("autonomous_videos_trained", 0)))
+            .append(" · übersprungen: ").append(videoReport.optInt("videos_skipped", videoPrefs.getInt("autonomous_videos_skipped", 0)))
+            .append(" · Fehler: ").append(videoReport.optInt("failures", videoPrefs.getInt("autonomous_videos_failed", 0))).append("\\n")
+            .append("Suchseiten: ").append(videoReport.optInt("catalog_search_pages", videoPrefs.getInt("autonomous_catalog_search_pages", 0)))
+            .append(" · Downloads: ").append(videoReport.optInt("download_attempts", videoPrefs.getInt("autonomous_download_attempts", 0))).append("\\n")
+        val videoRecords = runCatching { JSONArray(videoPrefs.getString("web_catalog_records", "[]") ?: "[]") }.getOrElse { JSONArray() }
+        appendEntries(out, videoRecords, "Noch keine Videoquellen protokolliert.")
+        val videoFailures = array(videoReport, "failure_details")
+        if (videoFailures.length() > 0) {
+            out.append("Video-Fehler\\n")
+            appendEntries(out, videoFailures, "")
+        }
+        out.append("\\nKI-FORSCHUNG\\n")
+            .append("Gefunden: ").append(researchReport.optInt("sourcesFound", researchPrefs.getInt("sources_found", 0)))
+            .append(" · geprüft: ").append(researchReport.optInt("sourcesReviewed", researchPrefs.getInt("sources_reviewed", 0)))
+            .append(" · abgelehnt: ").append(researchReport.optInt("sourcesRejected", researchPrefs.getInt("sources_rejected", 0)))
+            .append(" · Wissenseinträge: ").append(researchReport.optLong("knowledgeRecordsSaved", 0L)).append("\\n")
+        appendEntries(out, array(researchReport, "sources"), "Noch keine Forschungsquellen protokolliert.")
+        val known = array(researchReport, "alreadyKnownSources")
+        if (known.length() > 0) {
+            out.append("Bereits bekannte Quellen\\n")
+            appendEntries(out, known, "")
+        }
+        val researchErrors = array(researchReport, "errors")
+        if (researchErrors.length() > 0) {
+            out.append("Forschungsfehler\\n")
+            for (index in 0 until minOf(researchErrors.length(), 30)) {
+                out.append("  • ").append(researchErrors.optString(index).take(320)).append("\\n")
+            }
+        }
+        val body = android.widget.TextView(this).apply {
+            text = out.toString()
+            textSize = 12f
+            setTextColor(0xFFE6EDF7.toInt())
+            setPadding(24, 16, 24, 16)
+            autoLinkMask = android.text.util.Linkify.WEB_URLS
+            setLinkTextColor(0xFF8AB4F8.toInt())
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(body)
+            isFillViewport = false
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Quellen & Lernverlauf")
+            .setView(scroll)
+            .setPositiveButton("Schließen", null)
+            .show()
+    }
+
     private fun buildDashboard() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1007,34 +1110,8 @@ class MainActivity : Activity() {
         val trainingStorage = text("Downloadbudget: wird je Lernbereich berechnet", 12f, 0xFF9BAAC0.toInt())
         trainingStorageView = trainingStorage
 
-        onDeviceCard.addView(action("ÖFFENTLICHE STARTQUELLEN VERWALTEN") {
-            val editor = android.widget.EditText(this).apply {
-                setText(PublicWebMediaCatalog.loadSeeds(filesDir).joinToString("\n"))
-                hint = "https://example.org/public-catalog\nEine öffentliche HTTPS-Startseite pro Zeile"
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                    android.text.InputType.TYPE_TEXT_VARIATION_URI
-                minLines = 4
-                maxLines = 8
-                setPadding(dp(16), dp(12), dp(16), dp(12))
-            }
-            AlertDialog.Builder(this)
-                .setTitle("Provider-neutrale Startquellen")
-                .setMessage("Füge öffentliche HTTPS-Such- oder Katalogseiten ein. Zypher folgt erlaubten Links selbstständig. Keine Zugangsdaten, privaten Adressen oder geschützten Inhalte. Unklare Lizenzen werden nicht zum Lernen verwendet.")
-                .setView(editor)
-                .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Quellen speichern") { _, _ ->
-                    runCatching { PublicWebMediaCatalog.saveSeeds(filesDir, editor.text.toString()) }
-                        .onSuccess { count ->
-                            trainingStatus.text = "$count öffentliche Startquellen gespeichert."
-                            trainingDetail.text = "Forschung, Bildlernen und Videolernen verwenden dieselbe neutrale Startliste."
-                        }
-                        .onFailure { error ->
-                            AlertDialog.Builder(this).setTitle("Quellen nicht gespeichert")
-                                .setMessage(error.message ?: "Ungültige Startquelle.")
-                                .setPositiveButton("Schließen", null).show()
-                        }
-                }
-                .show()
+        onDeviceCard.addView(action("QUELLEN & LERNVERLAUF ANZEIGEN") {
+            showTrainingSourceHistory()
         })
 
         fun addTrainingStartButton(label: String, runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
