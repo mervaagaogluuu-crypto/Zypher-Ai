@@ -223,7 +223,7 @@ internal object PublicWebMediaCatalog {
             state.put("queryCursor", cursor).put("generatedQueryOrdinal", ordinal)
                 .put("pendingQueries", JSONArray().apply { pending.forEach { put(it) } })
                 .put("seenQueries", JSONArray().apply { seen.forEach { put(it) } })
-                .put("searchHistory", trimJsonArray(history, 300)).put("providerCooldowns", cooldowns)
+                .put("searchHistory", history).put("providerCooldowns", cooldowns)
                 .put("updatedAtEpochMs", System.currentTimeMillis())
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
@@ -293,14 +293,48 @@ internal object PublicWebMediaCatalog {
             var raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
             if (raw.isBlank()) continue
             raw = decodeHtml(raw)
-            raw = when (providerId) { "ddg-html" -> unwrapDuckDuckGoRedirect(raw); "bing-html" -> unwrapBingRedirect(raw); else -> raw }
             val absolute = runCatching { URI(searchUrl).resolve(raw).toString() }.getOrNull() ?: continue
-            val normalized = normalizePublicUrl(absolute) ?: continue
+            val unwrapped = unwrapSearchRedirect(absolute, searchHost)
+            val normalized = normalizePublicUrl(unwrapped) ?: continue
             val host = runCatching { URI(normalized).host.lowercase(Locale.ROOT) }.getOrDefault("")
             if (host == searchHost || host == "localhost" || host.endsWith(".localhost")) continue
             found += normalized
         }
         return found.toList()
+    }
+
+    /**
+     * Provider-neutral redirect handling for common OpenSearch result wrappers.
+     * No provider ID or vendor-specific extractor is required: inspect standard
+     * redirect parameter names and unwrap only links hosted by the search provider.
+     */
+    internal fun unwrapSearchRedirect(raw: String, providerHost: String): String {
+        return runCatching {
+            val uri = URI(raw)
+            val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+            if (host != providerHost.lowercase(Locale.ROOT)) return@runCatching raw
+            val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
+                val key = part.substringBefore("=").lowercase(Locale.ROOT)
+                val value = part.substringAfter("=", "")
+                if (key.isBlank() || value.isBlank()) null else key to value
+            }.toMap()
+            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")
+            for (key in keys) {
+                val encoded = params[key] ?: continue
+                val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+                if (decoded.startsWith("http://", true) || decoded.startsWith("https://", true)) return@runCatching decoded
+                if (key == "u" && decoded.startsWith("a1") && decoded.length > 2) {
+                    val payload = decoded.substring(2)
+                    val value = runCatching {
+                        String(java.util.Base64.getUrlDecoder().decode(payload), StandardCharsets.UTF_8)
+                    }.getOrNull()
+                    if (!value.isNullOrBlank() && (value.startsWith("http://", true) || value.startsWith("https://", true))) {
+                        return@runCatching value
+                    }
+                }
+            }
+            raw
+        }.getOrDefault(raw)
     }
 
     /** Resolve public search-engine tracking URLs before applying the crawler URL policy. */
@@ -647,7 +681,7 @@ internal object PublicWebMediaCatalog {
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceAtLeast(1),
-            maxCandidates = 500, mediaKind = "video", shouldStop = shouldStop)
+            maxCandidates = Int.MAX_VALUE, mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
             if (shouldStop()) return@mapNotNull null
