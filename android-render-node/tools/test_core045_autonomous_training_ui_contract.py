@@ -16,6 +16,12 @@ for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("ima
     assert label in activity
 assert 'getString(reportKey, "")' in activity
 assert 'compactLearningReport(label, prefsName, report)' in activity
+assert 'addLearningDetailsButton(trainingTabPages["research"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["images"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["video"]!!' in activity
+assert 'action("Quellen- & Fehlerdetails")' in activity
+assert 'prefs.getLong("knowledge_records_saved", 0L)' in activity
+assert 'prefs.getInt("knowledge_records_saved", 0)' not in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
