@@ -735,7 +735,7 @@ internal object PublicWebMediaCatalog {
         val rejectedByRobots = mutableListOf<String>()
         val candidates = crawl.items.asSequence()
             .filter { item ->
-                if (shouldStop() || item.mediaUrl in excludedMediaUrls) false
+                if (shouldStop() || item.mediaUrl in excludedMediaUrls || isDecorativeImageUrl(item.mediaUrl)) false
                 else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
                     if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
                     false
