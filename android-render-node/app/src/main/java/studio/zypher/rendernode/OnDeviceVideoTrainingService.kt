@@ -235,7 +235,6 @@ class OnDeviceVideoTrainingService : Service() {
                     learner.beginClip()
                     for (i in 0 until count) {
                         if (cancelled.get()) throw InterruptedException("Streaming pausiert")
-                        if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                         val timeUs = ((durationMs - 1L).coerceAtLeast(1L) * 1000L * i / (count - 1).coerceAtLeast(1))
                         var bitmap: Bitmap? = null
                         for (option in options) {
@@ -1425,7 +1424,7 @@ class OnDeviceVideoTrainingService : Service() {
                     current = trackConnection(connection)
                 }
             },
-            shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime },
+            shouldStop = { cancelled.get() },
             requestHeaders = requestHeaders
         )
     }
@@ -1554,7 +1553,6 @@ class OnDeviceVideoTrainingService : Service() {
                         var total = 0L
                         while (true) {
                             if (cancelled.get()) throw InterruptedException("Webvideo-Download pausiert")
-                            if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
@@ -1659,7 +1657,6 @@ class OnDeviceVideoTrainingService : Service() {
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         if (cancelled.get()) throw InterruptedException("Lokaler Videoimport pausiert")
-                        if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()
                         val count = source.read(buffer)
                         if (count < 0) break
                         val importLimit = if (catalogCandidate != null) autonomousMaxVideoBytes else MAX_VIDEO_FILE_BYTES
