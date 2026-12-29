@@ -128,7 +128,7 @@ checks = {
             'val downloadProgressView = if (key == "images")',
             'views.activity?.text = currentImageLine',
             'views.downloadProgress?.apply',
-            '"Quelle $currentImageIndex / $currentImageTotal:"',
+            '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle ·',
             'Optimizer-Updates: $imageOptimizerUpdates',
             'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
         )),
