@@ -10,16 +10,17 @@ research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
-# Training exposes only the three independent learning actions and model status.
-for label in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen"',
-              'addLearningButton("Videolernen"', 'action("Modellstatus")'):
+# Training exposes exactly three independent learning tabs.
+for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
+              'addTrainingTab("video", "Video lernen")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
 assert 'compactLearningReport(label, prefsName, report)' in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
-assert "durationSlider" in activity
+assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'val selectedMinutes = 5' in activity
 assert "Mobile Daten erlauben" in activity
 
 # Overnight automation is disabled and any legacy alarms are cancelled.
@@ -29,25 +30,28 @@ assert "NightRunCoordinator.startManual(" in activity
 assert "AKTIVES LERNEN ÜBER NACHT" not in activity
 assert "00:00 bis 06:00" not in activity
 
-# Live run panel is visible on the Training page and has a real coordinator-backed abort action.
-for required in (
-    'LIVE-LAUFÜBERSICHT',
-    'trainingElapsedView = text("Laufzeit:',
-    'trainingProgressView = ProgressBar(',
-    'UnifiedAutonomousTrainingCoordinator.stop(this)',
-    'trainingStopButtonView?.visibility',
-    'Zuletzt gefundene Quellen:',
-    'Aktivität:',
-    'Temporär gelöscht:',
-    'Downloads: Video',
-):
-    assert required in activity, required
-
-# Research and image workers publish source names and download phases while running.
-assert 'zuletzt gefunden: $recentSources' in research_engine
-assert 'putString("last_source_title", recentSources)' in research_service
-assert 'putString("last_source_title", sourceTitle)' in image_service
-assert 'wird heruntergeladen: $sourceTitle' in image_service
+# Live tabs intentionally expose only file count, downloaded size and temporary cleanup.
+assert 'Zuletzt gefundene Quellen:' not in activity
+assert 'Aktivität:' not in activity
+assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
+assert 'catch (failure: Throwable)' in activity
+assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'runVideo = false, runResearch = true, runImages = false' in activity
+assert 'runVideo = false, runResearch = false, runImages = true' in activity
+assert 'runVideo = true, runResearch = false, runImages = false' in activity
+assert 'fun hasActiveUnifiedRun(): Boolean' in activity
+assert 'Bitte erst den laufenden Bereich abschließen oder abbrechen.' in activity
+assert 'Ein anderer Trainingsbereich läuft bereits.' in activity
+assert 'val videoFiles = fileCount(video, "autonomous_videos_trained", 0)' in activity
+assert 'val imageFiles = fileCount(image, "images_processed", 0)' in activity
+assert 'val researchFiles = fileCount(research, "sources_reviewed", 0)' in activity
+assert 'putInt("autonomous_videos_trained", 0)' in video_service
+assert 'putInt("autonomous_videos_trained", trained)' in video_service
+assert 'putInt("images_processed", processed)' in image_service
+assert 'putInt("sources_reviewed", reviewedFiles)' in research_service
+assert 'zuletzt gefunden:' not in research_engine
+assert 'last_source_title' not in research_service
+assert 'wird heruntergeladen:' not in image_service
 # All three workers use one bounded, copyable report schema.
 for required in (
     'zypher_compact_report_v1',

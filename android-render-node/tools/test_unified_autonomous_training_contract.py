@@ -146,16 +146,17 @@ def main() -> None:
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
-        'addLearningButton("KI-Forschung"',
-        'addLearningButton("Bildlernen"',
-        'addLearningButton("Videolernen"',
-        'action("Modellstatus")',
+        'addTrainingTab("research", "KI-Forschung")',
+        'addTrainingTab("images", "Bilder lernen")',
+        'addTrainingTab("video", "Video lernen")',
         'getString(reportKey, "")',
         'compactLearningReport(label, prefsName, report)',
         '"latest_report"',
         '"autonomous_training_latest_report"',
         "NightRunCoordinator.startManual",
-        "durationSlider",
+        'Feste Laufzeit: 5 Minuten',
+        'val selectedMinutes = 5',
+        'views.elapsed.text = "Laufzeit: $timerText / 05:00"',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",

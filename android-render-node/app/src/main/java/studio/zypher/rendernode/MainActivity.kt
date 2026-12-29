@@ -322,7 +322,8 @@ class MainActivity : Activity() {
         val status: TextView,
         val elapsed: TextView,
         val progress: ProgressBar,
-        val details: TextView
+        val details: TextView,
+        val stop: Button
     )
     private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
@@ -514,50 +515,6 @@ class MainActivity : Activity() {
             val runVideo = unified.getBoolean("selected_video", true)
             val runResearch = unified.getBoolean("selected_research", true)
             val runImages = unified.getBoolean("selected_images", true)
-            val videoProgress = trainingPrefs.getInt("progress", 0).coerceIn(0, 100)
-            val imageProgress = imagePrefs.getInt("progress", 0).coerceIn(0, 100)
-            val researchProgress = researchPrefs.getInt("progress", 0).coerceIn(0, 100)
-            val selectedProgress = listOfNotNull(
-                videoProgress.takeIf { runVideo },
-                researchProgress.takeIf { runResearch },
-                imageProgress.takeIf { runImages }
-            )
-            val measuredProgress = selectedProgress.average().toInt().coerceIn(0, 100)
-            trainingProgressView?.progress = if (unifiedState in setOf("stopped", "interrupted_partial")) 0 else measuredProgress
-            val videoUsedMb = unified.getLong("downloaded_media_bytes_video", 0L) / (1024L * 1024L)
-            val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
-            val workerProgress = listOfNotNull(
-                "Video $videoProgress %".takeIf { runVideo },
-                "KI-Forschung $researchProgress %".takeIf { runResearch },
-                "Bild $imageProgress %".takeIf { runImages }
-            ).joinToString(" · ")
-            val videoSources = trainingPrefs.getInt("autonomous_videos_trained", 0)
-            val videoSkipped = trainingPrefs.getInt("autonomous_videos_skipped", 0)
-            val imageSources = imagePrefs.getInt("images_processed", 0)
-            val imageSkipped = imagePrefs.getInt("images_skipped", 0)
-            val researchSources = researchPrefs.getInt("sources_found", 0)
-            val lastSource = trainingPrefs.getString("last_source_title", "").orEmpty().ifBlank {
-                imagePrefs.getString("last_source_title", "").orEmpty()
-            }
-            val sourceSummary = "Quellen: Video $videoSources (+$videoSkipped übersprungen) · Bilder $imageSources (+$imageSkipped übersprungen) · Forschung $researchSources"
-            val sourceNames = listOf(trainingPrefs.getString("last_source_title", "").orEmpty(), imagePrefs.getString("last_source_title", "").orEmpty(), researchPrefs.getString("last_source_title", "").orEmpty()).filter { it.isNotBlank() }.distinct().take(3)
-            val activityLines = listOf("Video: " + trainingPrefs.getString("message", "").orEmpty(), "Bild: " + imagePrefs.getString("message", "").orEmpty(), "Forschung: " + researchPrefs.getString("message", "").orEmpty()).filter { it.substringAfter(": ").isNotBlank() }.take(3)
-            val sourceLine = if (sourceNames.isNotEmpty()) "\nZuletzt gefundene Quellen: " + sourceNames.joinToString(" · ") else ""
-            val activityLine = if (activityLines.isNotEmpty()) "\nAktivität: " + activityLines.joinToString(" | ").take(900) else ""
-            trainingDetailView?.text = if (unifiedState == "stopped") {
-                "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
-            } else "$phase · $workerProgress\n$sourceSummary$sourceLine$activityLine"
-            val imageUsedMb = unified.getLong("downloaded_media_bytes_image", 0L) / (1024L * 1024L)
-            val researchUsedMb = researchPrefs.getLong("downloaded_bytes", 0L) / (1024L * 1024L)
-            val cleanedBytes = trainingPrefs.getLong("last_cleanup_bytes", 0L) + imagePrefs.getLong("last_cleanup_bytes", 0L)
-            val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
-            val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
-            val imageCleanup = imagePrefs.getString("last_cleanup_status", "offen")
-            val videoRemaining = trainingPrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
-            val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
-            val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
-            val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
-            trainingStorageView?.text = "Downloads: Video $videoUsedMb MB · Bild $imageUsedMb MB · Forschung $researchUsedMb MB\nTemporär gelöscht: $cleanedFiles Dateien · " + (cleanedBytes / (1024L * 1024L)) + " MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nBereinigung: Video $videoCleanup / Bild $imageCleanup\nFehler: " + (videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
@@ -620,47 +577,37 @@ class MainActivity : Activity() {
         fun update(key: String, prefs: android.content.SharedPreferences, details: String) {
             val views = workerDashboardViews[key] ?: return
             val state = prefs.getString("status", "idle") ?: "idle"
+            val active = state in setOf("starting", "running", "cancelling", "stopping")
+            val startedAt = prefs.getLong("run_started_elapsed_ms", prefs.getLong("started_at_elapsed_ms", 0L))
+            val finishedAt = prefs.getLong("run_finished_elapsed_ms", prefs.getLong("finished_at_elapsed_ms", 0L))
+            val elapsedMs = when {
+                startedAt <= 0L -> 0L
+                active -> (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                finishedAt >= startedAt -> finishedAt - startedAt
+                else -> 0L
+            }
+            val totalSeconds = elapsedMs / 1000L
+            val timerText = String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
             views.status.text = "Status: " + stateLabel(state)
-            views.elapsed.text = "Laufzeit: " + elapsed(prefs)
-            views.progress.progress = prefs.getInt("progress", 0).coerceIn(0, 100)
+            views.elapsed.text = "Laufzeit: $timerText / 05:00"
+            views.progress.progress = ((elapsedMs * 100L) / 300_000L).toInt().coerceIn(0, 100)
             views.details.text = details
+            views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
 
         val unifiedDownloads = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val videoBytes = unifiedDownloads.getLong("downloaded_media_bytes_video", 0L)
         val imageBytes = unifiedDownloads.getLong("downloaded_media_bytes_image", 0L)
-        val videoDetails = buildString {
-            append("Quellen: ").append(video.getInt("autonomous_videos_trained", 0)).append(" gelernt · ")
-                .append(video.getInt("autonomous_videos_skipped", 0)).append(" übersprungen · ")
-                .append(video.getInt("autonomous_videos_failed", 0)).append(" Fehler\n")
-            append("Datenmenge: ").append(mb(videoBytes)).append("\n")
-            append("Temporär: ").append(video.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
-                .append(mb(video.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
-                .append(video.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
-            val error = video.getString("last_cleanup_error", "").orEmpty()
-            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
-        }
-        val imageDetails = buildString {
-            append("Quellen: ").append(image.getInt("images_candidates_found", 0)).append(" gefunden · ")
-                .append(image.getInt("images_processed", 0)).append(" verarbeitet · ")
-                .append(image.getInt("images_skipped", 0)).append(" übersprungen · ")
-                .append(image.getInt("images_failed", 0)).append(" Fehler\n")
-            append("Datenmenge: ").append(mb(imageBytes)).append("\n")
-            append("Temporär: ").append(image.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
-                .append(mb(image.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
-                .append(image.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
-            val error = image.getString("last_cleanup_error", "").orEmpty()
-            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
-        }
-        val researchDetails = buildString {
-            append("Quellen: ").append(research.getInt("sources_found", 0)).append(" gefunden · ")
-                .append(research.getInt("sources_reviewed", 0)).append(" geprüft · ")
-                .append(research.getInt("sources_rejected", 0)).append(" abgelehnt/übersprungen\n")
-            append("Datenmenge: ").append(mb(research.getLong("downloaded_bytes", 0L))).append("\n")
-            append("Temporäre Mediendateien: nicht vorgesehen")
-            val message = research.getString("message", "").orEmpty()
-            if (message.isNotBlank()) append("\nAktuell: ").append(message)
-        }
+        fun fileCount(prefs: android.content.SharedPreferences, key: String, fallback: Int = 0): Int =
+            prefs.getInt(key, fallback).coerceAtLeast(0)
+        fun cleanupLine(prefs: android.content.SharedPreferences): String =
+            "Temporär gelöscht: ${prefs.getInt("last_cleanup_files", 0)} Dateien · ${mb(prefs.getLong("last_cleanup_bytes", 0L))}"
+        val videoFiles = fileCount(video, "autonomous_videos_trained", 0)
+        val imageFiles = fileCount(image, "images_processed", 0)
+        val researchFiles = fileCount(research, "sources_reviewed", 0)
+        val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
+        val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
+        val researchDetails = "Dateien: $researchFiles\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
@@ -988,30 +935,60 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Training"))
-        val onDeviceCard = card()
 
-        // Live run panel, refreshed from the three worker preference stores.
-        trainingStatusView = text("Kein aktiver Lernlauf", 14f, 0xFFD0D8E2.toInt())
-        trainingElapsedView = text("Laufzeit: --:--:--", 13f)
-        trainingProgressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        trainingDetailView = text("Nach dem Start erscheinen hier Phase, Quellen und aktuelle Aktivität.", 12f).apply { autoLinkMask = android.text.util.Linkify.WEB_URLS }
-        trainingStorageView = text("Downloads und temporäre Bereinigung werden hier angezeigt.", 12f)
-        trainingStopButtonView = action("Lauf abbrechen") {
-            val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-            if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
-                UnifiedAutonomousTrainingCoordinator.stop(this)
-                startTrainingStatusPolling()
-                refreshOnDeviceStatus()
-                Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_LONG).show()
+        // Three isolated training tabs. Each tab owns its timer, progress and three requested counters.
+        val trainingTabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        val trainingTabHost = FrameLayout(this)
+        val trainingTabPages = linkedMapOf<String, LinearLayout>()
+        val tabButtons = linkedMapOf<String, Button>()
+        fun addTrainingTab(key: String, title: String) {
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (trainingTabPages.isEmpty()) View.VISIBLE else View.GONE
             }
-        }.apply { visibility = View.GONE }
-        onDeviceCard.addView(text("LIVE-LAUFÜBERSICHT", 16f, 0xFFF4F7FB.toInt()))
-        onDeviceCard.addView(trainingStatusView)
-        onDeviceCard.addView(trainingElapsedView)
-        onDeviceCard.addView(trainingProgressView)
-        onDeviceCard.addView(trainingDetailView)
-        onDeviceCard.addView(trainingStorageView)
-        onDeviceCard.addView(trainingStopButtonView)
+            val panel = card()
+            panel.addView(text(title, 18f, 0xFFF4F7FB.toInt()))
+            val stateView = text("Status: Noch nicht gestartet", 14f)
+            val elapsedView = text("Laufzeit: 00:00 / 05:00", 14f)
+            val progressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+            val statsView = text("Dateien: 0\nDatenmenge: 0,0 MB\nTemporär gelöscht: 0 Dateien · 0,0 MB", 13f)
+            panel.addView(stateView)
+            panel.addView(elapsedView)
+            panel.addView(progressView)
+            panel.addView(statsView)
+            val stopButton = action("Lauf abbrechen") {
+                val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
+                    UnifiedAutonomousTrainingCoordinator.stop(this)
+                    startTrainingStatusPolling()
+                    refreshOnDeviceStatus()
+                    Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
+                }
+            }.apply { visibility = View.GONE }
+            panel.addView(stopButton)
+            page.addView(panel)
+            trainingTabPages[key] = page
+            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton)
+            trainingTabHost.addView(page, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            val tab = action(title) {
+                trainingTabPages.forEach { (tabKey, tabPage) -> tabPage.visibility = if (tabKey == key) View.VISIBLE else View.GONE }
+                tabButtons.forEach { (tabKey, tabButton) ->
+                    tabButton.alpha = if (tabKey == key) 1.0f else 0.62f
+                }
+            }.apply { alpha = if (trainingTabPages.size == 1) 1.0f else 0.62f }
+            tabButtons[key] = tab
+            trainingTabs.addView(tab, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        addTrainingTab("research", "KI-Forschung")
+        addTrainingTab("images", "Bilder lernen")
+        addTrainingTab("video", "Video lernen")
+        trainingContent.addView(trainingTabs)
+        trainingContent.addView(trainingTabHost)
 
         fun compactLearningReport(label: String, prefsName: String, raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -1064,30 +1041,26 @@ class MainActivity : Activity() {
                 .toString(2).take(2400)
         }
 
+        fun hasActiveUnifiedRun(): Boolean {
+            val state = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                .getString("status", "idle") ?: "idle"
+            return state in setOf("starting", "running", "cancelling", "stopping")
+        }
+
         fun startLearningWorker(runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
+            if (hasActiveUnifiedRun()) {
+                Toast.makeText(this, "Bitte erst den laufenden Bereich abschließen oder abbrechen.", Toast.LENGTH_LONG).show()
+                return
+            }
             val dialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
             }
-            var selectedMinutes = 60
+            val selectedMinutes = 5
             val durationLabel = TextView(this).apply {
-                text = "Laufzeit: 1 Std. 0 Min."
+                text = "Feste Laufzeit: 5 Minuten"
                 textSize = 15f
                 setPadding(0, dp(8), 0, dp(4))
-            }
-            val durationSlider = android.widget.SeekBar(this).apply {
-                max = 355
-                progress = 55
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                        selectedMinutes = progress + 5
-                        val hours = selectedMinutes / 60
-                        val minutes = selectedMinutes % 60
-                        durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
-                    }
-                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                })
             }
             val wifiOption = android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
@@ -1105,7 +1078,6 @@ class MainActivity : Activity() {
                 check(wifiOption.id)
             }
             dialogContent.addView(durationLabel)
-            dialogContent.addView(durationSlider)
             dialogContent.addView(networkChoices)
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Lernlauf starten")
@@ -1115,11 +1087,21 @@ class MainActivity : Activity() {
                 .create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val error = NightRunCoordinator.startManual(
-                        this, selectedMinutes.toLong() * 60_000L,
-                        networkChoices.checkedRadioButtonId == mobileOption.id,
-                        runVideo = runVideo, runResearch = runResearch, runImages = runImages
-                    )
+                    if (hasActiveUnifiedRun()) {
+                        Toast.makeText(this, "Ein anderer Trainingsbereich läuft bereits.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    val startResult = runCatching {
+                        NightRunCoordinator.startManual(
+                            this, selectedMinutes.toLong() * 60_000L,
+                            networkChoices.checkedRadioButtonId == mobileOption.id,
+                            runVideo = runVideo, runResearch = runResearch, runImages = runImages
+                        )
+                    }
+                    val error = startResult.getOrElse { failure ->
+                        Toast.makeText(this, "Start fehlgeschlagen: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                     if (error == null) {
                         startTrainingStatusPolling()
                         refreshOnDeviceStatus()
@@ -1134,6 +1116,7 @@ class MainActivity : Activity() {
         }
 
         fun addLearningButton(
+            container: LinearLayout,
             label: String,
             prefsName: String,
             reportKey: String,
@@ -1141,7 +1124,8 @@ class MainActivity : Activity() {
             runResearch: Boolean,
             runImages: Boolean
         ) {
-            onDeviceCard.addView(action(label) {
+            container.addView(action("Lauf starten") {
+                try {
                 val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                 val state = prefs.getString("status", "idle") ?: "idle"
                 val active = state in setOf("starting", "running", "cancelling", "stopping")
@@ -1176,54 +1160,19 @@ class MainActivity : Activity() {
                 } else {
                     startLearningWorker(runVideo, runResearch, runImages)
                 }
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Bereich konnte nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
             })
         }
 
-        addLearningButton("KI-Forschung", "zypher_research_runs", "latest_report",
+        addLearningButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
-        addLearningButton("Bildlernen", "zypher_autonomous_image_training", "latest_report",
+        addLearningButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report",
             runVideo = false, runResearch = false, runImages = true)
-        addLearningButton("Videolernen", "zypher_ondevice_training", "autonomous_training_latest_report",
+        addLearningButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report",
             runVideo = true, runResearch = false, runImages = false)
 
-        onDeviceCard.addView(action("Modellstatus") {
-            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
-            val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
-            val checkpoint = runCatching {
-                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
-            }.getOrElse { JSONObject() }
-            val report = runCatching {
-                JSONObject(getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
-                    .getString("autonomous_training_latest_report", "{}") ?: "{}")
-            }.getOrElse { JSONObject() }
-            val details = buildString {
-                append("MODELLDATEN · LOKALES VIDEO-MODELL\n")
-                append("Pipeline: ").append(checkpoint.optString("pipeline", "nicht gespeichert")).append("\n")
-                append("Modell-Datei: ").append(checkpoint.optString("model_file", weightsFile.name)).append("\n")
-                append("Gewichtsdatei vorhanden: ").append(if (weightsFile.isFile) "ja" else "nein").append("\n")
-                append("Dateigröße: ").append(if (weightsFile.isFile) weightsFile.length() else checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
-                append("Parameter: ").append(checkpoint.optInt("model_parameter_count", report.optInt("parameter_count", 0))).append("\n")
-                append("Geänderte Parameter letzter Clip: ").append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("\n")
-                append("Trainingsschritte: ").append(checkpoint.optLong("training_steps", report.optLong("training_steps_after", 0L))).append("\n")
-                append("Letzter Loss: ").append(checkpoint.opt("last_loss")?.takeUnless { it == JSONObject.NULL } ?: "n. v.").append("\n")
-                append("Gradient endlich: ").append(if (checkpoint.has("gradient_finite_last_clip")) checkpoint.optBoolean("gradient_finite_last_clip").toString() else "nicht erfasst").append("\n")
-                append("Optimizer-Updates letzter Clip: ").append(checkpoint.optInt("optimizer_updates_last_clip", 0)).append("\n")
-                append("SHA-256: ").append(checkpoint.optString("model_sha256", "nicht verfügbar")).append("\n")
-                append("Checkpoint gespeichert: ").append(if (checkpointFile.isFile) "ja (${checkpointFile.length()} Bytes)" else "nein").append("\n")
-                append("Persistenzprüfung: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n")
-                append("Ausführung: ").append(checkpoint.optString("training_execution_device", "nicht erfasst")).append("\n")
-                append("Hinweis: Diese Daten beschreiben das lokale Lernmodell. Sie sind kein Nachweis einer generativen Videofähigkeit.")
-            }.take(16000)
-            AlertDialog.Builder(this).setTitle("Modelldaten").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Daten kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Modelldaten", details))
-                    Toast.makeText(this, "Modelldaten kopiert.", Toast.LENGTH_SHORT).show()
-                }.show()
-        })
-
-        trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"

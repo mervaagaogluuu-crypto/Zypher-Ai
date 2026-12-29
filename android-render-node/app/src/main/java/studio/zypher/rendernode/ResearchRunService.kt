@@ -95,9 +95,10 @@ class ResearchRunService : Service() {
                         if (nightly) "night-internal" else "reports",
                         runId = runId
                     ) { message, progress ->
-                        val recentSources = message.substringAfter("zuletzt gefunden: ", "").substringBefore(" · noch ").take(600)
-                        runPrefs.edit().putInt("progress", progress).putString("message", message)
-                            .putString("last_source_title", recentSources).apply()
+                        val reviewedFiles = Regex("(\\d+) Dateien geprüft").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message)
+                        if (reviewedFiles != null) progressEditor.putInt("sources_reviewed", reviewedFiles)
+                        progressEditor.apply()
                         if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
                         updateNotification("Öffentliche KI-Forschung", message, progress)
                     }

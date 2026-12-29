@@ -189,13 +189,8 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 val temp = File(tempDir, "image-$index.tmp")
                 try {
-                    val sourceTitle = page.optString("title").ifBlank { "Unbenannte öffentliche Bildquelle" }
-                    val imagePhase = "Bild ${index + 1} von ${candidates.size} wird heruntergeladen: $sourceTitle"
-                    prefs.edit().putString("phase", imagePhase)
-                        .putString("last_source_title", sourceTitle)
-                        .putString("last_source_page", page.optString("sourcePage"))
-                        .putString("message", imagePhase)
-                        .apply()
+                    val imagePhase = "Bild ${index + 1} von ${candidates.size} wird verarbeitet"
+                    prefs.edit().putString("phase", imagePhase).putString("message", imagePhase).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
@@ -243,6 +238,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        prefs.edit().putInt("images_processed", processed).apply()
                     } finally {
                         bitmap.recycle()
                     }

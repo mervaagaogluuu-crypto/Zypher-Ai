@@ -12,10 +12,9 @@ gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 checks = {
     "minimal training screen exposes three independent workers and their own reports":
         all(token in activity for token in (
-            'addLearningButton("KI-Forschung"',
-            'addLearningButton("Bildlernen"',
-            'addLearningButton("Videolernen"',
-            'action("Modellstatus")',
+            'addTrainingTab("research", "KI-Forschung")',
+            'addTrainingTab("images", "Bilder lernen")',
+            'addTrainingTab("video", "Video lernen")',
             'getString(reportKey, "")',
             'compactLearningReport(label, prefsName, report)',
             '"latest_report"',
