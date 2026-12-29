@@ -936,7 +936,6 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Training"))
-        val onDeviceCard = card()
 
         // Three isolated training tabs. Each tab owns its timer, progress and three requested counters.
         val trainingTabs = LinearLayout(this).apply {
