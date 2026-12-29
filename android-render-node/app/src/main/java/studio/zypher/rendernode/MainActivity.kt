@@ -1060,9 +1060,9 @@ class MainActivity : Activity() {
                         runCatching { JSONObject(raw).toString(2) }.getOrElse { raw }
                     }
                     val compact = if (raw.isBlank()) "" else compactLearningReport(label, prefsName, raw)
-                    val details = (if (compact.isBlank()) "" else compact + "\\n\\nVOLLSTÄNDIGE QUELLEN- UND FEHLERDATEN\\n") +
+                    val details = (if (compact.isBlank()) "" else compact + "\n\nVOLLSTÄNDIGE QUELLEN- UND FEHLERDATEN\n") +
                         fullReport.take(24000) +
-                        if (fullReport.length > 24000) "\\n\\n[Bericht gekürzt; der vollständige Bericht bleibt lokal gespeichert.]" else ""
+                        if (fullReport.length > 24000) "\n\n[Bericht gekürzt; der vollständige Bericht bleibt lokal gespeichert.]" else ""
                     val reportView = TextView(this).apply {
                         text = details
                         textSize = 12f
