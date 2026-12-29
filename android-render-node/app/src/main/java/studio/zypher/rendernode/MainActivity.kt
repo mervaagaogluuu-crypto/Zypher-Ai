@@ -1097,14 +1097,14 @@ class MainActivity : Activity() {
             })
         }
 
-        addLearningButton("KI-FORSCHUNG", "zypher_research_runs", "latest_report",
+        addLearningButton("KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
-        addLearningButton("BILDLERNEN", "zypher_autonomous_image_training", "latest_report",
+        addLearningButton("Bildlernen", "zypher_autonomous_image_training", "latest_report",
             runVideo = false, runResearch = false, runImages = true)
-        addLearningButton("VIDEOLERNEN", "zypher_ondevice_training", "autonomous_training_latest_report",
+        addLearningButton("Videolernen", "zypher_ondevice_training", "autonomous_training_latest_report",
             runVideo = true, runResearch = false, runImages = false)
 
-        onDeviceCard.addView(action("MODELLSTATUS") {
+        onDeviceCard.addView(action("Modellstatus") {
             val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
             val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
             val checkpoint = runCatching {
