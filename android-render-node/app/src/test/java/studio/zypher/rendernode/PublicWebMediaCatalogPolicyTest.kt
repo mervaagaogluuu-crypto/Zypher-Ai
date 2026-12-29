@@ -14,6 +14,21 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun robotsUnavailableFourHundredResponsesDoNotBlockPublicDiscovery() {
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(400))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(403))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(404))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(410))
+    }
+
+    @Test
+    fun robotsRateLimitsAndServerFailuresRemainFailClosed() {
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(429))
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(500))
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(503))
+    }
+
+    @Test
     fun pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname() {
         val hostname = "zypher-pinned-test.invalid"
         val heldCertificate = HeldCertificate.Builder()
