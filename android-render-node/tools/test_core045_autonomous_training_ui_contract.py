@@ -20,6 +20,12 @@ assert 'addLearningDetailsButton(trainingTabPages["research"]!!' in activity
 assert 'addLearningDetailsButton(trainingTabPages["images"]!!' in activity
 assert 'addLearningDetailsButton(trainingTabPages["video"]!!' in activity
 assert 'action("Quellen- & Fehlerdetails")' in activity
+assert 'action("Abschlussbericht kopieren")' in activity
+assert 'fun addLearningReportCopyButton(' in activity
+assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in activity
+assert 'ClipData.newPlainText("Zypher " + label + " Abschlussbericht", compactReport)' in activity
+for tab in ("research", "images", "video"):
+    assert f'addLearningReportCopyButton(trainingTabPages["{tab}"]!!' in activity
 assert 'prefs.getLong("knowledge_records_saved", 0L)' in activity
 assert 'prefs.getInt("knowledge_records_saved", 0)' not in activity
 assert '"latest_report"' in activity
