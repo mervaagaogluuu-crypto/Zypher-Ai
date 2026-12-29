@@ -398,19 +398,23 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun pacePublicRequests() {
+    private fun pacePublicRequests(shouldStop: () -> Boolean) {
         val waitMs = synchronized(publicRequestLock) {
             val now = android.os.SystemClock.elapsedRealtime()
             val wait = (lastPublicRequestElapsed + 1_500L - now).coerceAtLeast(0L)
             lastPublicRequestElapsed = now + wait
             wait
         }
-        if (waitMs > 0L) Thread.sleep(waitMs)
+        val end = android.os.SystemClock.elapsedRealtime() + waitMs
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen Laufzeitende oder Abbruch gestoppt.")
+            Thread.sleep(minOf(250L, (end - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+        }
     }
 
     private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { cancelled.get() }): HttpURLConnection {
         if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
-        pacePublicRequests()
+        pacePublicRequests(shouldStop)
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = url,
             connectTimeoutMs = connectTimeout,
