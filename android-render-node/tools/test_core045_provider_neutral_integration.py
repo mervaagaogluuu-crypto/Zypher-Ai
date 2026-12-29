@@ -10,12 +10,18 @@ research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
-    "training screen exposes search queries and source history without manual seeds":
-        "QUELLEN & LERNVERLAUF ANZEIGEN" in activity
-        and "appendDiscoveryLog(out, \"images\"" in activity
-        and "appendDiscoveryLog(out, \"videos\"" in activity
-        and "appendDiscoveryLog(out, \"research\"" in activity
-        and '"searchHistory"' in activity and '"cachedUrls"' in activity
+    "minimal training screen exposes three independent workers and their own reports":
+        all(token in activity for token in (
+            'addLearningButton("KI-Forschung"',
+            'addLearningButton("Bildlernen"',
+            'addLearningButton("Videolernen"',
+            'action("Modellstatus")',
+            'getString(reportKey, "")',
+            'JSONObject(report).toString(2)',
+            '"latest_report"',
+            '"autonomous_training_latest_report"',
+        ))
+        and "QUELLEN & LERNVERLAUF ANZEIGEN" not in activity
         and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
@@ -120,10 +126,10 @@ checks = {
         and "endsWith(\".wikimedia.org\")" not in image,
     "video ingestion uses the same pinned public connection":
         "PublicWebMediaCatalog.openPublicConnection" in video,
-    "research documents have no arbitrary response-size cap":
-        "MAX_RESPONSE_BYTES" not in research
-        and "contentLengthLong > MAX_RESPONSE_BYTES" not in research
-        and "output.size() + count > MAX_RESPONSE_BYTES" not in research,
+    "research page reads enforce the bounded on-device response limit":
+        "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" in research
+        and "contentLengthLong > MAX_RESPONSE_BYTES" in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
