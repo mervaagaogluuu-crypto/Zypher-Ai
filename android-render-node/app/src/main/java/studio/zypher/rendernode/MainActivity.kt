@@ -720,7 +720,7 @@ class MainActivity : Activity() {
         fun array(value: JSONObject, key: String): JSONArray = value.optJSONArray(key) ?: JSONArray()
         fun appendEntries(out: StringBuilder, entries: JSONArray, emptyLabel: String) {
             if (entries.length() == 0) {
-                out.append("  ").append(emptyLabel).append("\\n")
+                out.append("  ").append(emptyLabel).append("\n")
                 return
             }
             for (index in 0 until entries.length()) {
@@ -736,59 +736,59 @@ class MainActivity : Activity() {
                     item.optString("error").ifBlank { item.optString("message") }
                 }
                 val bytes = item.optLong("downloadedBytes", item.optLong("fileBytes", 0L))
-                out.append("  • ").append(title.take(180)).append("\\n")
-                    .append("    Status: ").append(status).append("\\n")
-                if (url.isNotBlank()) out.append("    URL: ").append(url.take(500)).append("\\n")
-                if (bytes > 0L) out.append("    Größe: ").append(String.format(Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0))).append("\\n")
+                out.append("  • ").append(title.take(180)).append("\n")
+                    .append("    Status: ").append(status).append("\n")
+                if (url.isNotBlank()) out.append("    URL: ").append(url.take(500)).append("\n")
+                if (bytes > 0L) out.append("    Größe: ").append(String.format(Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0))).append("\n")
                 val license = item.optString("license").ifBlank { item.optString("licenseShortName") }
-                if (license.isNotBlank()) out.append("    Lizenz: ").append(license.take(160)).append("\\n")
-                if (reason.isNotBlank()) out.append("    Hinweis: ").append(reason.take(320)).append("\\n")
+                if (license.isNotBlank()) out.append("    Lizenz: ").append(license.take(160)).append("\n")
+                if (reason.isNotBlank()) out.append("    Hinweis: ").append(reason.take(320)).append("\n")
             }
         }
         val imageReport = json(imagePrefs.getString("latest_report", "{}"))
         val videoReport = json(videoPrefs.getString("autonomous_training_latest_report", "{}"))
         val researchReport = json(researchPrefs.getString("latest_report", "{}"))
         val out = StringBuilder()
-        out.append("BILDLERNEN\\n")
+        out.append("BILDLERNEN\n")
             .append("Gefunden: ").append(imageReport.optInt("candidatesFound", imagePrefs.getInt("images_candidates_found", 0)))
             .append(" · verarbeitet: ").append(imageReport.optInt("imagesProcessed", imagePrefs.getInt("images_processed", 0)))
             .append(" · übersprungen: ").append(imageReport.optInt("imagesSkipped", imagePrefs.getInt("images_skipped", 0)))
-            .append(" · Fehler: ").append(imageReport.optInt("imagesFailed", imagePrefs.getInt("images_failed", 0))).append("\\n")
+            .append(" · Fehler: ").append(imageReport.optInt("imagesFailed", imagePrefs.getInt("images_failed", 0))).append("\n")
             .append("Suchseiten: ").append(imageReport.optInt("discoveryPagesVisited", imagePrefs.getInt("images_discovery_pages_visited", 0)))
-            .append(" · Rest-Warteschlange: ").append(imageReport.optInt("discoveryFrontierRemaining", imagePrefs.getInt("images_discovery_frontier_remaining", 0))).append("\\n")
+            .append(" · Rest-Warteschlange: ").append(imageReport.optInt("discoveryFrontierRemaining", imagePrefs.getInt("images_discovery_frontier_remaining", 0))).append("\n")
         val imageBootstrap = imageReport.optString("bootstrapSource")
-        if (imageBootstrap.isNotBlank()) out.append("Index-Nachweis: ").append(imageBootstrap).append(" · Seite ").append(imageReport.optInt("bootstrapPage", -1)).append("\\n")
+        if (imageBootstrap.isNotBlank()) out.append("Index-Nachweis: ").append(imageBootstrap).append(" · Seite ").append(imageReport.optInt("bootstrapPage", -1)).append("\n")
         appendEntries(out, array(imageReport, "items"), "Noch keine Bildquellen protokolliert.")
-        out.append("\\nVIDEOLERNEN\\n")
+        out.append("\nVIDEOLERNEN\n")
             .append("Gefunden: ").append(videoReport.optInt("catalog_candidates_found", videoPrefs.getInt("autonomous_catalog_candidates_found", 0)))
             .append(" · gelernt: ").append(videoReport.optInt("videos_trained", videoPrefs.getInt("autonomous_videos_trained", 0)))
             .append(" · übersprungen: ").append(videoReport.optInt("videos_skipped", videoPrefs.getInt("autonomous_videos_skipped", 0)))
-            .append(" · Fehler: ").append(videoReport.optInt("failures", videoPrefs.getInt("autonomous_videos_failed", 0))).append("\\n")
+            .append(" · Fehler: ").append(videoReport.optInt("failures", videoPrefs.getInt("autonomous_videos_failed", 0))).append("\n")
             .append("Suchseiten: ").append(videoReport.optInt("catalog_search_pages", videoPrefs.getInt("autonomous_catalog_search_pages", 0)))
-            .append(" · Downloads: ").append(videoReport.optInt("download_attempts", videoPrefs.getInt("autonomous_download_attempts", 0))).append("\\n")
+            .append(" · Downloads: ").append(videoReport.optInt("download_attempts", videoPrefs.getInt("autonomous_download_attempts", 0))).append("\n")
         val videoRecords = runCatching { JSONArray(videoPrefs.getString("web_catalog_records", "[]") ?: "[]") }.getOrElse { JSONArray() }
         appendEntries(out, videoRecords, "Noch keine Videoquellen protokolliert.")
         val videoFailures = array(videoReport, "failure_details")
         if (videoFailures.length() > 0) {
-            out.append("Video-Fehler\\n")
+            out.append("Video-Fehler\n")
             appendEntries(out, videoFailures, "")
         }
-        out.append("\\nKI-FORSCHUNG\\n")
+        out.append("\nKI-FORSCHUNG\n")
             .append("Gefunden: ").append(researchReport.optInt("sourcesFound", researchPrefs.getInt("sources_found", 0)))
             .append(" · geprüft: ").append(researchReport.optInt("sourcesReviewed", researchPrefs.getInt("sources_reviewed", 0)))
             .append(" · abgelehnt: ").append(researchReport.optInt("sourcesRejected", researchPrefs.getInt("sources_rejected", 0)))
-            .append(" · Wissenseinträge: ").append(researchReport.optLong("knowledgeRecordsSaved", 0L)).append("\\n")
+            .append(" · Wissenseinträge: ").append(researchReport.optLong("knowledgeRecordsSaved", 0L)).append("\n")
         appendEntries(out, array(researchReport, "sources"), "Noch keine Forschungsquellen protokolliert.")
         val known = array(researchReport, "alreadyKnownSources")
         if (known.length() > 0) {
-            out.append("Bereits bekannte Quellen\\n")
+            out.append("Bereits bekannte Quellen\n")
             appendEntries(out, known, "")
         }
         val researchErrors = array(researchReport, "errors")
         if (researchErrors.length() > 0) {
-            out.append("Forschungsfehler\\n")
+            out.append("Forschungsfehler\n")
             for (index in 0 until minOf(researchErrors.length(), 30)) {
-                out.append("  • ").append(researchErrors.optString(index).take(320)).append("\\n")
+                out.append("  • ").append(researchErrors.optString(index).take(320)).append("\n")
             }
         }
         val body = android.widget.TextView(this).apply {
