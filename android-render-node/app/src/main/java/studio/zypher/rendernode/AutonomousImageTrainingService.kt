@@ -132,7 +132,7 @@ internal class AutonomousImageTrainingService : Service() {
                     .ifBlank { page.optString("sourcePage") }
             }
             val attemptedUrls = seen.toMutableSet()
-            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
+            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,
                 shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
             var candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
             var totalCandidatesFound = candidates.size
@@ -144,7 +144,7 @@ internal class AutonomousImageTrainingService : Service() {
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
                     if (discovery.bootstrapRequired || discovery.rateLimited) break
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
                     totalCandidatesFound += candidates.size
