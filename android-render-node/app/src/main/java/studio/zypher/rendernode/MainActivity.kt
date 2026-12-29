@@ -1090,11 +1090,11 @@ class MainActivity : Activity() {
                 .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
                 .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
             val imageSamples = JSONArray().apply {
-                for (item in imageOutcomeItems.take(3)) {
+                for (item in imageOutcomeItems.take(2)) {
                     put(JSONObject()
                         .put("name", item.optString("title").take(70))
-                        .put("quelle", item.optString("sourcePage").take(150))
-                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(180))
+                        .put("quelle", item.optString("sourcePage").take(110))
+                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(120))
                         .put("auflösung", item.optString("resolution",
                             if (item.optInt("width", 0) > 0 && item.optInt("height", 0) > 0)
                                 "${item.optInt("width")}x${item.optInt("height")}" else "unbekannt"))
@@ -1105,7 +1105,7 @@ class MainActivity : Activity() {
                         .put("download_status", item.optString("downloadStatus", ""))
                         .put("status", item.optString("outcome"))
                         .put("fehlerart", item.optString("errorType").ifBlank { item.optString("skipCategory") })
-                        .put("fehler", item.optString("error").ifBlank { item.optString("reason") }.take(140)))
+                        .put("fehler", item.optString("error").ifBlank { item.optString("reason") }.take(90)))
                 }
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
@@ -1125,7 +1125,7 @@ class MainActivity : Activity() {
                     .put("status", lastSearch.optString("status", ""))
                     .put("ergebnisse", lastSearch.optInt("resultCount", 0))
                     .put("fehler", lastSearch.optString("error", "")))
-            return JSONObject()
+            val compactPayload = JSONObject()
                 .put("schema", "zypher_compact_report_v1")
                 .put("bereich", label)
                 .put("status", prefs.getString("status", report.optString("status", "unbekannt")))
@@ -1154,7 +1154,10 @@ class MainActivity : Activity() {
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
-                    .put("entdeckungsfehler", report.optJSONArray("discoveryErrors") ?: JSONArray())
+                    .put("entdeckungsfehler", JSONArray().apply {
+                        val allErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+                        for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
+                    })
                     .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
                     .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
                     .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
@@ -1168,7 +1171,34 @@ class MainActivity : Activity() {
                     .put("parameter_geaendert_max_pro_bild", report.optInt("changedParametersMaxPerImage", 0))
                     .put("checkpoint_reload_verifiziert", report.optBoolean("checkpointReloadVerified", false))
                     else JSONObject.NULL)
-                .toString(2).take(2400)
+            if (isImage) {
+                val imageDiagnostics = compactPayload.optJSONObject("bilddiagnose")
+                val network = imageDiagnostics?.optJSONObject("netzwerk")
+                network?.remove("connectedNetworkInventory")
+                var encoded = compactPayload.toString()
+                val samples = imageDiagnostics?.optJSONArray("beispiele")
+                val discoveryErrors = imageDiagnostics?.optJSONArray("entdeckungsfehler")
+                while (encoded.length > 2400 && samples != null && samples.length() > 0) {
+                    samples.remove(samples.length() - 1)
+                    encoded = compactPayload.toString()
+                }
+                while (encoded.length > 2400 && discoveryErrors != null && discoveryErrors.length() > 0) {
+                    discoveryErrors.remove(discoveryErrors.length() - 1)
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("netzwerk", JSONObject()
+                        .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
+                        .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
+                        .put("activeCellular", network?.optBoolean("activeCellular", false) ?: false)
+                        .put("activeValidated", network?.optBoolean("activeValidated", false) ?: false)
+                        .put("allowed", network?.optBoolean("allowed", false) ?: false)
+                        .put("reason", network?.optString("reason", "").orEmpty()))
+                    encoded = compactPayload.toString()
+                }
+                return encoded.take(2400)
+            }
+            return compactPayload.toString(2).take(2400)
         }
 
         fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
