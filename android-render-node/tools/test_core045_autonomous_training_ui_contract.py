@@ -91,7 +91,9 @@ assert "postDelayed" in coordinator
 assert "8_000L" in coordinator
 assert "context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))" in coordinator
 assert "context.stopService(Intent(context, ResearchRunService::class.java))" in coordinator
-assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
+# Image cancellation is cooperative: the active image must finish download/training/checkpointing.
+assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" not in coordinator
+assert "// The image worker drains its active download/training/checkpoint." in coordinator
 assert "reconcileOrphanedRun(context)" in coordinator
 assert "getRunningServices(Int.MAX_VALUE)" in coordinator
 assert "interrupted_partial" in coordinator
