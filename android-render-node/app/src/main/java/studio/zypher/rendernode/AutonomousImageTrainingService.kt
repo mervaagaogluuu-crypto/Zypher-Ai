@@ -595,14 +595,21 @@ internal class AutonomousImageTrainingService : Service() {
             }.getOrElse { JSONObject() }
             val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
             val lastBootstrapEntry = bootstrapHistory.optJSONObject((bootstrapHistory.length() - 1).coerceAtLeast(0))
+            val cachedBootstrapUrlCount = bootstrapState.optJSONArray("cachedUrls")?.length() ?: 0
             val bootstrapSource = discovery.bootstrapSource.ifBlank {
-                bootstrapState.optString("lastEngine", "").ifBlank { lastBootstrapEntry?.optString("provider").orEmpty() }
+                bootstrapState.optString("lastEngine", "").ifBlank {
+                    lastBootstrapEntry?.optString("provider").orEmpty().ifBlank {
+                        if (bootstrapHistory.length() > 0) "Gespeicherte Suchhistorie" else "Persistierter Quellenkatalog"
+                    }
+                }
             }
             val bootstrapQuery = bootstrapState.optString("lastQuery", "").ifBlank {
-                lastBootstrapEntry?.optString("query").orEmpty()
+                lastBootstrapEntry?.optString("query").orEmpty().ifBlank {
+                    if (bootstrapHistory.length() > 0) "Letzte gespeicherte Suchanfrage" else "Keine neue Suchanfrage in diesem Lauf"
+                }
             }
             val bootstrapResultCount = bootstrapState.optInt("lastResultCount",
-                lastBootstrapEntry?.optInt("resultCount", 0) ?: 0)
+                lastBootstrapEntry?.optInt("resultCount", cachedBootstrapUrlCount) ?: cachedBootstrapUrlCount)
             val bootstrapError = bootstrapState.optString("lastError", "").ifBlank {
                 lastBootstrapEntry?.optString("error").orEmpty()
             }
