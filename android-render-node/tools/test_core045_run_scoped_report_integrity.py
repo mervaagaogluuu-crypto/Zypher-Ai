@@ -59,24 +59,26 @@ assert "discoveryBootstrapRequired" in coordinator
 assert "researchBootstrapRequired" in coordinator
 
 
-# Public discovery self-bootstraps from an open web index without user-managed URLs.
+# Public discovery uses independent thematic search profiles, not manual URLs
+# or an unfiltered Common Crawl wildcard.
 assert "discoverBootstrapUrls(filesDir" in catalog
-assert "index.commoncrawl.org/collinfo.json" in catalog
-assert "url=%2A%2F%2A" in catalog
 assert "PublicWebMediaCatalog.discoverBootstrapUrls" in research
-assert "bootstrapSource" in research and "bootstrapPage" in research
+assert "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
+assert "url=%2A%2F%2A" not in catalog
+assert "index.commoncrawl.org" not in catalog
+assert "start-urls.txt" not in catalog
+assert '"searchHistory"' in catalog and '"resultCount"' in catalog
+assert '"lastQuery"' in catalog and '"lastEngine"' in catalog
 
-assert "filter=url%3A%5Ehttps%3A%2F%2F" in catalog
-
-# Each worker has its own discovery profile, cursor and media-type filter.
+# Each worker has its own thematic query plan, cursor, and durable frontier.
 assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
-assert '"images" -> "image/"' in catalog
-assert '"videos" -> "video/"' in catalog
+assert '"images" -> listOf(' in catalog
+assert '"videos" -> listOf(' in catalog
 assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
 assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
 assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
 assert 'searchProfile = "research"' in research
-assert 'isAiRelevant(title + " " + description)' in research
+assert 'isAiRelevant(title + " " + description' in research
 assert '.put("searchProfile", "ai_research")' in research
