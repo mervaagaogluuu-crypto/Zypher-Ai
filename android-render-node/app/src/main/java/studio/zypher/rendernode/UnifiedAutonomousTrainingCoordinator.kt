@@ -401,9 +401,11 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val videoCheckpoint = runCatching { if (videoCheckpointFile.isFile) JSONObject(videoCheckpointFile.readText()) else JSONObject() }
             .getOrElse { JSONObject() }
         val imageReportFile = image.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
-        val imageReport = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
+        val imageReportCandidate = imageReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
+        val imageReport = imageReportCandidate.takeIf { it.optString("runId") == runId } ?: JSONObject()
         val researchReportFile = research.getString("latest_report_path", "")?.takeIf { it.isNotBlank() }?.let(::File)
-        val researchReport = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
+        val researchReportCandidate = researchReportFile?.takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: JSONObject()
+        val researchReport = researchReportCandidate.takeIf { it.optString("runId") == runId } ?: JSONObject()
         val researchCandidates = JSONArray().apply {
             val fresh = researchReport.optJSONArray("sources") ?: JSONArray()
             val known = researchReport.optJSONArray("alreadyKnownSources") ?: JSONArray()
@@ -414,9 +416,10 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val selectedResearch = unified.getBoolean("selected_research", false)
         val selectedImages = unified.getBoolean("selected_images", false)
         val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
-        val latestVideoReport = runCatching {
+        val latestVideoReportCandidate = runCatching {
             JSONObject(video.getString("autonomous_training_latest_report", "{}") ?: "{}")
         }.getOrElse { JSONObject() }
+        val latestVideoReport = latestVideoReportCandidate.takeIf { it.optString("run_id") == runId } ?: JSONObject()
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("reportType", "unified_autonomous_training")

@@ -104,7 +104,11 @@ internal class AutonomousImageTrainingService : Service() {
             tempDir.listFiles()?.forEach { it.delete() }
             prefs.edit().putString("run_id", runId).putString("status", "running")
                 .putLong("run_started_elapsed_ms", started).putLong("run_finished_elapsed_ms", 0L)
-                .putString("phase", "Öffentliche Bildquellen suchen").putInt("progress", 0).apply()
+                .putString("phase", "Öffentliche Bildquellen suchen").putInt("progress", 0)
+                .putInt("images_candidates_found", 0).putInt("images_processed", 0)
+                .putInt("images_skipped", 0).putInt("images_failed", 0)
+                .putString("latest_report_path", "").putString("latest_report", "")
+                .apply()
             check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
             val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -146,11 +150,21 @@ internal class AutonomousImageTrainingService : Service() {
                     .putInt("images_failed", failures)
                     .apply()
             }
+            var nextCandidateIndex = 0
             for ((index, page) in candidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
+                nextCandidateIndex = index + 1
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
-                if (info == null) { skipped++; publishProgress(index); continue }
+                if (info == null) {
+                    skipped++
+                    reports.put(JSONObject().put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("reason", "Keine abrufbaren Bildinformationen in diesem Treffer"))
+                    publishProgress(index)
+                    continue
+                }
                 // License, creator and copyright data are provenance only. Publicly
                 // reachable media is not excluded merely because this metadata is absent,
                 // unknown or restrictive; access controls and robots policy are enforced upstream.
@@ -166,6 +180,9 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("licenseShortName", license)
                         .put("licenseUrl", normalizedLicenseUrl)
                         .put("creator", creator)
+                        .put("outcome", "skipped")
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
                         .put("reason", if (imageUrl in seen) "Quelle bereits bekannt" else "Ungültige oder nicht öffentliche Medien-URL"))
                     publishProgress(index)
                     continue
@@ -181,6 +198,12 @@ internal class AutonomousImageTrainingService : Service() {
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
+                        reports.put(JSONObject().put("outcome", "skipped")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("sha256", mediaSha256)
+                            .put("reason", "Bildinhalt anhand SHA-256 bereits bekannt"))
                         publishProgress(index)
                         continue
                     }
@@ -208,6 +231,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("sha256", mediaSha256)
                             .put("featureSha256", trainingReport.optString("input_sha256"))
                             .put("training", trainingReport)
+                            .put("outcome", "processed")
                         reports.put(source)
                         appendProvenance(source)
                         seen.add(imageUrl)
@@ -218,12 +242,29 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                 } catch (error: Throwable) {
                     failures++
-                    reports.put(JSONObject().put("title", page.optString("title")).put("error", error.message ?: error.javaClass.simpleName))
+                    reports.put(JSONObject().put("outcome", "failed")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl").orEmpty())
+                        .put("error", error.message ?: error.javaClass.simpleName))
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 } finally {
                     temp.delete()
                 }
                 publishProgress(index)
+            }
+            // Preserve every discovered candidate in the run report, including sources
+            // that were not attempted because the deadline, cancellation or storage guard fired.
+            for (index in nextCandidateIndex until candidates.size) {
+                val page = candidates[index]
+                reports.put(JSONObject().put("outcome", "not_attempted")
+                    .put("title", page.optString("title"))
+                    .put("sourcePage", page.optString("sourcePage"))
+                    .put("reason", when {
+                        cancelled.get() -> "Lauf manuell gestoppt"
+                        android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
+                        else -> "Sicherheits- oder Speichergrenze erreicht"
+                    }))
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
@@ -245,6 +286,9 @@ internal class AutonomousImageTrainingService : Service() {
                 discovery.rateLimited -> "partial"
                 else -> "completed_without_learning"
             }
+            val candidateOutcomesRecorded = (0 until reports.length()).count {
+                reports.optJSONObject(it)?.has("outcome") == true
+            }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
                 .put("discoveryPagesVisited", discovery.pagesVisited)
@@ -253,6 +297,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryRateLimited", discovery.rateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("candidatesFound", candidates.size)
+                .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
                 .put("optimizerUpdates", totalOptimizerUpdates)
