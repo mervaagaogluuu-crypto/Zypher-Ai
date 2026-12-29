@@ -8,8 +8,8 @@ import org.json.JSONObject
 /**
  * Read-only lifetime counter derived from the three authoritative on-device model checkpoints.
  * It never constructs a learner, initializes a model, rewrites a checkpoint, or counts optimizer
- * updates separately. A missing model is zero; an unreadable existing checkpoint is reported as
- * unknown instead of silently resetting the user's history.
+ * updates separately. Durable historical reports can recover older counters; if neither a
+ * checkpoint nor report evidence is readable, the UI shows a data-check state rather than zero.
  */
 internal object TrainingStepLedger {
     data class Totals(
