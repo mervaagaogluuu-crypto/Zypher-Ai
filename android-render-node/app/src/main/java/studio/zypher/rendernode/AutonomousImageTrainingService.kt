@@ -427,7 +427,7 @@ internal class AutonomousImageTrainingService : Service() {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
-                    if (error is SkippedImageException) {
+                    if (error is SkippedImageException || (error is IllegalStateException && error.message.orEmpty().contains("robots.txt", ignoreCase = true))) {
                         skipped++
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
