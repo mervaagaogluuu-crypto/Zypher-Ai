@@ -60,11 +60,11 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return START_NOT_STICKY
             }
+            // Graceful stop: complete the active image and checkpoint before stopping.
             cancelled.set(true)
-            PublicWebMediaCatalog.cancelActiveRequests()
-            activeConnection?.disconnect()
-            thread?.interrupt()
-            prefs.edit().putString("status", "stopping").apply()
+            prefs.edit().putString("status", "stopping")
+                .putString("phase", "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen")
+                .apply()
             if (!active) {
                 cleanupImageTempFiles()
                 val runId = prefs.getString("run_id", "").orEmpty()
@@ -108,9 +108,16 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("phase", "Öffentliche Bildquellen suchen").putInt("progress", 0)
                 .putInt("images_candidates_found", 0).putInt("images_processed", 0)
                 .putInt("images_skipped", 0).putInt("images_failed", 0)
+                .putBoolean("allow_mobile_data", allowMobile)
+                .putInt("run_temp_files_deleted", 0).putLong("run_temp_bytes_freed", 0L)
                 .putString("latest_report_path", "").putString("latest_report", "")
                 .apply()
-            check(networkAllowed(allowMobile)) { "Bildsuche benötigt WLAN oder eine ausdrücklich erlaubte mobile Datenverbindung." }
+            val networkState = networkDiagnostics(allowMobile)
+            prefs.edit().putString("network_diagnostics", networkState.toString()).apply()
+            check(networkState.optBoolean("allowed", false)) {
+                "Bildsuche kann die freigegebene Verbindung nicht als nutzbar erkennen: " +
+                    networkState.optString("reason", "Netzwerkstatus unbekannt")
+            }
             val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             check(battery < 0 || battery >= 20) { "Bildtraining pausiert: Akku unter 20 %." }
@@ -290,15 +297,28 @@ internal class AutonomousImageTrainingService : Service() {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
-                    failures++
-                    reports.put(JSONObject().put("outcome", "failed")
-                        .put("title", page.optString("title"))
-                        .put("sourcePage", page.optString("sourcePage"))
-                        .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl").orEmpty())
-                        .put("error", error.message ?: error.javaClass.simpleName))
+                    if (error is InterruptedException && cancelled.get()) {
+                        reports.put(JSONObject().put("outcome", "not_attempted")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("reason", "Abbruch vor Beginn des Bilddownloads angefordert"))
+                    } else {
+                        failures++
+                        reports.put(JSONObject().put("outcome", "failed")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl").orEmpty())
+                            .put("error", error.message ?: error.javaClass.simpleName))
+                    }
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 } finally {
-                    temp.delete()
+                    val bytesBeforeDelete = temp.length()
+                    if (temp.delete()) {
+                        prefs.edit()
+                            .putInt("run_temp_files_deleted", prefs.getInt("run_temp_files_deleted", 0) + 1)
+                            .putLong("run_temp_bytes_freed", prefs.getLong("run_temp_bytes_freed", 0L) + bytesBeforeDelete)
+                            .apply()
+                    }
                 }
                 publishProgress(index)
             }
@@ -348,6 +368,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryFrontierRemaining", lastFrontierRemaining)
                 .put("discoveryRateLimited", anyRateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
+                .put("discoveryErrors", JSONArray(discovery.errors))
+                .put("allowMobileData", allowMobile)
+                .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", discovery.bootstrapSource)
                 .put("bootstrapPage", discovery.bootstrapPage)
                 .put("candidatesFound", totalCandidatesFound)
@@ -359,6 +382,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("averageLossAfter", if (processed > 0) totalLossAfter / processed else JSONObject.NULL)
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
                 .put("modelSha256", latestModelHash)
+                .put("allowMobileData", allowMobile)
+                .put("networkDiagnostics", networkState)
+                .put("discoveryErrors", JSONArray(discovery.errors))
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
                 .put("completionReason", completionReason)
@@ -372,8 +398,30 @@ internal class AutonomousImageTrainingService : Service() {
                 .putInt("progress", 100).apply()
             UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen abgeschlossen: $processed Bilder verarbeitet")
         } catch (error: Throwable) {
+            val failureMessage = error.message ?: error.javaClass.simpleName
+            val failureReport = JSONObject()
+                .put("runId", runId)
+                .put("status", if (cancelled.get()) "paused" else "failed")
+                .put("sourceProvider", "Public web")
+                .put("allowMobileData", allowMobile)
+                .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
+                .put("candidatesFound", prefs.getInt("images_candidates_found", 0))
+                .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("trainingSteps", totalTrainingSteps)
+                .put("optimizerUpdates", totalOptimizerUpdates)
+                .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
+                .put("modelSha256", latestModelHash)
+                .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
+                .put("targetDurationMs", duration)
+                .put("completionReason", if (cancelled.get()) "manual_stop" else "preflight_or_worker_failure")
+                .put("lastError", failureMessage)
+                .put("items", reports)
+            val failureFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
+            runCatching { failureFile.writeText(failureReport.toString(2)) }
             prefs.edit().putString("status", if (cancelled.get()) "paused" else "failed")
-                .putString("last_error", error.message ?: error.javaClass.simpleName).apply()
+                .putString("last_error", failureMessage)
+                .putString("latest_report_path", failureFile.absolutePath)
+                .putString("latest_report", failureReport.toString()).apply()
         } finally {
             cleanupImageTempFiles()
             prefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
@@ -392,8 +440,8 @@ internal class AutonomousImageTrainingService : Service() {
         var deletedBytes = 0L
         try {
             val files = tempDir.walkTopDown().filter { it.isFile }.toList()
-            deletedFiles = files.size
-            deletedBytes = files.sumOf { it.length() }
+            deletedFiles = prefs.getInt("run_temp_files_deleted", 0) + files.size
+            deletedBytes = prefs.getLong("run_temp_bytes_freed", 0L) + files.sumOf { it.length() }
             val removed = !tempDir.exists() || tempDir.deleteRecursively()
             if (!removed || tempDir.exists()) {
                 throw IllegalStateException("Temporäre Bilddateien konnten nicht vollständig gelöscht werden.")
@@ -458,7 +506,7 @@ internal class AutonomousImageTrainingService : Service() {
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
-                        if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")
+                        // Graceful stop: once this image download starts, drain the full file.
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
@@ -499,12 +547,53 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun networkAllowed(allowMobile: Boolean): Boolean {
+    /**
+     * Android may expose a VPN as the active default transport even when its
+     * underlying connection is cellular. Inspect the active network first and
+     * inspect connected underlying networks when the active transport is VPN.
+     */
+    @Suppress("DEPRECATION")
+    private fun networkDiagnostics(allowMobile: Boolean): JSONObject {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return false
-        val caps = manager.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            (allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        val active = manager.activeNetwork
+        val activeCaps = active?.let(manager::getNetworkCapabilities)
+        val activeWifi = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val activeCellular = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val activeVpn = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val connectedCaps = if (activeVpn || active == null) {
+            manager.allNetworks.mapNotNull(manager::getNetworkCapabilities)
+        } else emptyList()
+        val underlyingWifi = connectedCaps.any {
+            it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        val underlyingCellular = connectedCaps.any {
+            it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        val wifi = activeWifi || underlyingWifi
+        val cellular = activeCellular || underlyingCellular
+        val allowed = wifi || (allowMobile && cellular)
+        val reason = when {
+            allowed && wifi -> "WLAN verfügbar"
+            allowed && cellular -> "Mobile Daten ausdrücklich freigegeben und verfügbar"
+            active == null -> "Android meldet kein aktives Netzwerk"
+            activeVpn && !wifi && !cellular -> "VPN aktiv, zugrunde liegendes Netzwerk nicht ermittelbar"
+            cellular && !allowMobile -> "Mobile Daten verfügbar, aber nicht freigegeben"
+            else -> "Aktives Netzwerk bietet keine freigegebene WLAN- oder Mobilfunkverbindung"
+        }
+        return JSONObject()
+            .put("allowMobileData", allowMobile)
+            .put("activeNetworkPresent", active != null)
+            .put("activeWifi", activeWifi)
+            .put("activeCellular", activeCellular)
+            .put("activeVpn", activeVpn)
+            .put("underlyingWifi", underlyingWifi)
+            .put("underlyingCellular", underlyingCellular)
+            .put("wifiAvailable", wifi)
+            .put("cellularAvailable", cellular)
+            .put("allowed", allowed)
+            .put("reason", reason)
     }
 
     private fun sha256(file: File): String {
