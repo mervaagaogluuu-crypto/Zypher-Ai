@@ -1162,6 +1162,9 @@ internal object PublicWebMediaCatalog {
 
     private fun requirePublicHost(host: String?) { resolvePublicAddresses(host) }
 
+    internal fun robotsHttpStatusAllowsCrawl(statusCode: Int): Boolean =
+        statusCode in 400..499 && statusCode != 429
+
     private fun parseRobotsRules(text: String): List<RobotsRule> {
         data class Group(val agents: MutableList<String> = mutableListOf(), val rules: MutableList<RobotsRule> = mutableListOf())
         val groups = mutableListOf<Group>()
@@ -1207,8 +1210,9 @@ internal object PublicWebMediaCatalog {
             val loaded = try { parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false, shouldStop = shouldStop).orEmpty()) }
             catch (error: Throwable) {
                 if (error is InterruptedException || shouldStop()) throw error
-                val status = Regex("HTTP (\\\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
-                if (status != null && status in 400..499 && status != 429) emptyList()
+                val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
+                    .find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (status != null && robotsHttpStatusAllowsCrawl(status)) emptyList()
                 else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
             }
             robotsCache.putIfAbsent(origin, loaded) ?: loaded
