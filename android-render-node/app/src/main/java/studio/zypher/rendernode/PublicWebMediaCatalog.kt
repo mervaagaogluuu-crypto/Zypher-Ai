@@ -166,7 +166,7 @@ internal object PublicWebMediaCatalog {
             if (shouldStop()) return
             val tag = match.value
             fun attr(name: String): String {
-                val match = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(?:\\"([^\\"]*)\\"|'([^']*)'|([^\\s>]+))").find(tag)
+                val match = Regex("""(?is)\b${Regex.escape(name)}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""").find(tag)
                     ?: return ""
                 return (1..3).firstNotNullOfOrNull { match.groups[it]?.value }.orEmpty()
             }
