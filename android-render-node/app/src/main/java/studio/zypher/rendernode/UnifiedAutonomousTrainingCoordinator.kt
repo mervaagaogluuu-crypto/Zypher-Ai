@@ -420,6 +420,20 @@ internal object UnifiedAutonomousTrainingCoordinator {
             JSONObject(video.getString("autonomous_training_latest_report", "{}") ?: "{}")
         }.getOrElse { JSONObject() }
         val latestVideoReport = latestVideoReportCandidate.takeIf { it.optString("run_id") == runId } ?: JSONObject()
+        // Report linkage makes missing/stale worker data distinguishable from an empty discovery result.
+        val imageReportMatched = imageReportCandidate.optString("runId") == runId
+        val researchReportMatched = researchReportCandidate.optString("runId") == runId
+        val videoReportMatched = latestVideoReportCandidate.optString("run_id") == runId
+        val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
+        val imageOutcomeCounts = JSONObject().apply {
+            listOf("processed", "skipped", "failed", "not_attempted").forEach { outcome ->
+                var count = 0
+                for (index in 0 until imageItems.length()) {
+                    if (imageItems.optJSONObject(index)?.optString("outcome") == outcome) count++
+                }
+                put(outcome, count)
+            }
+        }
         val report = JSONObject()
             .put("schemaVersion", 1)
             .put("reportType", "unified_autonomous_training")
@@ -431,6 +445,24 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .put("downloadedMediaBytes", snapshot.downloadedBytes)
             .put("downloadedMediaMb", snapshot.downloadedBytes / (1024.0 * 1024.0))
             .put("downloadLimitBytes", snapshot.maxBytes)
+            .put("workerReportProvenance", JSONObject()
+                .put("imageReportAvailable", imageReportFile?.isFile == true)
+                .put("imageReportMatchedRunId", imageReportMatched)
+                .put("imageReportEmbeddedRunId", imageReportCandidate.optString("runId"))
+                .put("imageCandidateCount", imageReport.optInt("candidatesFound", imageItems.length()))
+                .put("imageCandidateOutcomes", imageOutcomeCounts)
+                .put("researchReportAvailable", researchReportFile?.isFile == true)
+                .put("researchReportMatchedRunId", researchReportMatched)
+                .put("researchReportEmbeddedRunId", researchReportCandidate.optString("runId"))
+                .put("researchBootstrapRequired", researchReport.optBoolean("bootstrapRequired", false))
+                .put("researchProviderDiagnostics", researchReport.optJSONArray("providerDiagnostics") ?: JSONArray())
+                .put("videoReportAvailable", video.getString("autonomous_training_latest_report", "").isNotBlank())
+                .put("videoReportMatchedRunId", videoReportMatched)
+                .put("videoReportEmbeddedRunId", latestVideoReportCandidate.optString("run_id"))
+                .put("workerRunIds", JSONObject()
+                    .put("image", image.getString("run_id", ""))
+                    .put("research", research.getString("run_id", ""))
+                    .put("video", video.getString("run_id", ""))))
             .put("aiResearch", JSONObject()
                 .put("status", research.getString("status", "not_run"))
                 .put("progressPercent", research.getInt("progress", 0))
@@ -440,6 +472,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("sourcesAlreadyKnown", researchReport.optInt("sourcesAlreadyKnown", 0))
                 .put("sourcesRequiringLicenseReview", researchReport.optInt("sourcesRequiringLicenseReview", 0))
                 .put("sources", researchCandidates)
+                .put("bootstrapRequired", researchReport.optBoolean("bootstrapRequired", false))
                 .put("discoveryDiagnostics", researchReport.optJSONArray("providerDiagnostics") ?: JSONArray())
                 .put("cyclesCompleted", researchReport.optInt("cyclesCompleted", 0))
                 .put("providerCandidatesTotal", researchReport.optInt("providerCandidatesTotal", 0))
@@ -463,6 +496,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("checkpointReloadVerified", imageReport.optBoolean("checkpointReloadVerified", false))
                 .put("modelSha256", imageReport.optString("modelSha256", ""))
                 .put("sources", imageItems)
+                .put("candidateCount", imageReport.optInt("candidatesFound", imageItems.length()))
+                .put("candidateOutcomes", imageOutcomeCounts)
+                .put("discoveryBootstrapRequired", imageReport.optBoolean("discoveryBootstrapRequired", false))
+                .put("discoveryPagesVisited", imageReport.optInt("discoveryPagesVisited", 0))
+                .put("discoveryLinksQueued", imageReport.optInt("discoveryLinksQueued", 0))
+                .put("discoveryFrontierRemaining", imageReport.optInt("discoveryFrontierRemaining", 0))
                 .put("temporaryCleanupStatus", image.getString("last_cleanup_status", "not_run"))
                 .put("temporaryFilesDeleted", image.getInt("last_cleanup_files", 0))
                 .put("temporaryBytesFreed", image.getLong("last_cleanup_bytes", 0L))

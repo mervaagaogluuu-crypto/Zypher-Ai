@@ -46,3 +46,13 @@ assert '.put("catalog_candidates_found"' in video
 assert '.put("training_steps_delta"' in video
 
 print("Core 0.45 run-scoped report integrity contract: PASS")
+
+
+# Unified reports expose worker-report availability and run-ID matching.
+assert "workerReportProvenance" in coordinator
+assert "imageReportMatchedRunId" in coordinator
+assert "researchReportMatchedRunId" in coordinator
+assert "videoReportMatchedRunId" in coordinator
+assert "imageCandidateOutcomes" in coordinator
+assert "discoveryBootstrapRequired" in coordinator
+assert "researchBootstrapRequired" in coordinator
