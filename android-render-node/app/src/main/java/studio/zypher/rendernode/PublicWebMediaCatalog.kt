@@ -257,7 +257,19 @@ internal object PublicWebMediaCatalog {
             if (pending.isEmpty()) break
             val now = System.currentTimeMillis()
             val eligible = providers.filter { cooldowns.optLong(it.id, 0L) <= now }
-            if (eligible.isEmpty()) { failure = "Alle bekannten Suchanbieter sind vorübergehend gedrosselt."; break }
+            if (eligible.isEmpty()) {
+                // A provider cooldown is not a run quota. Wait cancellably for the
+                // earliest retry window or the user's selected deadline.
+                val retryAt = providers.minOfOrNull { cooldowns.optLong(it.id, now) } ?: now + 1_000L
+                val pause = (retryAt - now).coerceIn(250L, 5_000L)
+                try {
+                    Thread.sleep(pause)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+                continue
+            }
             val query = pending.removeFirst()
             if (!seen.add(query)) { save(); continue }
             val provider = eligible[(cursor % eligible.size).toInt()]
@@ -865,7 +877,9 @@ internal object PublicWebMediaCatalog {
                 }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
-                    break
+                    // Preserve this URL in the frontier, but continue other queued
+                    // hosts/pages instead of treating one 429/503 as a run-wide stop.
+                    continue
                 }
             }
         }
