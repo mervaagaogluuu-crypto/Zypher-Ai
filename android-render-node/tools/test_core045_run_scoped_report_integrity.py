@@ -46,7 +46,7 @@ assert '.put("run_id", prefs.getString("run_id", "") ?: "")' in video
 assert '.put("catalog_candidates_found"' in video
 assert '.put("training_steps_delta"' in video
 
-print("Core 0.45 run-scoped report integrity contract: PASS")
+print("Core 0.46 run-scoped report integrity contract: PASS")
 
 
 # Unified reports expose worker-report availability and run-ID matching.
