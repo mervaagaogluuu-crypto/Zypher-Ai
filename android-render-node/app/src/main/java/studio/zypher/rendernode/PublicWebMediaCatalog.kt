@@ -646,18 +646,21 @@ internal object PublicWebMediaCatalog {
             crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
-    fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
+    fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceIn(1, 30),
             maxCandidates = 500, mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
-            if (shouldStop() || !isAllowedByRobots(item.mediaUrl, shouldStop)) return@mapNotNull null
+            if (shouldStop()) return@mapNotNull null
+            val id = "web:" + sha256(item.mediaUrl).take(32)
+            val mediaHash = sha256(item.mediaUrl.trim().substringBefore("#"))
+            if (id in excludedIds || mediaHash in excludedMediaHashes) return@mapNotNull null
+            if (!isAllowedByRobots(item.mediaUrl, shouldStop)) return@mapNotNull null
             val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L), shouldStop)
             if (size == null) {
                 sizeErrors += "Videogröße konnte nicht sicher geprüft werden: " + item.mediaUrl.take(180)
                 return@mapNotNull null
             }
-            val id = "web:" + sha256(item.mediaUrl).take(32)
             WebVideoCatalog.Candidate(
                 id = id,
                 title = item.title.ifBlank { item.mediaUrl.substringAfterLast('/').ifBlank { "Public video" } },
@@ -670,7 +673,7 @@ internal object PublicWebMediaCatalog {
                 licenseUrl = item.licenseUrl,
                 attribution = item.creator
             )
-        }.distinctBy { it.mediaUrl }.take(500)
+        }.distinctBy { it.mediaUrl }
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued, crawl.remainingFrontier,
             crawl.errors + sizeErrors.take(100), crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage)
