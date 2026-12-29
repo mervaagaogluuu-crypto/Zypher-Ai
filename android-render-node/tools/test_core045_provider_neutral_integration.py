@@ -143,7 +143,9 @@ checks = {
     "OkHttp dependency is present for deterministic DNS pinning":
         'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
     "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
-        "status != null && status in 400..499 && status != 429" in catalog
+        'Regex("HTTP (\\\\d{3})", RegexOption.IGNORE_CASE)' in catalog
+        and "robotsHttpStatusAllowsCrawl(status)" in catalog
+        and "statusCode in 400..499 && statusCode != 429" in catalog
         and "pattern = \"/\"" in catalog,
     "IPv6 special-use ranges are excluded from public destinations":
         "only global-unicast 2000::/3" in catalog
