@@ -6,10 +6,12 @@ source = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 catalog = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 
 checks = {
-    "provider-neutral web discovery replaces named source adapters": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source,
+    "provider-neutral web discovery uses thematic search profiles": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source
+        and 'searchProfile = "research"' in source
+        and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog,
     "no fixed providers, hosts, or topic lists remain": all(term not in source for term in ("discoverGitHub", "discoverHuggingFace", "discoverOpenAlex", "discoverArxiv", "api.github.com", "huggingface.co/api", "api.openalex.org", "export.arxiv.org", "val topics = listOf(")),
     "frontier persists and resumes across runs": "discovery-frontier.json" in source and '"visited"' in source and "writeAtomic(frontierFile" in source,
-    "empty research graph is explicitly blocked instead of reported as successful discovery": '"bootstrapRequired", bootstrapRequired' in source and '"blocked_bootstrap_required"' in source and "Automatischer öffentlicher Webindex lieferte keine Startseiten." in source,
+    "empty research discovery is explicitly blocked instead of reported as successful": '"bootstrapRequired", bootstrapRequired' in source and '"blocked_bootstrap_required"' in source and "Automatischer öffentlicher Webindex lieferte keine Startseiten." in source,
     "new pages expand discovery through extracted links": "extractPublicLinks" in source and "newLinksDiscovered" in source,
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
