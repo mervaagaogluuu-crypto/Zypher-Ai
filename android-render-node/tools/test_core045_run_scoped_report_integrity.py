@@ -98,4 +98,5 @@ assert 'put("pageOutcomes", pageOutcomes)' in research
 assert 'put("outcome", if (relevant) "candidate_found" else "skipped")' in research
 assert 'put("outcome", "rejected")' in research
 assert 'put("outcome", "failed")' in research
-assert 'put("pageOutcomes", pageOutcomes)' in research_service
+assert 'put("pageOutcomes", pageOutcomes)' in research
+assert 'array(researchReport, "pageOutcomes")' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
