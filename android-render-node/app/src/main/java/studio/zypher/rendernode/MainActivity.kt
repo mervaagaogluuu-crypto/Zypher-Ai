@@ -602,7 +602,7 @@ class MainActivity : Activity() {
                     val downloading = currentImageStatus == "downloading"
                     isIndeterminate = downloading && currentImagePercent < 0
                     progress = currentImagePercent.coerceIn(0, 100)
-                    visibility = if (currentImageTitle.isNotBlank() && currentImageStatus in setOf("downloading", "analyzing", "trained", "cleanup_complete")) View.VISIBLE else View.GONE
+                    visibility = if (currentImageTitle.isNotBlank() && currentImageStatus in setOf("downloading", "analyzing", "training", "trained", "cleanup_complete")) View.VISIBLE else View.GONE
                 }
             }
             views.stop.visibility = if (active) View.VISIBLE else View.GONE
@@ -653,7 +653,8 @@ class MainActivity : Activity() {
             "downloading" -> if (currentImagePercent >= 0)
                 "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent % (${mb(currentImageBytes)} / ${mb(currentImageExpectedBytes)})"
                 else "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · ${mb(currentImageBytes)} geladen (Dateigröße unbekannt)"
-            "analyzing" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download fertig · Bild wird analysiert und gelernt"
+            "analyzing" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download fertig · Bild wird analysiert"
+            "training" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Training: Schritt $currentImageTrainingSteps · $currentImageChangedParameters / $imageLiveParameterCount Parameter geändert"
             "trained" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · gelernt · $currentImageTrainingSteps Schritte · $currentImageChangedParameters Parameter geändert"
             "cleanup_complete" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · verarbeitet · temporäre Datei bereinigt"
             else -> "Suche nächste Bildquelle …"
