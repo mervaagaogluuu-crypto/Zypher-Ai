@@ -130,7 +130,8 @@ checks = {
         and "allDiscoveryPolicySkips.addAll(discovery.policySkips)" in image
         and '.put("discoveryPolicySkips"' in image
         and '.put("discoveryPolicySkipCount"' in image
-        and '.put("richtlinien_uebersprungen"' in activity,
+        and '.put("policySkipCount", allDiscoveryPolicySkips.size + skipReasonCounts.optInt("robots_disallowed", 0))' in image
+        and 'report.optInt("policySkipCount"' in activity,
     "image source details open the full per-source report instead of repeating the compact summary":
         'fun imageSourceDetails(raw: String): String' in activity
         and 'val reportPath = prefs.getString("latest_report_path", "")' in activity
