@@ -44,7 +44,8 @@ internal object PublicWebMediaCatalog {
         val bootstrapRequired: Boolean,
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
-        val bootstrapPage: Int = -1
+        val bootstrapPage: Int = -1,
+        val policySkips: List<String> = emptyList()
     )
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
@@ -78,7 +79,8 @@ internal object PublicWebMediaCatalog {
         val bootstrapRequired: Boolean,
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
-        val bootstrapPage: Int = -1
+        val bootstrapPage: Int = -1,
+        val policySkips: List<String> = emptyList()
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
@@ -745,10 +747,11 @@ internal object PublicWebMediaCatalog {
             .take(maxCandidates.coerceAtLeast(1))
             .map(::toImagePage)
             .toList()
-        val discoveryErrors = (crawl.errors + rejectedByRobots).distinct().take(100)
+        val discoveryErrors = crawl.errors.distinct().take(100)
+        val policySkips = (crawl.policySkips + rejectedByRobots).distinct().take(100)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage)
+            crawl.bootstrapSource, crawl.bootstrapPage, policySkips)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
@@ -862,6 +865,7 @@ internal object PublicWebMediaCatalog {
         val batch = frontier.filter { it !in visited }.take(pageBudget)
         val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
         val errors = mutableListOf<String>()
+        val policySkips = mutableListOf<String>()
         if (bootstrapError.isNotBlank()) errors += bootstrapError
         val found = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
@@ -883,7 +887,7 @@ internal object PublicWebMediaCatalog {
         for (pageUrl in batch) {
             if (shouldStop()) break
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
-                if (mediaKind == "image" && errors.size < 100) errors += "$pageUrl: robots.txt verbietet den Seitenabruf"
+                if (mediaKind == "image" && policySkips.size < 100) policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"
                 visited += pageUrl
                 continue
             }
@@ -911,7 +915,11 @@ internal object PublicWebMediaCatalog {
                 visited += pageUrl
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop) { rejectedUrl, reason ->
-                    if (mediaKind == "image" && errors.size < 100) errors += "$rejectedUrl: $reason"
+                    if (mediaKind == "image") {
+                        if (reason.contains("robots.txt", ignoreCase = true)) {
+                            if (policySkips.size < 100) policySkips += "$rejectedUrl: $reason"
+                        } else if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                    }
                 }
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
@@ -940,7 +948,7 @@ internal object PublicWebMediaCatalog {
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage)
+            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips)
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
