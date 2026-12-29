@@ -1214,7 +1214,7 @@ class MainActivity : Activity() {
                         for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
                     })
                     .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
-                    .put("richtlinien_uebersprungen", report.optInt("discoveryPolicySkipCount", (report.optJSONArray("discoveryPolicySkips") ?: JSONArray()).length()))
+                    .put("richtlinien_uebersprungen", report.optInt("policySkipCount", report.optInt("discoveryPolicySkipCount", (report.optJSONArray("discoveryPolicySkips") ?: JSONArray()).length())))
                     .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
                     .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
                     .put("lizenzpruefung_offen", report.optInt("licenseReviewOpen", 0))
