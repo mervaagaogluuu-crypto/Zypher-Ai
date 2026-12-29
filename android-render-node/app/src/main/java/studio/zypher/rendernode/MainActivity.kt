@@ -540,13 +540,15 @@ class MainActivity : Activity() {
                 imagePrefs.getString("last_source_title", "").orEmpty()
             }
             val sourceSummary = "Quellen: Video $videoSources (+$videoSkipped übersprungen) · Bilder $imageSources (+$imageSkipped übersprungen) · Forschung $researchSources"
-            val sourceLine = if (lastSource.isNotBlank()) " · Letzte Quelle: $lastSource" else ""
+            val sourceNames = listOf(trainingPrefs.getString("last_source_title", "").orEmpty(), imagePrefs.getString("last_source_title", "").orEmpty(), researchPrefs.getString("last_source_title", "").orEmpty()).filter { it.isNotBlank() }.distinct().take(3)
+            val activityLines = listOf("Video: " + trainingPrefs.getString("message", "").orEmpty(), "Bild: " + imagePrefs.getString("message", "").orEmpty(), "Forschung: " + researchPrefs.getString("message", "").orEmpty()).filter { it.substringAfter(": ").isNotBlank() }.take(3)
+            val sourceLine = if (sourceNames.isNotEmpty()) "\nZuletzt gefundene Quellen: " + sourceNames.joinToString(" · ") else ""
+            val activityLine = if (activityLines.isNotEmpty()) "\nAktivität: " + activityLines.joinToString(" | ").take(900) else ""
             trainingDetailView?.text = if (unifiedState == "stopped") {
                 "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
-            } else "$phase · $workerProgress\n$sourceSummary$sourceLine"
+            } else "$phase · $workerProgress\n$sourceSummary$sourceLine$activityLine"
             val imageUsedMb = unified.getLong("downloaded_media_bytes_image", 0L) / (1024L * 1024L)
-            val videoLimitMb = unified.getLong("max_media_bytes_video", 0L) / (1024L * 1024L)
-            val imageLimitMb = unified.getLong("max_media_bytes_image", 0L) / (1024L * 1024L)
+            val researchUsedMb = researchPrefs.getLong("downloaded_bytes", 0L) / (1024L * 1024L)
             val cleanedBytes = trainingPrefs.getLong("last_cleanup_bytes", 0L) + imagePrefs.getLong("last_cleanup_bytes", 0L)
             val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
             val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
@@ -555,7 +557,7 @@ class MainActivity : Activity() {
             val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
             val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
             val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
-            trainingStorageView?.text = "Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB\nBereinigung: $cleanedFiles gelöscht · ${cleanedBytes / (1024L * 1024L)} MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nStatus: Video $videoCleanup / Bild $imageCleanup\nFehler: ${(videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }}"
+            trainingStorageView?.text = "Downloads: Video $videoUsedMb MB · Bild $imageUsedMb MB · Forschung $researchUsedMb MB\nTemporär gelöscht: $cleanedFiles Dateien · " + (cleanedBytes / (1024L * 1024L)) + " MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nBereinigung: Video $videoCleanup / Bild $imageCleanup\nFehler: " + (videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
