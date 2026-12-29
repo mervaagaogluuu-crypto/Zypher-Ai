@@ -9,17 +9,17 @@ video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="ut
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
-# Three independently started workers can join one manual session.
-for label in ("KI-FORSCHUNG STARTEN", "VIDEOLERNEN STARTEN", "BILDLERNEN STARTEN"):
+# Training exposes only the three independent learning actions and model status.
+for label in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen"',
+              'addLearningButton("Videolernen"', 'action("Modellstatus")'):
     assert label in activity
-assert "fun addTrainingStartButton" in activity
-assert "Weitere Bereiche können parallel gestartet werden." in activity
-assert "startVideo = runVideo && !wasVideo" in coordinator
-assert "startResearch = runResearch && !wasResearch" in coordinator
-assert "startImages = runImages && !wasImage" in coordinator
-assert "if (startVideo) runCatching { context.startForegroundService(videoIntent) }" in coordinator
-assert "if (startResearch) runCatching { context.startForegroundService(researchIntent) }" in coordinator
-assert "if (startImages) runCatching { context.startForegroundService(imageIntent) }" in coordinator
+assert 'getString(reportKey, "")' in activity
+assert 'JSONObject(report).toString(2)' in activity
+assert '"latest_report"' in activity
+assert '"autonomous_training_latest_report"' in activity
+assert "NightRunCoordinator.startManual(" in activity
+assert "durationSlider" in activity
+assert "Mobile Daten erlauben" in activity
 
 # Overnight automation is disabled and any legacy alarms are cancelled.
 assert "Automatische Nachtläufe sind deaktiviert." in coordinator
@@ -52,29 +52,24 @@ assert "workerThread?.interrupt()" in video_service
 assert "thread?.interrupt()" in image_service
 assert "worker.shutdownNow()" in research_service
 
-# Independent download allowances scale with the chosen duration.
+# Independent download allowances remain scoped per worker and duration.
 assert "durationBudgetBytes(safeDuration)" in coordinator
 assert '"downloaded_media_bytes_$worker"' in coordinator
 assert '"max_media_bytes_$worker"' in coordinator
 assert 'consumeMediaBytes(this, runId, "image", count.toLong())' in image_service
 assert 'consumeMediaBytes(this, unifiedRunId, "video", count.toLong())' in video_service
-assert 'Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB' in activity
-assert 'Verbleibend: Video $videoRemaining · Bild $imageRemaining Dateien' in activity
-assert 'Fehler:' in activity
-assert "Bereinigung:" in activity and "last_cleanup_files" in activity
 
-# Only the essential model and final report actions remain visible on Training.
-assert "MODELLDATEN ANZEIGEN" in activity
-assert "model_parameter_count" in activity
-assert "model_sha256" in activity
-assert "model_persistence_verified" in activity
-assert "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN" in activity
-assert "Bericht kopieren" in activity
+# The old explanatory dashboard and combined report UI are absent.
 for removed in (
-    "AUTONOMES LERNPROTOKOLL ANZEIGEN",
-    "VIDEOGENERIERUNG · TECHNISCHEN FORTSCHRITT ANZEIGEN",
-    "QUELLEN- & FEHLERDETAILS ANZEIGEN",
-    "VIDEOFORMAT-INVENTAR ANZEIGEN",
+    "QUELLEN & LERNVERLAUF ANZEIGEN",
+    "ALLE AKTIVEN LERNBEREICHE STOPPEN",
+    "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
+    "KI-FORSCHUNG STARTEN",
+    "VIDEOLERNEN STARTEN",
+    "BILDLERNEN STARTEN",
+    "MODELLDATEN ANZEIGEN",
+    "AUTONOMES LERNEN",
+    "DOWNLOADBUDGET:",
 ):
     assert removed not in activity, removed
 

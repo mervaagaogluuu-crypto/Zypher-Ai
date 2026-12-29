@@ -53,6 +53,33 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun bingTrackingRedirectUnwrapsHttpsDestination() {
+        val destination = "https://media.example.org/animation.webm?x=1"
+        val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(destination.toByteArray(Charsets.UTF_8))
+        val tracking = "https://www.bing.com/ck/a?u=a1$encoded&ntb=1"
+        assertEquals(destination, PublicWebMediaCatalog.unwrapBingRedirect(tracking))
+    }
+
+    @Test
+    fun bingTrackingRedirectDoesNotPromoteNonHttpsDestination() {
+        val destination = "http://127.0.0.1/private"
+        val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(destination.toByteArray(Charsets.UTF_8))
+        val tracking = "https://www.bing.com/ck/a?u=a1$encoded"
+        assertEquals(tracking, PublicWebMediaCatalog.unwrapBingRedirect(tracking))
+    }
+
+    @Test
+    fun duckDuckGoTrackingRedirectUnwrapsDestination() {
+        val destination = "https://media.example.org/image.webp"
+        val encoded = java.net.URLEncoder.encode(destination, "UTF-8")
+        assertEquals(destination, PublicWebMediaCatalog.unwrapDuckDuckGoRedirect(
+            "https://duckduckgo.com/l/?uddg=$encoded&rut=abc"
+        ))
+    }
+
+    @Test
     fun retryAfterSupportsDeltaSecondsAndHttpDate() {
         val now = 1_767_225_600_000L // 2026-01-01T00:00:00Z
         assertEquals(15_000L, PublicWebMediaCatalog.retryAfterDelayMs("15", now))

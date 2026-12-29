@@ -37,20 +37,28 @@ def main():
     ):
         assert token in service, f"On-device holdout integration missing: {token}"
 
-    # MainActivity currently exposes the unified scientific run report, not
-    # the separate before/train/after holdout workflow. Verify only the UI
-    # evidence it actually presents; the service/proof assertions above keep
-    # the independent holdout implementation contract covered without
-    # pretending that a dedicated holdout screen already exists.
+    # The Training screen intentionally stays minimal. Scientific and
+    # holdout evidence is emitted by the video worker's run-scoped report
+    # and shown through that worker's own JSON report dialog.
     for token in (
+        'addLearningButton("Videolernen"',
+        '"autonomous_training_latest_report"',
+        'getString(reportKey, "")',
+        "JSONObject(report).toString(2)",
+        "setTextIsSelectable(true)",
+        "android.text.util.Linkify.WEB_URLS",
+    ):
+        assert token in activity, f"Separate video report UI contract missing: {token}"
+
+    # The old combined scientific dashboard must not return to Training.
+    for retired in (
         "Wissenschaftlicher Kurzbericht",
         "Holdout-Validierung:",
         "Parameteränderung letzter Clip:",
         "Checkpoint gespeichert/neugeladen:",
-        "Generative Bild-/Videofähigkeit:",
-        "nicht automatisch semantisches Verständnis oder generative Qualität",
     ):
-        assert token in activity, f"Scientific report UI contract missing: {token}"
+        assert retired not in activity, f"Retired combined dashboard UI returned: {retired}"
+
     print("Independent unseen-video baseline/train/after proof contract: PASS")
 
 

@@ -281,6 +281,12 @@ jobs:
           name: test_unified_autonomous_training_contract
           test-file: test_unified_autonomous_training_contract.py
           fingerprint: ${{ hashFiles('android-render-node/**', '!android-render-node/tools/test_*.py', '!android-render-node/tools/**/test_*.py', 'android-render-node/tools/test_unified_autonomous_training_contract.py', '.github/workflows/android-render-node.yml', '.github/actions/cached-python-test/action.yml') }}
+      - name: Validate run-scoped reports and source provenance
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_core045_run_scoped_report_integrity.py
+          python test_core045_run_scoped_report_integrity.py
       # Historical Core/experiment validators remain in the repository as archive material.
       # Only the previous published release and this update are active compatibility targets.
       - name: Export only Core 0.06 CPU and Vulkan models

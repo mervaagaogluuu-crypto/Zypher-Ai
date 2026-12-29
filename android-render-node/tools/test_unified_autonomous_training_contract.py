@@ -53,8 +53,8 @@ def main() -> None:
     require(IMAGE, (
         "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)",
         "LicenseShortName",
-        "provider-neutral public HTTPS seed graph",
-        "No fixed providers or subject cohorts are privileged by the training service.",
+        "Search indexes supply entry points; the crawler validates every content URL.",
+        "Discover from the independent thematic public-web query profile.",
         "discovery.pagesVisited",
         "candidatesFound",
         "publishProgress(index)",
@@ -146,17 +146,29 @@ def main() -> None:
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
+        'addLearningButton("KI-Forschung"',
+        'addLearningButton("Bildlernen"',
+        'addLearningButton("Videolernen"',
+        'action("Modellstatus")',
+        'getString(reportKey, "")',
+        'JSONObject(report).toString(2)',
+        '"latest_report"',
+        '"autonomous_training_latest_report"',
+        "NightRunCoordinator.startManual",
+        "durationSlider",
+    ), "minimal independent training page and separate worker reports")
+    for visible_page_element in (
+        "QUELLEN & LERNVERLAUF ANZEIGEN",
+        "ALLE AKTIVEN LERNBEREICHE STOPPEN",
+        "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
         "KI-FORSCHUNG STARTEN",
         "VIDEOLERNEN STARTEN",
         "BILDLERNEN STARTEN",
         "MODELLDATEN ANZEIGEN",
-        "Downloads gesamt: Video",
-        "Bereinigung:",
-        "UnifiedAutonomousTrainingCoordinator.stop(this)",
-        "reconcileOrphanedRun(this)",
-        "Weitere Bereiche können parallel gestartet werden.",
-        "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
-    ), "independent manual workers and model-data Training UI")
+        "AUTONOMES LERNEN",
+        "DOWNLOADBUDGET:",
+    ):
+        assert visible_page_element not in ACTIVITY, visible_page_element
     for forbidden in (
         "ABBRUCH ERZWINGEN",
         "forceStopTrainingButton",

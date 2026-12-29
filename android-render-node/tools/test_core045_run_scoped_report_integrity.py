@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
 coordinator = (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
@@ -46,3 +47,60 @@ assert '.put("catalog_candidates_found"' in video
 assert '.put("training_steps_delta"' in video
 
 print("Core 0.45 run-scoped report integrity contract: PASS")
+
+
+# Unified reports expose worker-report availability and run-ID matching.
+assert "workerReportProvenance" in coordinator
+assert "imageReportMatchedRunId" in coordinator
+assert "researchReportMatchedRunId" in coordinator
+assert "videoReportMatchedRunId" in coordinator
+assert "imageCandidateOutcomes" in coordinator
+assert "discoveryBootstrapRequired" in coordinator
+assert "researchBootstrapRequired" in coordinator
+
+
+# Public discovery uses independent thematic search profiles, not manual URLs
+# or an unfiltered Common Crawl wildcard.
+assert "discoverBootstrapUrls(filesDir" in catalog
+assert "PublicWebMediaCatalog.discoverBootstrapUrls" in research
+assert "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
+assert "url=%2A%2F%2A" not in catalog
+assert "index.commoncrawl.org" not in catalog
+assert "start-urls.txt" not in catalog
+assert '"searchHistory"' in catalog and '"resultCount"' in catalog
+assert '"lastQuery"' in catalog and '"lastEngine"' in catalog
+
+# Each worker has its own thematic query plan, cursor, and durable frontier.
+assert 'searchProfile: String = "research"' in catalog
+assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
+assert '"images" -> listOf(' in catalog
+assert '"videos" -> listOf(' in catalog
+assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
+assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
+assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
+assert 'searchProfile = "research"' in research
+assert 'isAiRelevant(title + " " + description' in research
+assert '.put("searchProfile", "ai_research")' in research
+
+
+# Video reports include every discovered candidate's terminal or deferred outcome.
+assert "candidate_outcomes" in video
+assert "candidate_outcomes_recorded" in video
+assert "recordCandidateOutcome(candidate, \"trained\"" in video
+assert "recordCandidateOutcome(candidate, \"skipped\"" in video
+assert 'put("outcome", "not_attempted")' in video
+assert "temporary_cleanup_status" in video
+assert 'getString(reportKey, "")' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert 'JSONObject(report).toString(2)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert '"autonomous_training_latest_report"' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+
+# Research reports include per-page fetch, relevance, robots and failure outcomes.
+assert 'put("pageOutcomes", pageOutcomes)' in research
+assert 'put("outcome", if (relevant) "candidate_found" else "skipped")' in research
+assert 'put("outcome", "rejected")' in research
+assert 'put("outcome", "failed")' in research
+assert 'put("pageOutcomes", pageOutcomes)' in research
+assert 'searchHistory' in research
+assert 'loadResearchSearchHistory(filesDir)' in research
+assert 'JSONObject(report).toString(2)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")

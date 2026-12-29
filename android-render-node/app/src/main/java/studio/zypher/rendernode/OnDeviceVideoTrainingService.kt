@@ -806,7 +806,34 @@ class OnDeviceVideoTrainingService : Service() {
         var emptyPages = 0
         var lastFailure = ""
         var sourceRateLimited = false
+        var discoveryBootstrapSource = ""
+        var discoveryBootstrapPage = -1
         val failureDetails = JSONArray()
+        val candidateOutcomes = JSONArray()
+        val recordedOutcomeIds = mutableSetOf<String>()
+        val discoveredCandidateRecords = linkedMapOf<String, JSONObject>()
+        fun recordCandidateOutcome(
+            candidate: WebVideoCatalog.Candidate,
+            outcome: String,
+            reason: String = "",
+            contentSha256: String = "",
+            downloadedBytes: Long = 0L
+        ) {
+            if (!recordedOutcomeIds.add(candidate.id)) return
+            val item = JSONObject()
+                .put("id", candidate.id)
+                .put("title", candidate.title)
+                .put("source", candidate.source)
+                .put("sourcePage", safeDisplayUrl(candidate.sourcePage))
+                .put("mediaUrl", safeDisplayUrl(candidate.mediaUrl))
+                .put("license", candidate.license)
+                .put("outcome", outcome)
+                .put("timestampEpochMs", System.currentTimeMillis())
+            if (reason.isNotBlank()) item.put("reason", reason)
+            if (contentSha256.isNotBlank()) item.put("sha256", contentSha256)
+            if (downloadedBytes > 0L) item.put("downloadedBytes", downloadedBytes)
+            candidateOutcomes.put(item)
+        }
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             checkStreamingStorage(allowMobileData)
@@ -826,6 +853,14 @@ class OnDeviceVideoTrainingService : Service() {
                 throw error
             }
             val candidates = discovery.candidates
+            candidates.forEach { candidate ->
+                discoveredCandidateRecords.putIfAbsent(candidate.id, JSONObject()
+                    .put("id", candidate.id).put("title", candidate.title)
+                    .put("source", candidate.source).put("sourcePage", safeDisplayUrl(candidate.sourcePage))
+                    .put("mediaUrl", safeDisplayUrl(candidate.mediaUrl)).put("license", candidate.license))
+            }
+            if (discovery.bootstrapSource.isNotBlank()) discoveryBootstrapSource = discovery.bootstrapSource
+            if (discovery.bootstrapPage >= 0) discoveryBootstrapPage = discovery.bootstrapPage
             prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + discovery.pagesVisited)
                 .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size)
                 .putInt("autonomous_catalog_links_queued", prefs.getInt("autonomous_catalog_links_queued", 0) + discovery.linksQueued)
@@ -842,7 +877,7 @@ class OnDeviceVideoTrainingService : Service() {
                 break
             }
             if (discovery.bootstrapRequired) {
-                lastFailure = "Keine öffentlichen Startquellen hinterlegt. Unter Training zuerst öffentliche HTTPS-Startseiten hinzufügen."
+                lastFailure = discovery.errors.firstOrNull() ?: "Automatische öffentliche Quellensuche lieferte derzeit keine Videokandidaten."
                 prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
                 break
             }
@@ -860,6 +895,9 @@ class OnDeviceVideoTrainingService : Service() {
                 val mediaKey = sha256Text(candidate.mediaUrl.trim().substringBefore("#"))
                 if (candidate.id in completedSet || candidate.id in rejectedSet || mediaKey in seenMedia) {
                     skipped++
+                    recordCandidateOutcome(candidate, "skipped",
+                        if (candidate.id in rejectedSet) "Quelle zuvor dauerhaft abgelehnt"
+                        else "Quelle oder Medieninhalt bereits bekannt")
                     continue
                 }
                 try {
@@ -881,6 +919,8 @@ class OnDeviceVideoTrainingService : Service() {
                         .put("processed_at", System.currentTimeMillis()).put("raw_video_saved", false).put("frames_saved", false))
                     prefs.edit().putString("web_catalog_records", records.toString()).apply()
                     trained++
+                    recordCandidateOutcome(candidate, "trained", contentSha256 = contentSha256,
+                        downloadedBytes = prefs.getLong("last_download_bytes", 0L))
                 } catch (error: Throwable) {
                     if (error is LearningTimeExpiredException) break
                     if (error is InterruptedException || error is java.io.InterruptedIOException) throw error
@@ -889,6 +929,7 @@ class OnDeviceVideoTrainingService : Service() {
                         lastFailure.contains("Rate-Limit", true) || lastFailure.contains("temporäre Überlastung", true)) {
                         sourceRateLimited = true
                         lastFailure = "HTTP 429/503 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
+                        recordCandidateOutcome(candidate, "deferred", lastFailure)
                         update("Videoquelle vorübergehend gedrosselt", candidate.title + " · " + lastFailure, 10, "running")
                         break
                     }
@@ -907,6 +948,7 @@ class OnDeviceVideoTrainingService : Service() {
                     if (lastFailure.contains("Bereits gelernter Dateiinhalt", true)) {
                         completedSet.add(candidate.id)
                         seenMedia.add(mediaKey)
+                        recordCandidateOutcome(candidate, "skipped", "Dateiinhalt anhand SHA-256 bereits gelernt")
                         writeCatalogSet("web_catalog_completed_ids", completedSet)
                         writeCatalogSet("web_catalog_seen_media", seenMedia)
                         skipped++
@@ -915,6 +957,7 @@ class OnDeviceVideoTrainingService : Service() {
                     val permanent = lastFailure.contains("Nicht unterstützter oder nicht erkannter Videocontainer", true) ||
                         lastFailure.contains("keine direkte Videodatei", true) ||
                         lastFailure.contains("überschreitet das zulässige Downloadlimit", true)
+                    recordCandidateOutcome(candidate, if (permanent) "rejected" else "failed", lastFailure)
                     if (permanent) {
                         rejectedSet.add(candidate.id)
                         writeCatalogSet("web_catalog_rejected_ids", rejectedSet)
@@ -942,6 +985,16 @@ class OnDeviceVideoTrainingService : Service() {
             page++
             prefs.edit().putInt("web_catalog_page", page).apply()
         }
+        discoveredCandidateRecords.values.forEach { record ->
+            val id = record.optString("id")
+            if (id.isNotBlank() && recordedOutcomeIds.add(id)) {
+                candidateOutcomes.put(JSONObject(record.toString())
+                    .put("outcome", "not_attempted")
+                    .put("reason", "In diesem Lauf wegen Laufzeit-, Netzwerk- oder Ressourcenlimit nicht mehr verarbeitet")
+                    .put("timestampEpochMs", System.currentTimeMillis()))
+            }
+        }
+        runCatching { cleanupLegacyVideoArtifacts() }
         val elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         val elapsed = elapsedMs / 60000L
         val finalCheckpoint = loadStreamingCheckpoint()
@@ -992,6 +1045,8 @@ class OnDeviceVideoTrainingService : Service() {
             .put("source_rate_limited", sourceRateLimited)
             .put("catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0))
             .put("catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0))
+            .put("bootstrap_source", discoveryBootstrapSource)
+            .put("bootstrap_page", discoveryBootstrapPage)
             .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
             .put("partial_download_bytes", prefs.getLong("autonomous_partial_download_bytes", 0L))
             .put("videos_trained", trained)
@@ -999,6 +1054,13 @@ class OnDeviceVideoTrainingService : Service() {
             .put("videos_skipped", skipped)
             .put("failures", failed)
             .put("failure_details", failureDetails)
+            .put("candidate_outcomes", candidateOutcomes)
+            .put("candidate_outcomes_recorded", candidateOutcomes.length())
+            .put("candidate_outcomes_truncated", discoveredCandidateRecords.size > candidateOutcomes.length())
+            .put("temporary_cleanup_status", prefs.getString("last_cleanup_status", "not_run") ?: "not_run")
+            .put("temporary_files_deleted", prefs.getInt("last_cleanup_files", 0))
+            .put("temporary_bytes_freed", prefs.getLong("last_cleanup_bytes", 0L))
+            .put("temporary_files_remaining", prefs.getInt("last_cleanup_remaining_files", 0))
             .put("failure_details_truncated", failed > failureDetails.length())
             .put("last_failure", lastFailure)
             .put("training_steps_before", beforeTrainingSteps)

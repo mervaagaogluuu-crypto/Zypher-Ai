@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
 
     fun cancelActiveRequests() {
@@ -98,9 +99,21 @@ object ResearchEngine {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
         }
-        // Bootstrap research from the same user-managed public HTTPS seed list as media learning.
-        if (frontier.isEmpty()) frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
-        // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
+        // Search again whenever the saved frontier is exhausted. Empty or failed
+        // searches are recorded, but never permanently block later research cycles.
+        var bootstrapSource = ""
+        var bootstrapPage = -1
+        var bootstrapError = ""
+        if (frontier.isEmpty()) {
+            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
+                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research"
+            )
+            frontier.addAll(bootstrap.urls)
+            bootstrapSource = bootstrap.source
+            bootstrapPage = bootstrap.page
+            bootstrapError = bootstrap.error
+        }
+        // Reuse previously discovered research records only after a fresh public search attempt has produced no entry points; never require manual seeds.
         if (frontier.isEmpty() && catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
             for (i in 0 until previous.length()) {
@@ -117,15 +130,18 @@ object ResearchEngine {
             batch = frontier.take(limit)
         }
         val candidates = mutableListOf<Candidate>()
+        val pageOutcomes = JSONArray()
         val errors = mutableListOf<String>()
         val bootstrapRequired = frontier.isEmpty()
-        if (bootstrapRequired) errors += "Keine Startquelle im lokalen Forschungsgraphen vorhanden. Provider-neutrales Crawling benötigt einen externen öffentlichen Einstiegspunkt; es werden keine Anbieter oder Themenlisten stillschweigend bevorzugt."
+        if (bootstrapRequired) errors += bootstrapError.ifBlank { "Automatischer öffentlicher Webindex lieferte keine Startseiten." }
         var fetchedCount = 0
         var discoveredLinks = 0
         for (address in batch) {
             runCatching {
                 if (!PublicWebMediaCatalog.isAllowedByRobots(address)) {
                     visited += address
+                    pageOutcomes.put(JSONObject().put("url", address).put("outcome", "rejected")
+                        .put("reason", "robots.txt verbietet den Abruf").put("timestampEpochMs", System.currentTimeMillis()))
                     return@runCatching
                 }
                 val html = get(address)
@@ -137,23 +153,38 @@ object ResearchEngine {
                     .find(html)?.groupValues?.get(1).orEmpty().take(12_000)
                 val license = Regex("(?is)<meta[^>]+name=[\"']license[\"'][^>]+content=[\"']([^\"']*)[\"']")
                     .find(html)?.groupValues?.get(1).orEmpty()
-                if (title.isNotBlank()) candidates += Candidate(
-                    provider = "web",
-                    id = address,
-                    title = title.take(400),
-                    url = address,
-                    license = license,
-                    licenseStatus = licenseStatus(license),
-                    updatedAt = "",
-                    stars = 0,
-                    summary = description
-                )
+                val visibleText = html.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
+                    .replace(Regex("(?is)<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(100_000)
+                val relevant = title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)
+                if (relevant) {
+                    candidates += Candidate(
+                        provider = "web",
+                        id = address,
+                        title = title.take(400),
+                        url = address,
+                        license = license,
+                        licenseStatus = licenseStatus(license),
+                        updatedAt = "",
+                        stars = 0,
+                        summary = (description.takeIf { it.length >= 200 } ?: visibleText).take(4_000)
+                    )
+                }
+                pageOutcomes.put(JSONObject()
+                    .put("url", address).put("title", title.take(400))
+                    .put("outcome", if (relevant) "candidate_found" else "skipped")
+                    .put("reason", if (relevant) "" else "Kein ausreichendes KI-Forschungssignal in Titel oder Seitentext")
+                    .put("license", license).put("licenseStatus", licenseStatus(license))
+                    .put("downloadedTextChars", visibleText.length)
+                    .put("downloadedTextBytes", visibleText.toByteArray(StandardCharsets.UTF_8).size)
+                    .put("timestampEpochMs", System.currentTimeMillis()))
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
                 }
             }.onFailure { failure ->
                 val message = safeError(failure)
                 errors += "$address: $message"
+                pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
+                    .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
                 // Authentication/authorization and other permanent client errors
                 // cannot be repaired by retrying the same public URL. Retire this
                 // frontier entry and continue discovering other public sources.
@@ -193,6 +224,9 @@ object ResearchEngine {
         val diagnostics = JSONObject()
             .put("discoveryMode", "provider_neutral_web_frontier")
             .put("bootstrapRequired", bootstrapRequired)
+            .put("bootstrapSource", bootstrapSource)
+            .put("bootstrapPage", bootstrapPage)
+            .put("bootstrapError", bootstrapError)
             .put("frontierSize", frontier.size)
             .put("fetchedCount", fetchedCount)
             .put("newLinksDiscovered", discoveredLinks)
@@ -200,9 +234,26 @@ object ResearchEngine {
             .put("visitedCount", visited.size)
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
+            .put("pageOutcomes", pageOutcomes)
+            .put("searchProfile", "ai_research")
+            .put("relevanceFilter", "title_and_public_description_keyword_screen")
             .put("frontierPath", frontierFile.absolutePath)
             .put("statePath", stateFile.absolutePath)
         return Report(unique, errors, catalogFile, diagnostics)
+    }
+
+    private fun isAiRelevant(text: String): Boolean {
+        val normalized = text.lowercase(Locale.ROOT)
+        val signals = listOf(
+            "artificial intelligence", "machine learning", "deep learning", "neural network",
+            "large language model", "language model", "generative ai", "generative model",
+            "computer vision", "reinforcement learning", "natural language processing",
+            "robot learning", "robotics", "diffusion model", "transformer architecture",
+            "multimodal model", "speech recognition", "text-to-image", "text to video",
+            "künstliche intelligenz", "maschinelles lernen", "tiefes lernen", "neuronales netz",
+            "sprachmodell", "generative modelle", "bildverarbeitung", "robotik"
+        )
+        return signals.any { normalized.contains(it) }
     }
 
     private fun writeAtomic(file: File, bytes: ByteArray) {
@@ -380,6 +431,12 @@ object ResearchEngine {
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
+            val pageOutcomes = JSONArray()
+            for (index in 0 until discoveryDiagnostics.length()) {
+                val cycle = discoveryDiagnostics.optJSONObject(index) ?: continue
+                val events = cycle.optJSONArray("pageOutcomes") ?: continue
+                for (eventIndex in 0 until events.length()) pageOutcomes.put(events.opt(eventIndex))
+            }
             val report = JSONObject()
                 .put("schemaVersion", 3)
                 .put("runId", runId)
@@ -392,7 +449,12 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson().put("processingStatus", "new_candidate")) } })
+                .put("sources", JSONArray().apply { candidates.forEach { candidate ->
+                    val canArchive = candidate.licenseStatus == "APPROVED_FOR_REVIEW" && candidate.summary.length >= 200
+                    put(candidate.toJson().put("processingStatus", if (canArchive) "knowledge_archived" else "review_required"))
+                } })
+                .put("pageOutcomes", pageOutcomes)
+                .put("searchHistory", loadResearchSearchHistory(filesDir))
                 .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
                 .put("sourcesAlreadyKnown", knownEncountered.size)
                 .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
@@ -454,10 +516,8 @@ object ResearchEngine {
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
-                    if (report.diagnostics.optBoolean("bootstrapRequired", false)) {
-                        bootstrapRequired = true
-                        errors.addAll(report.errors)
-                    }
+                    bootstrapRequired = report.diagnostics.optBoolean("bootstrapRequired", false)
+                    if (bootstrapRequired) errors.addAll(report.errors)
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
@@ -493,10 +553,6 @@ object ResearchEngine {
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
                 onProgress("Forschungszyklus $cycles · ${reviewed.size} Quellen geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
                 persist("running")
-                if (bootstrapRequired) {
-                    status = "blocked_bootstrap_required"
-                    break
-                }
                 if (elapsed < durationMs && !shouldStop()) {
                     try {
                         Thread.sleep(minOf(30_000L, durationMs - elapsed))
@@ -509,7 +565,6 @@ object ResearchEngine {
             }
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
-            else if (bootstrapRequired) status = "blocked_bootstrap_required"
             else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
                 status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
             }
@@ -555,6 +610,11 @@ object ResearchEngine {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
+                    if (output.size() + count > MAX_RESPONSE_BYTES) {
+                        val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)
+                        if (remaining > 0) output.write(buffer, 0, remaining)
+                        break
+                    }
                     output.write(buffer, 0, count)
                 }
             }
@@ -563,6 +623,12 @@ object ResearchEngine {
             activeConnections.remove(connection)
             PublicWebMediaCatalog.disconnectPublicConnection(connection)
         }
+    }
+
+    private fun loadResearchSearchHistory(filesDir: File): JSONArray {
+        val stateFile = File(filesDir, "zypher-sources/public-web-bootstrap-research-state.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        return state.optJSONArray("searchHistory") ?: JSONArray()
     }
 
     private fun licenseStatus(value: String): String {

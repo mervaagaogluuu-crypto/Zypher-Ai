@@ -55,7 +55,12 @@ def main():
         assert retired_ui_token not in main_activity, f"Retired manual image import UI returned: {retired_ui_token}"
     assert "UnifiedAutonomousTrainingCoordinator" in main_activity
     assert "NightRunCoordinator.startManual" in main_activity
-    assert "ALLE AKTIVEN LERNBEREICHE STOPPEN" in main_activity
+    # The minimal Training page intentionally has no global stop-all control.
+    # Each learning area is started independently; internal safety/cancellation
+    # handling remains in the worker coordinator and is tested separately.
+    assert "ALLE AKTIVEN LERNBEREICHE STOPPEN" not in main_activity
+    for learning_action in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen"', 'addLearningButton("Videolernen"'):
+        assert learning_action in main_activity, f"Independent learning action missing: {learning_action}"
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
     assert "Android CPU" in image

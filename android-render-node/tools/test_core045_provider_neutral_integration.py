@@ -10,17 +10,49 @@ research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
-    "user can manage public HTTPS bootstrap URLs from the Training screen":
-        "ÖFFENTLICHE STARTQUELLEN VERWALTEN" in activity
-        and "PublicWebMediaCatalog.loadSeeds(filesDir)" in activity
-        and "PublicWebMediaCatalog.saveSeeds(filesDir" in activity,
-    "bootstrap URLs are normalized, deduplicated and bounded":
-        "normalizePublicUrl(it)" in catalog and ".distinct().take(50)" in catalog,
-    "media discovery falls back to dynamically discovered research URLs when no manual seeds exist":
-        "loadResearchBootstrapSeeds(filesDir)" in catalog
-        and 'File(researchRoot, "research-catalog.json")' in catalog
-        and 'File(researchRoot, "discovery-frontier.json")' in catalog
-        and "normalizePublicUrl(item.optString(\"url\"))" in catalog,
+    "minimal training screen exposes three independent workers and their own reports":
+        all(token in activity for token in (
+            'addLearningButton("KI-Forschung"',
+            'addLearningButton("Bildlernen"',
+            'addLearningButton("Videolernen"',
+            'action("Modellstatus")',
+            'getString(reportKey, "")',
+            'JSONObject(report).toString(2)',
+            '"latest_report"',
+            '"autonomous_training_latest_report"',
+        ))
+        and "QUELLEN & LERNVERLAUF ANZEIGEN" not in activity
+        and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
+        and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
+        and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
+    "bootstrap discovery uses separate thematic query plans and multiple public search engines":
+        '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and '"generative AI research papers model architecture"' in catalog
+        and 'listOf("DuckDuckGo", "Bing")' in catalog
+        and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
+        and "extractSearchResultUrls(html, engine)" in catalog,
+    "Bing tracking redirects are unwrapped before public URL validation":
+        "unwrapBingRedirect(raw)" in catalog
+        and "java.util.Base64.getUrlDecoder().decode(payload)" in catalog
+        and "decoded.startsWith(\"https://\", true)" in catalog,
+    "search cursor advances after empty and failed queries":
+        "resultPage = (cursor + 1) % (queryPlans.size * engines.size)" in catalog
+        and catalog.count("resultPage = (cursor + 1) % (queryPlans.size * engines.size)") >= 3,
+    "search queries and result counts persist independently per worker":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and '"searchHistory"' in catalog and '"resultCount"' in catalog
+        and '"lastQuery"' in catalog and '"lastEngine"' in catalog,
+    "legacy user seed storage and Common Crawl wildcard bootstrap are removed":
+        "start-urls.txt" not in catalog and "loadSeeds(filesDir)" not in catalog
+        and "saveSeeds(filesDir" not in catalog
+        and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
+    "image and video discovery use independent thematic query profiles":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'searchProfile = kind' in catalog
+        and 'File(root, "$kind-frontier.json")' in catalog
+        and "loadResearchBootstrapSeeds(filesDir)" not in catalog
+        and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
         "PublicWebMediaCatalog.discoverImages(filesDir" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
@@ -31,10 +63,9 @@ checks = {
         "discovery.rateLimited" in video and "discovery.bootstrapRequired" in video,
     "video learning exits when its durable frontier is exhausted":
         "discovery.remainingFrontier == 0" in video,
-    "research bootstraps from the same user-managed seed list":
-        "PublicWebMediaCatalog.loadSeeds(filesDir)" in research,
-    "all three discovery workers share the same provider-neutral seed store":
-        'File(directory, "start-urls.txt")' in catalog,
+    "research uses its independent thematic search profile":
+        'searchProfile = "research"' in research
+        and "PublicWebMediaCatalog.discoverBootstrapUrls" in research,
     "unknown or restrictive license metadata is retained without gating public discovery":
         "isReusableLicense(" not in catalog
         and "found.putIfAbsent(item.mediaUrl, item)" in catalog
@@ -80,8 +111,10 @@ checks = {
         "There is deliberately no cumulative run-wide byte allowance." in
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
-    "image crawler can bootstrap from the sibling public video catalog":
-        "loadSiblingMediaBootstrapSeeds(filesDir, kind)" in catalog,
+    "image and video crawlers bootstrap from their own independent query profiles":
+        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'File(root, "$kind-frontier.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
@@ -93,10 +126,11 @@ checks = {
         and "endsWith(\".wikimedia.org\")" not in image,
     "video ingestion uses the same pinned public connection":
         "PublicWebMediaCatalog.openPublicConnection" in video,
-    "research documents have no arbitrary response-size cap":
-        "MAX_RESPONSE_BYTES" not in research
-        and "contentLengthLong > MAX_RESPONSE_BYTES" not in research
-        and "output.size() + count > MAX_RESPONSE_BYTES" not in research,
+    "research page reads enforce the bounded on-device response limit":
+        "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" in research
+        and "ByteArrayOutputStream()" in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" in research
+        and "val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)" in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,

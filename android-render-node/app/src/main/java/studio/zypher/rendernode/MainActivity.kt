@@ -707,6 +707,11 @@ class MainActivity : Activity() {
         refreshOnDeviceStatus()
     }
 
+
+    /**
+     * Shows the actual source records emitted by the three independent workers.
+     * Search history and download outcomes are read from run-scoped reports, never inferred.
+     */
     private fun buildDashboard() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -975,191 +980,131 @@ class MainActivity : Activity() {
 
         val studioPage = scrollPage(studioContent)
 
-        // Training page separates the scheduled overnight run from manual autonomous learning.
+        // Minimal training page: three independent workers and the model status action.
         val trainingContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
         trainingContent.addView(title("Training"))
-
         val onDeviceCard = card()
-        onDeviceCard.addView(text("AUTONOMES LERNEN", 11f, 0xFF9BAAC0.toInt()))
-        onDeviceCard.addView(text(
-            "KI-Forschung, Videolernen und Bildlernen lassen sich unabhängig starten. Du kannst mehrere Bereiche parallel laufen lassen und sie gemeinsam mit einem einzigen Stopp beenden.",
-            13f
-        ))
-        onDeviceCard.addView(text(
-            "Video: 100 Mbit Downloadbudget je 5 Minuten, proportional zur Laufzeit. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit. Alle drei Bereiche lassen sich getrennt starten und parallel ausführen. Die Trainingsdienste laufen als Android-Vordergrunddienste mit sichtbarer Benachrichtigung weiter, wenn du Zypher minimierst oder eine andere App öffnest. Android-Energiesparregeln und Systemlimits können lange Läufe trotzdem begrenzen. WLAN ist Standard; mobile Daten nur nach ausdrücklicher Freigabe. Jeder Bereich erhält eine eigene Statusanzeige mit Laufzeit, Quellen, Datenmenge und Bereinigung.",
-            12f
-        ))
 
-        val trainingStatus = text("Bereit für autonomes Lernen.", 13f)
-        trainingStatusView = trainingStatus
-        val trainingElapsed = text("Laufzeit: 00:00:00", 14f, 0xFFE6EDF7.toInt())
-        trainingElapsedView = trainingElapsed
-        val trainingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-        }
-        trainingProgressView = trainingProgress
-        val trainingDetail = text("Noch kein manueller Lernlauf gestartet.", 12f, 0xFF9BAAC0.toInt())
-        trainingDetailView = trainingDetail
-        val trainingStorage = text("Downloadbudget: wird je Lernbereich berechnet", 12f, 0xFF9BAAC0.toInt())
-        trainingStorageView = trainingStorage
-
-        onDeviceCard.addView(action("ÖFFENTLICHE STARTQUELLEN VERWALTEN") {
-            val editor = android.widget.EditText(this).apply {
-                setText(PublicWebMediaCatalog.loadSeeds(filesDir).joinToString("\n"))
-                hint = "https://example.org/public-catalog\nEine öffentliche HTTPS-Startseite pro Zeile"
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                    android.text.InputType.TYPE_TEXT_VARIATION_URI
-                minLines = 4
-                maxLines = 8
-                setPadding(dp(16), dp(12), dp(16), dp(12))
+        fun startLearningWorker(runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
+            val dialogContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(8), dp(24), 0)
             }
-            AlertDialog.Builder(this)
-                .setTitle("Provider-neutrale Startquellen")
-                .setMessage("Füge öffentliche HTTPS-Such- oder Katalogseiten ein. Zypher folgt erlaubten Links selbstständig. Keine Zugangsdaten, privaten Adressen oder geschützten Inhalte. Unklare Lizenzen werden nicht zum Lernen verwendet.")
-                .setView(editor)
+            var selectedMinutes = 60
+            val durationLabel = TextView(this).apply {
+                text = "Laufzeit: 1 Std. 0 Min."
+                textSize = 15f
+                setPadding(0, dp(8), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 55
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = progress + 5
+                        val hours = selectedMinutes / 60
+                        val minutes = selectedMinutes % 60
+                        durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }
+            val wifiOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "WLAN"
+                isChecked = true
+            }
+            val mobileOption = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "Mobile Daten erlauben"
+            }
+            val networkChoices = android.widget.RadioGroup(this).apply {
+                orientation = android.widget.RadioGroup.VERTICAL
+                addView(wifiOption)
+                addView(mobileOption)
+                check(wifiOption.id)
+            }
+            dialogContent.addView(durationLabel)
+            dialogContent.addView(durationSlider)
+            dialogContent.addView(networkChoices)
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Lernlauf starten")
+                .setView(dialogContent)
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Quellen speichern") { _, _ ->
-                    runCatching { PublicWebMediaCatalog.saveSeeds(filesDir, editor.text.toString()) }
-                        .onSuccess { count ->
-                            trainingStatus.text = "$count öffentliche Startquellen gespeichert."
-                            trainingDetail.text = "Forschung, Bildlernen und Videolernen verwenden dieselbe neutrale Startliste."
-                        }
-                        .onFailure { error ->
-                            AlertDialog.Builder(this).setTitle("Quellen nicht gespeichert")
-                                .setMessage(error.message ?: "Ungültige Startquelle.")
-                                .setPositiveButton("Schließen", null).show()
-                        }
-                }
-                .show()
-        })
-
-        fun addTrainingStartButton(label: String, runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
-            onDeviceCard.addView(action(label) {
-                var selectedMinutes = 5
-                val durationLabel = TextView(this).apply {
-                    text = "Laufzeit: 1 Std. 0 Min."
-                    textSize = 16f
-                    setPadding(0, dp(12), 0, dp(4))
-                }
-                val durationSlider = android.widget.SeekBar(this).apply {
-                    max = 355
-                    progress = 0
-                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                            selectedMinutes = progress + 5
-                            val hours = selectedMinutes / 60
-                            val minutes = selectedMinutes % 60
-                            durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
-                        }
-                        override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                        override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                    })
-                }
-                val wifiOption = android.widget.RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = "Nur WLAN verwenden"
-                    isChecked = true
-                }
-                val mobileOption = android.widget.RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = "Mobile Daten ausdrücklich erlauben"
-                }
-                val networkChoices = android.widget.RadioGroup(this).apply {
-                    orientation = android.widget.RadioGroup.VERTICAL
-                    addView(wifiOption)
-                    addView(mobileOption)
-                    check(wifiOption.id)
-                }
-                val dialogContent = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(24), dp(8), dp(24), 0)
-                    addView(TextView(this@MainActivity).apply {
-                        text = "Nur dieser Lernbereich wird gestartet. Video: 100 Mbit je 5 Minuten, zeitanteilig skaliert. Bildlernen und KI-Forschung haben kein Gesamt-Downloadlimit; die Laufzeit und sichere Einzeldatei-/Speicherprüfungen bleiben aktiv."
-                        textSize = 15f
-                    })
-                    addView(durationLabel)
-                    addView(durationSlider)
-                    addView(TextView(this@MainActivity).apply {
-                        text = "5 Minuten                                      6 Stunden"
-                        textSize = 12f
-                    })
-                    addView(networkChoices)
-                }
-                val dialog = AlertDialog.Builder(this)
-                    .setTitle(label)
-                    .setView(dialogContent)
-                    .setNegativeButton("Abbrechen", null)
-                    .setPositiveButton("Jetzt starten", null)
-                    .create()
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val allowMobileData = networkChoices.checkedRadioButtonId == mobileOption.id
-                        val error = NightRunCoordinator.startManual(
-                            this, selectedMinutes.toLong() * 60_000L, allowMobileData,
-                            runVideo = runVideo, runResearch = runResearch, runImages = runImages
-                        )
-                        if (error == null) {
-                            trainingStatus.text = "$label · Startauftrag übergeben"
-                            trainingDetail.text = "Der Bereich läuft unabhängig. Weitere Bereiche können parallel gestartet werden."
-                            startTrainingStatusPolling()
-                            refreshOnDeviceStatus()
-                            dialog.dismiss()
-                        } else {
-                            trainingStatus.text = "Start nicht erfolgt: $error"
-                            AlertDialog.Builder(this).setTitle("Start nicht möglich")
-                                .setMessage(error).setPositiveButton("Schließen", null).show()
-                        }
+                .setPositiveButton("Starten", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val error = NightRunCoordinator.startManual(
+                        this, selectedMinutes.toLong() * 60_000L,
+                        networkChoices.checkedRadioButtonId == mobileOption.id,
+                        runVideo = runVideo, runResearch = runResearch, runImages = runImages
+                    )
+                    if (error == null) {
+                        startTrainingStatusPolling()
+                        refreshOnDeviceStatus()
+                        Toast.makeText(this, "Lernlauf gestartet.", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    } else {
+                        Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                     }
                 }
-                dialog.show()
+            }
+            dialog.show()
+        }
+
+        fun addLearningButton(
+            label: String,
+            prefsName: String,
+            reportKey: String,
+            runVideo: Boolean,
+            runResearch: Boolean,
+            runImages: Boolean
+        ) {
+            onDeviceCard.addView(action(label) {
+                val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                val state = prefs.getString("status", "idle") ?: "idle"
+                val active = state in setOf("starting", "running", "cancelling", "stopping")
+                if (active) {
+                    Toast.makeText(this, "Dieser Lernbereich läuft bereits.", Toast.LENGTH_SHORT).show()
+                    return@action
+                }
+                val report = prefs.getString(reportKey, "").orEmpty()
+                if (report.isNotBlank() && state !in setOf("idle", "not_run")) {
+                    val reportView = TextView(this).apply {
+                        text = runCatching { JSONObject(report).toString(2) }.getOrDefault(report)
+                        textSize = 12f
+                        setTextIsSelectable(true)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    }
+                    val scroll = ScrollView(this).apply { addView(reportView) }
+                    AlertDialog.Builder(this)
+                        .setTitle("$label · Abschlussbericht")
+                        .setView(scroll)
+                        .setNeutralButton("Neuen Lauf starten") { _, _ ->
+                            startLearningWorker(runVideo, runResearch, runImages)
+                        }
+                        .setPositiveButton("Schließen", null)
+                        .show()
+                } else {
+                    startLearningWorker(runVideo, runResearch, runImages)
+                }
             })
         }
-        addTrainingStartButton("KI-FORSCHUNG STARTEN", runVideo = false, runResearch = true, runImages = false)
-        addTrainingStartButton("VIDEOLERNEN STARTEN", runVideo = true, runResearch = false, runImages = false)
-        addTrainingStartButton("BILDLERNEN STARTEN", runVideo = false, runResearch = false, runImages = true)
 
-        fun addWorkerDashboard(key: String, heading: String) {
-            val dashboard = card()
-            dashboard.addView(text(heading, 13f, 0xFFE6EDF7.toInt()))
-            val state = text("Status: Noch nicht gestartet", 12f, 0xFF9BAAC0.toInt())
-            val elapsed = text("Laufzeit: --:--:--", 12f, 0xFF9BAAC0.toInt())
-            val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = 0
-            }
-            val details = text("Quellen, Datenmenge und Bereinigung erscheinen nach dem ersten Lauf.", 12f, 0xFF9BAAC0.toInt())
-            dashboard.addView(state)
-            dashboard.addView(elapsed)
-            dashboard.addView(progress)
-            dashboard.addView(details)
-            workerDashboardViews[key] = WorkerDashboardViews(state, elapsed, progress, details)
-            onDeviceCard.addView(dashboard)
-        }
-        addWorkerDashboard("images", "BILDLERNEN · LAUFSTATUS")
-        addWorkerDashboard("video", "VIDEOLERNEN · LAUFSTATUS")
-        addWorkerDashboard("research", "KI-FORSCHUNG · LAUFSTATUS")
+        addLearningButton("KI-Forschung", "zypher_research_runs", "latest_report",
+            runVideo = false, runResearch = true, runImages = false)
+        addLearningButton("Bildlernen", "zypher_autonomous_image_training", "latest_report",
+            runVideo = false, runResearch = false, runImages = true)
+        addLearningButton("Videolernen", "zypher_ondevice_training", "autonomous_training_latest_report",
+            runVideo = true, runResearch = false, runImages = false)
 
-        val stopTrainingButton = action("ALLE AKTIVEN LERNBEREICHE STOPPEN") {
-            runCatching { UnifiedAutonomousTrainingCoordinator.stop(this) }
-                .onSuccess {
-                    trainingStatus.text = "Stopp angefordert · laufende Arbeit wird sauber beendet."
-                    startTrainingStatusPolling()
-                }
-                .onFailure { trainingStatus.text = "Stopp fehlgeschlagen: ${it.message}" }
-        }.apply { visibility = View.GONE }
-        trainingStopButtonView = stopTrainingButton
-        onDeviceCard.addView(stopTrainingButton)
-        onDeviceCard.addView(trainingStatus)
-        onDeviceCard.addView(trainingElapsed)
-        onDeviceCard.addView(trainingProgress)
-        onDeviceCard.addView(trainingDetail)
-        onDeviceCard.addView(trainingStorage)
-
-        onDeviceCard.addView(action("MODELLDATEN ANZEIGEN") {
+        onDeviceCard.addView(action("Modellstatus") {
             val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
             val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
             val checkpoint = runCatching {
@@ -1193,117 +1138,6 @@ class MainActivity : Activity() {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Modelldaten", details))
                     Toast.makeText(this, "Modelldaten kopiert.", Toast.LENGTH_SHORT).show()
-                }.show()
-        })
-
-        onDeviceCard.addView(action("ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN") {
-            val unifiedPrefs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-            val latestPath = unifiedPrefs.getString("latest_report_path", "").orEmpty()
-            val latestFile = latestPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
-            val nightReports = File(filesDir, "zypher-night-reports").listFiles()
-                ?.filter { it.isFile && it.name.startsWith("combined-") && it.extension == "json" }
-                ?.sortedByDescending { it.lastModified() }.orEmpty()
-            val report = (latestFile ?: nightReports.firstOrNull())?.let {
-                runCatching { JSONObject(it.readText()) }.getOrElse { JSONObject() }
-            } ?: JSONObject()
-            val research = report.optJSONObject("aiResearch") ?: JSONObject()
-            val images = report.optJSONObject("imageLearning") ?: JSONObject()
-            val video = report.optJSONObject("videoLearning") ?: JSONObject()
-            val validationBefore = video.opt("validationLossBefore")?.takeUnless { it == JSONObject.NULL }?.toString() ?: "n. v."
-            val validationAfter = video.opt("validationLossAfter")?.takeUnless { it == JSONObject.NULL }?.toString() ?: "n. v."
-            val validationImprovement = video.opt("validationImprovementPercent")?.takeUnless { it == JSONObject.NULL }?.toString() ?: "n. v."
-            val startedAt = report.optLong("startedAtEpochMs", 0L)
-            val endedAt = report.optLong("endedAtEpochMs", 0L)
-            val elapsedMs = if (startedAt > 0L && endedAt >= startedAt) endedAt - startedAt else 0L
-            val elapsedSeconds = elapsedMs / 1000L
-            val imageElapsedSeconds = images.optLong("elapsedMs", 0L) / 1000L
-            val imageTargetSeconds = images.optLong("targetDurationMs", 0L) / 1000L
-            val imageCompletionReason = images.optString("completionReason", "unknown")
-            val researchSources = research.optJSONArray("sources") ?: JSONArray()
-            val imageSources = images.optJSONArray("sources") ?: JSONArray()
-            val details = buildString {
-                append("ZYPHER AI · AUTONOMER ABSCHLUSSBERICHT\n")
-                append("Status: ").append(report.optString("status", "Noch kein Bericht")).append(" · Core ").append(BuildConfig.CORE_VERSION).append("\n")
-                if (elapsedSeconds > 0L) append("Laufzeit gesamt: ").append(elapsedSeconds).append(" Sek.\n")
-                if (imageTargetSeconds > 0L) append("Bildlaufzeit: ").append(imageElapsedSeconds).append(" / ")
-                    .append(imageTargetSeconds).append(" Sek. · Ende: ").append(imageCompletionReason).append("\n")
-                append("Datenverbrauch: ").append("%.1f".format(Locale.GERMANY, report.optDouble("downloadedMediaMb", 0.0)))
-                    .append(" / 2.048 MB\n\n")
-                append("KI-FORSCHUNG\n")
-                append("Quellen gefunden/geprüft/abgelehnt: ").append(research.optInt("sourcesFound")).append(" / ")
-                    .append(research.optInt("sourcesReviewed")).append(" / ").append(research.optInt("sourcesSkippedOrRejected")).append(" · bereits bekannt: ")
-                    .append(research.optInt("sourcesAlreadyKnown")).append(" · Lizenzprüfung offen: ")
-                    .append(research.optInt("sourcesRequiringLicenseReview")).append("\n")
-                append("Forschungsquellen (").append(researchSources.length()).append("):\n")
-                for (i in 0 until minOf(researchSources.length(), 10)) {
-                    val source = researchSources.optJSONObject(i) ?: continue
-                    append("• ").append(source.optString("provider")).append(": ").append(source.optString("title"))
-                        .append(" · ").append(source.optString("url")).append("\n")
-                }
-                if (researchSources.length() > 10) append("… und ").append(researchSources.length() - 10).append(" weitere Quellen im gespeicherten Bericht.\n")
-                append("Forschungs-Datenbereinigung: ").append(research.optString("temporaryCleanupStatus", "unbekannt"))
-                    .append(" · temporäre Mediendateien: nicht angelegt\n")
-                append("Bildlernen\n")
-                append("Bilder verarbeitet/übersprungen/Fehler: ").append(images.optInt("imagesProcessed")).append(" / ")
-                    .append(images.optInt("imagesSkipped")).append(" / ").append(images.optInt("imagesFailed")).append("\n")
-                append("Lernschritte: ").append(images.optLong("trainingSteps")).append(" · Checkpoint-Neuladen: ")
-                    .append(if (images.optBoolean("checkpointReloadVerified")) "bestätigt" else "nicht bestätigt").append("\n")
-                append("Bild-Datenbereinigung: ").append(images.optString("temporaryCleanupStatus", "unbekannt"))
-                    .append(" · ").append(images.optInt("temporaryFilesDeleted")).append(" Dateien gelöscht · ")
-                    .append(images.optLong("temporaryBytesFreed") / (1024L * 1024L)).append(" MB freigegeben · ")
-                    .append(if (images.isNull("temporaryFilesRemaining")) "Anzahl nicht ermittelt" else images.optInt("temporaryFilesRemaining").toString() + " verbleibend")
-                if (images.optString("temporaryCleanupError").isNotBlank()) append(" · Fehler: ").append(images.optString("temporaryCleanupError"))
-                append("\nBildquellen (").append(imageSources.length()).append(" Einträge):\n")
-                for (i in 0 until minOf(imageSources.length(), 10)) {
-                    val source = imageSources.optJSONObject(i) ?: continue
-                    append("• ").append(source.optString("title", "Unbekanntes Bild"))
-                        .append(" · ").append(source.optString("creator", "Urheber unbekannt"))
-                        .append(" · ").append(source.optString("license", "Lizenz unbekannt"))
-                        .append(" · ").append(source.optString("sourcePage")).append("\n")
-                    if (source.has("error") || source.has("reason")) append("  Status: ").append(source.optString("error", source.optString("reason"))).append("\n")
-                }
-                if (imageSources.length() > 10) append("… und ").append(imageSources.length() - 10).append(" weitere Bildquellen/Einträge im gespeicherten Bericht.\n")
-                append("Videolernen\n")
-                append("Videos gelernt/übersprungen/Fehler: ").append(video.optInt("videosTrained")).append(" / ")
-                    .append(video.optInt("videosSkipped")).append(" / ").append(video.optInt("failures")).append("\n")
-                append("Katalogseiten/Kandidaten/Downloadversuche: ").append(video.optInt("catalogSearchPages"))
-                    .append(" / ").append(video.optInt("catalogCandidatesFound")).append(" / ")
-                    .append(video.optInt("downloadAttempts")).append("\n")
-                val videoFailures = video.optJSONArray("failureDetails") ?: JSONArray()
-                append("Videofehlerdetails (").append(videoFailures.length()).append("):\n")
-                for (i in 0 until minOf(videoFailures.length(), 20)) {
-                    val failure = videoFailures.optJSONObject(i) ?: continue
-                    append("• ").append(failure.optString("title", failure.optString("id", "Unbekannte Quelle")))
-                        .append(" · ").append(failure.optString("source", "Quelle unbekannt"))
-                        .append(" · ").append(failure.optString("exceptionClass", "Fehler"))
-                        .append(": ").append(failure.optString("message", "Keine Fehlermeldung")).append("\n")
-                }
-                if (videoFailures.length() == 0 && video.optString("lastFailure").isNotBlank()) {
-                    append("Letzter Videofehler: ").append(video.optString("lastFailure")).append("\n")
-                }
-                if (video.optBoolean("failureDetailsTruncated")) append("Weitere Videofehler wurden gekürzt.\n")
-                append("Frames analysiert: ").append(video.optInt("framesProcessed")).append("\n")
-                append("Lernschritte: ").append(video.optLong("trainingStepsBefore")).append(" → ")
-                    .append(video.optLong("trainingSteps")).append(" (+").append(video.optLong("trainingStepsDelta")).append(")\n")
-                append("Holdout-Validierung: ").append(video.optInt("validationPairs")).append(" Paare · Loss ")
-                    .append(validationBefore).append(" → ").append(validationAfter)
-                    .append(" · Änderung: ").append(validationImprovement).append("%\n")
-                append("Parameteränderung letzter Clip: ").append(video.optInt("changedParametersLastClip"))
-                    .append("/").append(video.optInt("parameterCount")).append(" · L2 ")
-                    .append(video.optDouble("parameterDeltaL2")).append("\n")
-                append("Checkpoint gespeichert/neugeladen: ").append(if (video.optBoolean("checkpointSaved")) "ja" else "nein")
-                    .append(" / ").append(if (video.optBoolean("checkpointReloadVerified")) "bestätigt" else "nicht bestätigt").append("\n")
-                append("Modell-SHA-256: ").append(video.optString("modelSha256", "nicht verfügbar")).append("\n\n")
-                append("Generative Bild-/Videofähigkeit: ").append(report.optString("imageGeneration", "BLOCKED"))
-                    .append(" / ").append(report.optString("videoGeneration", "BLOCKED")).append("\n")
-                append("Hinweis: Lernschritte und Gewichtsänderungen belegen den Trainingslauf, nicht automatisch semantisches Verständnis oder generative Qualität.")
-            }
-            AlertDialog.Builder(this).setTitle("Wissenschaftlicher Kurzbericht").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Bericht kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher AI Abschlussbericht", details))
-                    Toast.makeText(this, "Abschlussbericht kopiert.", Toast.LENGTH_SHORT).show()
                 }.show()
         })
 

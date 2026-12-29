@@ -6,10 +6,12 @@ source = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 catalog = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 
 checks = {
-    "provider-neutral web discovery replaces named source adapters": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source,
+    "provider-neutral web discovery uses thematic search profiles": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source
+        and 'searchProfile = "research"' in source
+        and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog,
     "no fixed providers, hosts, or topic lists remain": all(term not in source for term in ("discoverGitHub", "discoverHuggingFace", "discoverOpenAlex", "discoverArxiv", "api.github.com", "huggingface.co/api", "api.openalex.org", "export.arxiv.org", "val topics = listOf(")),
     "frontier persists and resumes across runs": "discovery-frontier.json" in source and '"visited"' in source and "writeAtomic(frontierFile" in source,
-    "empty research graph is explicitly blocked instead of reported as successful discovery": '"bootstrapRequired", bootstrapRequired' in source and '"blocked_bootstrap_required"' in source and "Keine Startquelle im lokalen Forschungsgraphen" in source,
+    "empty research searches are retried instead of permanently blocking the worker": '"bootstrapRequired", bootstrapRequired' in source and "Search again whenever the saved frontier is exhausted" in source and "discoverBootstrapUrls" in source and '"blocked_bootstrap_required"' not in source,
     "new pages expand discovery through extracted links": "extractPublicLinks" in source and "newLinksDiscovered" in source,
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
@@ -36,7 +38,7 @@ checks = {
     "licensed abstracts are retained in a local knowledge corpus": "knowledge-corpus.jsonl" in source and "knowledgeRecordsSaved" in source,
     "research HTTP requests can be disconnected on stop": "cancelActiveRequests" in source and "activeConnections" in source,
     "network requests have connection and read timeouts": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
-    "research responses have no arbitrary hard byte limit": "MAX_RESPONSE_BYTES" not in source and "Response exceeds size limit" not in source,
+    "research page reads are bounded on device": "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" in source and "output.size() + count > MAX_RESPONSE_BYTES" in source,
     "license status is explicit and unknown licenses require review": "APPROVED_FOR_REVIEW" in source and "REVIEW_REQUIRED" in source,
     "research metadata is persisted atomically on device": "writeAtomic(catalogFile" in source and '"research-catalog.json"' in source,
     "engine never downloads weights or executes candidate code": "provider_neutral_public_web_discovery" in source and "Runtime.get()" not in source and "ProcessBuilder" not in source and "Runtime.exec" not in source,
@@ -60,7 +62,7 @@ checks = {
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
 
 
-    "research duration and stop control are exposed in the app": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("Laufzeit:", "durationSlider", "max = 355", "selectedMinutes = progress + 5", "ALLE AKTIVEN LERNBEREICHE STOPPEN", "NightRunCoordinator.startManual")),
+    "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = progress + 5", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
 
 }
 failed = [name for name, passed in checks.items() if not passed]
@@ -69,3 +71,10 @@ for name, passed in checks.items():
 if failed:
     raise SystemExit("Research Engine contract failed: " + "; ".join(failed))
 print(f"Zypher Research Engine metadata contract PASS · {len(checks)} checks")
+
+
+assert 'val pageOutcomes = JSONArray()' in source
+assert 'put("outcome", if (relevant) "candidate_found" else "skipped")' in source
+assert 'put("outcome", "rejected")' in source
+assert 'put("outcome", "failed")' in source
+assert 'put("pageOutcomes", pageOutcomes)' in source
