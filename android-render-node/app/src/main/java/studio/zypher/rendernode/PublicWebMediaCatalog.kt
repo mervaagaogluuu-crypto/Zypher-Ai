@@ -802,7 +802,7 @@ internal object PublicWebMediaCatalog {
                 writeAtomic(providerStateFile, providerState.toString(2))
                 visited += pageUrl
                 pagesVisited++
-                val pageItems = extractMedia(pageUrl, html, mediaKind)
+                val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop)
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
                     if (newCandidatesAdded >= maxCandidates) break
@@ -885,7 +885,7 @@ internal object PublicWebMediaCatalog {
         }
         return mediaUrls.mapNotNull { (raw, structuredMedia) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
-            if (!isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl)) return@mapNotNull null
+            if (shouldStop() || !isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl, shouldStop)) return@mapNotNull null
             val itemLicenseUrl = structuredMedia?.licenseUrl?.takeIf { it.isNotBlank() }?.let { resolve(pageUrl, it) }.orEmpty()
                 .ifBlank { licenseUrl }
             val itemLicense = normalizeLicenseName(
