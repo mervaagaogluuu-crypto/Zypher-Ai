@@ -206,6 +206,10 @@ def main() -> None:
         'Laufzeit: 5 Minuten',
         'var selectedMinutes = 5',
         'views.elapsed.text = "Laufzeit: $timerText / $targetText"',
+        '"bilddiagnose"',
+        '"auflösung"',
+        '"parameter_geaendert_max_pro_bild"',
+        'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",
