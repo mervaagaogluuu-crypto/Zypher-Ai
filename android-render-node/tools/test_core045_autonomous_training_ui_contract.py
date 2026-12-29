@@ -19,7 +19,7 @@ assert 'compactLearningReport(label, prefsName, report)' in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
-assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
 assert 'val selectedMinutes = 5' in activity
 assert "Mobile Daten erlauben" in activity
 
@@ -35,7 +35,7 @@ assert 'Zuletzt gefundene Quellen:' not in activity
 assert 'Aktivität:' not in activity
 assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
 assert 'catch (failure: Throwable)' in activity
-assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
 assert 'runVideo = false, runResearch = true, runImages = false' in activity
 assert 'runVideo = false, runResearch = false, runImages = true' in activity
 assert 'runVideo = true, runResearch = false, runImages = false' in activity
