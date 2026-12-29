@@ -127,6 +127,33 @@ checks = {
     "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = 5 + progress", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
 
 }
+checks.update({
+    "unsupported media types are classified as skips, not research fetch errors": (
+        "UnsupportedPublicDocumentTypeException" in source
+        and "unsupportedContentTypeCount" in source
+        and '"outcome", "skipped"' in source
+        and "errors += \"$address: $message\"" in source
+    ),
+    "unsupported media responses are rejected by MIME type before HTML parsing": (
+        "mime.contains(\"json\")" in source
+        and "mime.contains(\"html\")" in source
+        and "UnsupportedPublicDocumentTypeException(mime.substringBefore(';').trim())" in source
+    ),
+    "empty search results preserve provider and query in durable bootstrap state": all(token in catalog for token in (
+        '.put("lastQuery", lastQuery)', '.put("lastEngine", lastProvider)',
+        '.put("lastError", failure)', '.put("status", "empty")',
+        "0 extrahierbare Ergebnislinks"
+    )),
+    "research report diagnostics fall back to durable search state and last search record": all(token in source for token in (
+        "loadResearchBootstrapState(filesDir)", 'bootstrapState.optString("lastQuery"',
+        'bootstrapState.optString("lastEngine"', '"lastSearch", JSONObject(lastSearch.toString())',
+        'bootstrapState.optString("lastError"'
+    )),
+    "compact report exposes unsupported content-type skips and last search errors": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in (
+        '"unsupported_content_type"', 'lastProviderCycle.optJSONObject("lastSearch")',
+        'lastSearch.optString("error", "")'
+    )),
+})
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
