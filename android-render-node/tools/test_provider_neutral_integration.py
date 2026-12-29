@@ -115,6 +115,15 @@ checks = {
         and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
         and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
         and '"decorative_asset"' in image,
+    "image source details open the full per-source report instead of repeating the compact summary":
+        'fun imageSourceDetails(raw: String): String' in activity
+        and 'val reportPath = prefs.getString("latest_report_path", "")' in activity
+        and 'java.io.File(reportPath).readText(Charsets.UTF_8)' in activity
+        and 'val details = if (prefsName == "zypher_autonomous_image_training")' in activity
+        and 'item.optString("sourcePage")' in activity
+        and 'item.optString("finalMediaUrl")' in activity
+        and 'Quelldetails kopiert (max. 2.400 Zeichen).' in activity
+        and 'compactLearningReport(label, prefsName, fullReport)' in activity,
     "image report records actual downloaded bytes independently of coordinator ledger":
         'var totalDownloadedBytes = 0L' in image
         and 'totalDownloadedBytes += imageBytes.coerceAtLeast(0L)' in image
