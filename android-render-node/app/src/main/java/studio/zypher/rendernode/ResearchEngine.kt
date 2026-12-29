@@ -126,6 +126,7 @@ object ResearchEngine {
             batch = frontier.take(limit)
         }
         val candidates = mutableListOf<Candidate>()
+        val pageOutcomes = JSONArray()
         val errors = mutableListOf<String>()
         val bootstrapRequired = frontier.isEmpty()
         if (bootstrapRequired) errors += bootstrapError.ifBlank { "Automatischer öffentlicher Webindex lieferte keine Startseiten." }
@@ -135,6 +136,8 @@ object ResearchEngine {
             runCatching {
                 if (!PublicWebMediaCatalog.isAllowedByRobots(address)) {
                     visited += address
+                    pageOutcomes.put(JSONObject().put("url", address).put("outcome", "rejected")
+                        .put("reason", "robots.txt verbietet den Abruf").put("timestampEpochMs", System.currentTimeMillis()))
                     return@runCatching
                 }
                 val html = get(address)
@@ -148,23 +151,35 @@ object ResearchEngine {
                     .find(html)?.groupValues?.get(1).orEmpty()
                 val visibleText = html.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("(?is)<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(100_000)
-                if (title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)) candidates += Candidate(
-                    provider = "web",
-                    id = address,
-                    title = title.take(400),
-                    url = address,
-                    license = license,
-                    licenseStatus = licenseStatus(license),
-                    updatedAt = "",
-                    stars = 0,
-                    summary = description
-                )
+                val relevant = title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)
+                if (relevant) {
+                    candidates += Candidate(
+                        provider = "web",
+                        id = address,
+                        title = title.take(400),
+                        url = address,
+                        license = license,
+                        licenseStatus = licenseStatus(license),
+                        updatedAt = "",
+                        stars = 0,
+                        summary = description
+                    )
+                }
+                pageOutcomes.put(JSONObject()
+                    .put("url", address).put("title", title.take(400))
+                    .put("outcome", if (relevant) "candidate_found" else "skipped")
+                    .put("reason", if (relevant) "" else "Kein ausreichendes KI-Forschungssignal in Titel oder Seitentext")
+                    .put("license", license).put("licenseStatus", licenseStatus(license))
+                    .put("downloadedTextChars", visibleText.length)
+                    .put("timestampEpochMs", System.currentTimeMillis()))
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
                 }
             }.onFailure { failure ->
                 val message = safeError(failure)
                 errors += "$address: $message"
+                pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
+                    .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
                 // Authentication/authorization and other permanent client errors
                 // cannot be repaired by retrying the same public URL. Retire this
                 // frontier entry and continue discovering other public sources.
@@ -214,6 +229,7 @@ object ResearchEngine {
             .put("visitedCount", visited.size)
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
+            .put("pageOutcomes", pageOutcomes)
             .put("searchProfile", "ai_research")
             .put("relevanceFilter", "title_and_public_description_keyword_screen")
             .put("frontierPath", frontierFile.absolutePath)
@@ -410,6 +426,12 @@ object ResearchEngine {
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
+            val pageOutcomes = JSONArray()
+            for (index in 0 until discoveryDiagnostics.length()) {
+                val cycle = discoveryDiagnostics.optJSONObject(index) ?: continue
+                val events = cycle.optJSONArray("pageOutcomes") ?: continue
+                for (eventIndex in 0 until events.length()) pageOutcomes.put(events.opt(eventIndex))
+            }
             val report = JSONObject()
                 .put("schemaVersion", 3)
                 .put("runId", runId)
@@ -422,7 +444,11 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
-                .put("sources", JSONArray().apply { candidates.forEach { put(it.toJson().put("processingStatus", "new_candidate")) } })
+                .put("sources", JSONArray().apply { candidates.forEach { candidate ->
+                    val canArchive = candidate.licenseStatus == "APPROVED_FOR_REVIEW" && candidate.summary.length >= 200
+                    put(candidate.toJson().put("processingStatus", if (canArchive) "knowledge_archived" else "review_required"))
+                } })
+                .put("pageOutcomes", pageOutcomes)
                 .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
                 .put("sourcesAlreadyKnown", knownEncountered.size)
                 .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
