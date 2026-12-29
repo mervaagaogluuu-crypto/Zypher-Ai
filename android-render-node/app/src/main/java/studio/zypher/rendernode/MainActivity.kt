@@ -597,6 +597,16 @@ class MainActivity : Activity() {
             views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
             if (key == "images") {
+                val currentImageTitle = prefs.getString("current_image_title", "").orEmpty()
+                val currentImageStatus = prefs.getString("current_image_download_status", "idle").orEmpty()
+                val currentImagePercent = prefs.getInt("current_image_download_percent", -1)
+                val currentImageIndex = prefs.getInt("current_image_index", 0)
+                val currentImageTotal = prefs.getInt("current_image_total", 0)
+                val currentImageLine = if (currentImageTitle.isNotBlank()) {
+                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus"
+                } else {
+                    "Aktuelles Bild: noch keines"
+                }
                 views.activity?.text = currentImageLine
                 views.downloadProgress?.apply {
                     val downloading = currentImageStatus == "downloading"
