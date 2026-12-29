@@ -85,7 +85,7 @@ def main() -> None:
         "consumeMediaBytes",
         "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
-        "downloadImage(imageUrl, temp, runId, perFileLimit)",
+        "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
