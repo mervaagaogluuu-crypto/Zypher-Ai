@@ -60,7 +60,11 @@ def main():
     assert "Lauf abbrechen" in main_activity
     assert "UnifiedAutonomousTrainingCoordinator.stop(this)" in main_activity
     assert "ALLE AKTIVEN LERNBEREICHE STOPPEN" not in main_activity
-    for learning_action in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen"', 'addLearningButton("Videolernen"'):
+    for learning_action in (
+        'addLearningButton(trainingTabPages["research"]!!, "KI-Forschung"',
+        'addLearningButton(trainingTabPages["images"]!!, "Bilder lernen"',
+        'addLearningButton(trainingTabPages["video"]!!, "Video lernen"',
+    ):
         assert learning_action in main_activity, f"Independent learning action missing: {learning_action}"
 
     # Neither CPU prototype may be misrepresented as Vulkan/GPU training or a generator.
