@@ -125,7 +125,7 @@ internal class AutonomousImageTrainingService : Service() {
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
-            val discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)
+            val discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
             val candidates = discovery.candidates
             prefs.edit()
                 .putInt("images_candidates_found", candidates.size)
