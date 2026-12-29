@@ -251,7 +251,7 @@ def main() -> None:
         '"auflösung"',
         '"parameter_geaendert_max_pro_bild"',
         'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
-        '"Aktuelles Bild: $currentImageTitle · Download $currentImagePercent %',
+        '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
         'image.getInt("current_image_download_percent", -1)',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
