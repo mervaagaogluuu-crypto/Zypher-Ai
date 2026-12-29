@@ -81,9 +81,13 @@ checks = {
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
         'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
-    "image download observes the run deadline": all(x in IMAGE for x in (
-        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
-        'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
+    "image download drains the active file on runtime expiry and stops on manual cancellation": (
+        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })' in IMAGE
+        and 'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")' in IMAGE
+        and 'private fun downloadImage(' in IMAGE
+        and 'while (true)' in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
+        and 'elapsedRealtime() >= deadline' not in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
+    ),
     "video learning has no fixed clip-count, empty-page or frontier-exhaustion cutoff": "MAX_CLIPS_PER_RUN" not in VIDEO
         and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO
         and  'emptyPages >= 5' not in VIDEO
