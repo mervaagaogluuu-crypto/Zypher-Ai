@@ -1113,6 +1113,7 @@ class MainActivity : Activity() {
             runImages: Boolean
         ) {
             container.addView(action("Lauf starten") {
+                try {
                 val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                 val state = prefs.getString("status", "idle") ?: "idle"
                 val active = state in setOf("starting", "running", "cancelling", "stopping")
@@ -1146,6 +1147,9 @@ class MainActivity : Activity() {
                         .show()
                 } else {
                     startLearningWorker(runVideo, runResearch, runImages)
+                }
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Bereich konnte nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
                 }
             })
         }
