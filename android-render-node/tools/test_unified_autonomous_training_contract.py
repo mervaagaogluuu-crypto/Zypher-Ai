@@ -128,10 +128,12 @@ def main() -> None:
         "imageDownloadStatus = if (status in 200..299) \"downloading\" else \"http_error\"",
         "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
-    image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
+    image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
+    retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
     assert "if (shouldStop())" not in image_download, "manual stop must drain the active image file"
-    assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
+    assert "error.status == 429" in retry_wrapper and "error.status in 500..599" in retry_wrapper, "transient HTTP image responses must use bounded retries"
+    assert "imageErrorCauseChain(error)" in IMAGE and '"errorClass", error.javaClass.name' in IMAGE, "image failures must retain root-cause diagnostics"
     stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
