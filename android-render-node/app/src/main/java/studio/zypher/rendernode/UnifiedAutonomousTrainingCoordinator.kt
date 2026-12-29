@@ -339,7 +339,8 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 unified.getBoolean("stop_requested", false)) {
                 if (stopVideo) context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
                 if (stopResearch) context.stopService(Intent(context, ResearchRunService::class.java))
-                if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
+                // The image worker drains its active download/training/checkpoint.
+                // Do not force-destroy it from this generic timeout.
                 reconcileOrphanedRun(context)
             }
         }, 8_000L)
@@ -502,6 +503,10 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("discoveryPagesVisited", imageReport.optInt("discoveryPagesVisited", 0))
                 .put("discoveryLinksQueued", imageReport.optInt("discoveryLinksQueued", 0))
                 .put("discoveryFrontierRemaining", imageReport.optInt("discoveryFrontierRemaining", 0))
+                .put("discoveryErrors", imageReport.optJSONArray("discoveryErrors") ?: JSONArray())
+                .put("allowMobileData", imageReport.optBoolean("allowMobileData", image.getBoolean("allow_mobile_data", false)))
+                .put("networkDiagnostics", imageReport.optJSONObject("networkDiagnostics")
+                    ?: runCatching { JSONObject(image.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
                 .put("temporaryCleanupStatus", image.getString("last_cleanup_status", "not_run"))
                 .put("temporaryFilesDeleted", image.getInt("last_cleanup_files", 0))
                 .put("temporaryBytesFreed", image.getLong("last_cleanup_bytes", 0L))
