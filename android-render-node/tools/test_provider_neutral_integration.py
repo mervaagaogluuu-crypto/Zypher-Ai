@@ -109,9 +109,39 @@ checks = {
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
-    "persisted image catalogs reapply decorative badge filtering":
+    "persisted and newly discovered image candidates reapply decorative badge filtering":
         'if (mediaKind == "image" && isDecorativeImageUrl(media.mediaUrl)) continue' in catalog
-        and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog,
+        and 'item.mediaUrl in excludedMediaUrls || isDecorativeImageUrl(item.mediaUrl)' in catalog
+        and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
+        and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
+        and '"decorative_asset"' in image,
+    "image report records actual downloaded bytes independently of coordinator ledger":
+        'var totalDownloadedBytes = 0L' in image
+        and 'totalDownloadedBytes += imageBytes.coerceAtLeast(0L)' in image
+        and '.put("downloadedBytes", totalDownloadedBytes)' in image
+        and 'if (isResearch || isImage) report.optLong("downloadedBytes"' in activity,
+    "image report exposes search diagnostics and compact copy length stays bounded":
+        '.put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)' in activity
+        and 'return encoded.take(2400)' in activity
+        and 'imageDiagnostics.put("skip_arten", JSONObject())' in activity,
+    "image changed-parameter report uses exact snapshot delta without changing live callback":
+        'val imageParameterSnapshot = engine.captureParameterSnapshot()' in image
+        and 'engine.changedParametersSince(imageParameterSnapshot)' in image
+        and 'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->' in image
+        and '.putInt("live_changed_parameters", changed)' in image,
+    "image live learning progress contract remains intact":
+        all(token in image for token in (
+            '"live_training_steps"', '"live_optimizer_updates"', '"live_parameter_count"',
+            '"live_changed_parameters"', '"current_image_training_steps"',
+            '"current_image_changed_parameters"',
+            'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->',
+            '.putLong("live_training_steps", steps)',
+        )) and all(token in activity for token in (
+            'views.activity?.text = currentImageLine',
+            'views.downloadProgress?.apply',
+            'Optimizer-Updates: $imageOptimizerUpdates',
+            'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
+        )),
     "image dashboard exposes live per-source download and training progress":
         all(token in image for token in (
             '"current_image_index"', '"current_image_download_percent"',
