@@ -53,8 +53,8 @@ def main() -> None:
     require(IMAGE, (
         "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)",
         "LicenseShortName",
-        "provider-neutral public HTTPS seed graph",
-        "No fixed providers or subject cohorts are privileged by the training service.",
+        "Search indexes supply entry points; the crawler validates every content URL.",
+        "Discover from the independent thematic public-web query profile.",
         "discovery.pagesVisited",
         "candidatesFound",
         "publishProgress(index)",
