@@ -63,7 +63,8 @@ checks = {
         "discovery.remainingFrontier == 0" in video,
     "research uses its independent thematic search profile":
         'searchProfile = "research"' in research
-        and "PublicWebMediaCatalog.discoverBootstrapUrls" in research,
+        and "PublicWebMediaCatalog.discoverBootstrapUrls" in research
+        and "shouldStop = shouldStop" in research,
     "unknown or restrictive license metadata is retained without gating public discovery":
         "isReusableLicense(" not in catalog
         and "found.putIfAbsent(item.mediaUrl, item)" in catalog
@@ -110,7 +111,7 @@ checks = {
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind, shouldStop = shouldStop)' in catalog
         and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
