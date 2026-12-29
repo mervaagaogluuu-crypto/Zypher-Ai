@@ -525,6 +525,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("height", imageHeight)
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
                             .put("errorType", classifyImageFailure(error))
+                            .put("decodedMediaUrl", PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl).orEmpty())
                             .put("errorClass", error.javaClass.name)
                             .put("causeChain", imageErrorCauseChain(error))
                             .put("error", error.message ?: error.javaClass.simpleName))
@@ -586,6 +587,18 @@ internal class AutonomousImageTrainingService : Service() {
             val candidateOutcomesRecorded = (0 until reports.length()).count {
                 reports.optJSONObject(it)?.has("outcome") == true
             }
+            // Discovery may resume from a durable catalog. In that case the last
+            // crawl result no longer carries the bootstrap provider/query, so read
+            // the persisted search cursor to keep the completion diagnostics truthful.
+            val bootstrapState = runCatching {
+                JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
+                    .readText(StandardCharsets.UTF_8))
+            }.getOrElse { JSONObject() }
+            val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
+            val bootstrapSource = discovery.bootstrapSource.ifBlank { bootstrapState.optString("lastEngine", "") }
+            val bootstrapQuery = bootstrapState.optString("lastQuery", "")
+            val bootstrapResultCount = bootstrapState.optInt("lastResultCount", 0)
+            val bootstrapError = bootstrapState.optString("lastError", "")
             val skipReasonCounts = JSONObject()
             val failureTypeCounts = JSONObject()
             for (index in 0 until reports.length()) {
@@ -611,8 +624,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
-                .put("bootstrapSource", discovery.bootstrapSource)
+                .put("bootstrapSource", bootstrapSource)
                 .put("bootstrapPage", discovery.bootstrapPage)
+                .put("bootstrapQuery", bootstrapQuery)
+                .put("bootstrapResultCount", bootstrapResultCount)
+                .put("bootstrapHistoryCount", bootstrapHistory.length())
+                .put("bootstrapError", bootstrapError)
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
