@@ -36,7 +36,9 @@ assert '.putString("latest_report_path", "").putString("latest_report", "")' in 
 assert '.put("outcome", "skipped")' in image
 assert '.put("outcome", "processed")' in image
 assert '.put("outcome", "failed")' in image
-assert '.put("candidateOutcomesRecorded", reports.length())' in image
+assert 'val candidateOutcomesRecorded = (0 until reports.length()).count' in image
+assert '.put("candidateOutcomesRecorded", candidateOutcomesRecorded)' in image
+assert '.put("outcome", "not_attempted")' in image
 
 # Video reports already carry a run ID and per-run catalog/training metrics.
 assert '.put("run_id", prefs.getString("run_id", "") ?: "")' in video
