@@ -85,12 +85,20 @@ internal object TrainingStepLedger {
         val imageFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
         val researchFile = File(filesDir, "zypher-research/model/research-feature-reconstruction-v001.bin")
         val videoFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
-        val image = readCheckpointSteps(imageFile, 0x5A594931, 1)
-            ?: if (!imageFile.exists()) maxImageReportSteps(filesDir) else null
-        val research = readCheckpointSteps(researchFile, 0x5A594931, 1)
-            ?: if (!researchFile.exists()) sumResearchReportDeltas(filesDir) else null
-        val video = readCheckpointSteps(videoFile, 0x5A595031, 1)
-            ?: if (!videoFile.exists()) readVideoReportSteps(filesDir) else null
+        // Reports are durable historical evidence too. Use the maximum of each area's
+        // checkpoint and its non-duplicated historical report counter/deltas, never their sum.
+        val imageHistory = maxImageReportSteps(filesDir)
+        val researchHistory = sumResearchReportDeltas(filesDir)
+        val videoHistory = readVideoReportSteps(filesDir)
+        val image = readCheckpointSteps(imageFile, 0x5A594931, 1)?.let { maxOf(it, imageHistory) }
+            ?: imageHistory.takeIf { it > 0L }?.let { it }
+            ?: if (!imageFile.exists()) 0L else null
+        val research = readCheckpointSteps(researchFile, 0x5A594931, 1)?.let { maxOf(it, researchHistory) }
+            ?: researchHistory.takeIf { it > 0L }?.let { it }
+            ?: if (!researchFile.exists()) 0L else null
+        val video = readCheckpointSteps(videoFile, 0x5A595031, 1)?.let { maxOf(it, videoHistory) }
+            ?: videoHistory.takeIf { it > 0L }?.let { it }
+            ?: if (!videoFile.exists()) 0L else null
         return Totals(image, research, video)
     }
 }
