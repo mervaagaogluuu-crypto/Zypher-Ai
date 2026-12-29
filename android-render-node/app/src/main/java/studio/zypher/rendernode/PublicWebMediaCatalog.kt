@@ -949,31 +949,30 @@ internal object PublicWebMediaCatalog {
         return status in 400..499 && status !in setOf(408, 425, 429)
     }
 
+    /** Return the original HTTPS target encoded in a GitHub Camo URL, for diagnostics only. */
+    internal fun decodedCamoTargetUrl(rawUrl: String): String? {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+        if (!uri.host.equals("camo.githubusercontent.com", ignoreCase = true)) return null
+        val encodedTarget = uri.rawPath.orEmpty().substringAfterLast('/')
+        if (encodedTarget.length < 8 || encodedTarget.length % 2 != 0 ||
+            !encodedTarget.all { it in "0123456789abcdefABCDEF" }) return null
+        val decoded = runCatching {
+            val bytes = ByteArray(encodedTarget.length / 2) { index ->
+                encodedTarget.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }
+            String(bytes, StandardCharsets.UTF_8)
+        }.getOrNull() ?: return null
+        val target = runCatching { URI(decoded) }.getOrNull() ?: return null
+        if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank()) return null
+        return target.toString()
+    }
+
     /** Reject decorative status badges so they are not mistaken for training images. */
     internal fun isDecorativeImageUrl(rawUrl: String): Boolean {
-        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
-        var host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-        var path = uri.rawPath.orEmpty()
-
-        // GitHub serves proxied images through camo; its final path segment is
-        // the hex-encoded original URL. Decode only for classification, never fetch it.
-        if (host == "camo.githubusercontent.com") {
-            val encodedTarget = path.substringAfterLast('/')
-            val decodedTarget = runCatching {
-                if (encodedTarget.length < 8 || encodedTarget.length % 2 != 0 ||
-                    !encodedTarget.all { it in "0123456789abcdefABCDEF" }) return@runCatching null
-                val bytes = ByteArray(encodedTarget.length / 2) { index ->
-                    encodedTarget.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-                }
-                String(bytes, StandardCharsets.UTF_8)
-            }.getOrNull()
-            val target = decodedTarget?.let { runCatching { URI(it) }.getOrNull() }
-            if (target != null) {
-                host = target.host?.lowercase(Locale.ROOT).orEmpty()
-                path = target.rawPath.orEmpty()
-            }
-        }
-
+        val classifiedUrl = decodedCamoTargetUrl(rawUrl) ?: rawUrl
+        val uri = runCatching { URI(classifiedUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.rawPath.orEmpty()
         val badgeHosts = setOf(
             "img.shields.io", "badgen.net", "codecov.io", "coveralls.io",
             "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
