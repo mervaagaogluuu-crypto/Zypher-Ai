@@ -44,7 +44,7 @@ def main():
         'addTrainingTab("video", "Video lernen")',
         '"autonomous_training_latest_report"',
         'getString(reportKey, "")',
-        "compactLearningReport(label, prefsName, raw)",
+        "compactLearningReport(label, prefsName, raw.ifBlank { \"{}\" })",
         "setTextIsSelectable(true)",
         "android.text.util.Linkify.WEB_URLS",
     ):
