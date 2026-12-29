@@ -65,3 +65,5 @@ assert "index.commoncrawl.org/collinfo.json" in catalog
 assert "url=%2A%2F%2A" in catalog
 assert "PublicWebMediaCatalog.discoverBootstrapUrls" in research
 assert "bootstrapSource" in research and "bootstrapPage" in research
+
+assert "filter=url%3A%5Ehttps%3A%2F%2F" in catalog
