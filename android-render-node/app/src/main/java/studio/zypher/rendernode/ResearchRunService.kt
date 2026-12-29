@@ -94,9 +94,9 @@ class ResearchRunService : Service() {
                         applicationContext, filesDir, duration, { stopRequested.get() },
                         if (nightly) "night-internal" else "reports",
                         runId = runId
-                    ) { message, progress ->
+                    ) { message, progress, downloadedBytes ->
                         val reviewedFiles = Regex("(\\d+) Dateien geprüft").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message)
+                        val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message).putLong("downloaded_bytes", downloadedBytes)
                         if (reviewedFiles != null) progressEditor.putInt("sources_reviewed", reviewedFiles)
                         progressEditor.apply()
                         if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
