@@ -24,6 +24,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Autonomous public-web image ingestion with provenance-only license metadata and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
+    private data class ImageDownloadResult(
+        val httpStatus: Int,
+        val contentType: String,
+        val expectedBytes: Long,
+        val downloadedBytes: Long,
+        val finalUrl: String
+    )
+    private class SkippedImageException(message: String) : IllegalStateException(message)
+
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
     private var thread: Thread? = null
@@ -113,6 +122,11 @@ internal class AutonomousImageTrainingService : Service() {
                 .putBoolean("allow_mobile_data", allowMobile)
                 .putString("last_error", "")
                 .putInt("run_temp_files_deleted", 0).putLong("run_temp_bytes_freed", 0L)
+                .putString("current_image_download_status", "idle")
+                .putInt("current_image_download_percent", -1)
+                .putLong("current_image_downloaded_bytes", 0L)
+                .putLong("current_image_expected_bytes", 0L)
+                .putString("current_image_title", "")
                 .putString("latest_report_path", "").putString("latest_report", "")
                 .apply()
             val networkState = networkDiagnostics(allowMobile)
@@ -142,9 +156,10 @@ internal class AutonomousImageTrainingService : Service() {
                     .ifBlank { page.optString("sourcePage") }
             }
             val attemptedUrls = seen.toMutableSet()
-            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,
+            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                excludedMediaUrls = attemptedUrls,
                 shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
-            var candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
+            var candidates = discovery.candidates
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
@@ -164,9 +179,10 @@ internal class AutonomousImageTrainingService : Service() {
                         }
                         continue
                     }
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                        excludedMediaUrls = attemptedUrls,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
-                    candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
+                    candidates = discovery.candidates
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
                     totalDiscoveryLinks += discovery.linksQueued
@@ -200,7 +216,8 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 discovery.errors.forEach { error -> reports.put(JSONObject().put("provider", "Public web").put("error", error)) }
                 fun publishProgress(index: Int) {
-                    val percent = ((index + 1) * 100 / currentCandidates.size.coerceAtLeast(1)).coerceIn(0, 100)
+                    val elapsed = (android.os.SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+                    val percent = ((elapsed * 100L) / duration.coerceAtLeast(1L)).toInt().coerceIn(0, 99)
                     prefs.edit().putInt("progress", percent)
                         .putInt("images_processed", processed).putInt("images_skipped", skipped)
                         .putInt("images_failed", failures).apply()
@@ -251,24 +268,70 @@ internal class AutonomousImageTrainingService : Service() {
                 val temp = File(tempDir, "image-$index.tmp")
                 var imageWidth = 0
                 var imageHeight = 0
-                var imageMime = ""
+                var imageMime = info.optString("mime").orEmpty()
                 var imageBytes = 0L
+                var imageHttpStatus = 0
+                var imageExpectedBytes = info.optLong("size", 0L)
+                var imageDownloadStatus = "not_started"
+                var imageFinalUrl = imageUrl
                 try {
-                    val imagePhase = "Bild ${index + 1} von ${currentCandidates.size} wird verarbeitet"
-                    prefs.edit().putString("phase", imagePhase).putString("message", imagePhase).apply()
+                    val imagePhase = "Bild ${processed + skipped + failures + 1} wird vorbereitet"
+                    prefs.edit().putString("phase", imagePhase).putString("message", imagePhase)
+                        .putString("current_image_title", page.optString("title"))
+                        .putString("current_image_download_status", "downloading")
+                        .putInt("current_image_download_percent", 0)
+                        .putLong("current_image_downloaded_bytes", 0L)
+                        .putLong("current_image_expected_bytes", imageExpectedBytes).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
-                    downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })
-                    imageBytes = temp.length()
+                    var lastProgressPercent = -2
+                    var lastProgressAt = 0L
+                    val download = downloadImage(
+                        imageUrl, temp, runId, perFileLimit,
+                        shouldStop = { cancelled.get() },
+                        onResponse = { status, mime, expected, finalUrl ->
+                            imageHttpStatus = status
+                            imageMime = mime
+                            imageExpectedBytes = expected
+                            imageFinalUrl = finalUrl
+                        },
+                        onProgress = { downloaded, expected ->
+                            imageBytes = downloaded
+                            imageExpectedBytes = expected
+                            val percent = if (expected > 0L) ((downloaded * 100L) / expected).toInt().coerceIn(0, 100) else -1
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (percent != lastProgressPercent || now - lastProgressAt >= 500L) {
+                                lastProgressPercent = percent
+                                lastProgressAt = now
+                                val detail = if (percent >= 0) "Bilddownload: $percent %" else "Bilddownload: ${downloaded / (1024L * 1024L)} MiB"
+                                prefs.edit().putString("current_image_download_status", "downloading")
+                                    .putInt("current_image_download_percent", percent)
+                                    .putLong("current_image_downloaded_bytes", downloaded)
+                                    .putLong("current_image_expected_bytes", expected)
+                                    .putString("phase", detail).putString("message", detail).apply()
+                            }
+                        }
+                    )
+                    imageBytes = download.downloadedBytes
+                    imageMime = download.contentType
+                    imageDownloadStatus = "downloaded"
+                    prefs.edit().putString("current_image_download_status", "analyzing")
+                        .putInt("current_image_download_percent", 100)
+                        .putString("phase", "Bild wird analysiert und dekodiert")
+                        .putString("message", "Bild wird analysiert und dekodiert").apply()
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(temp.absolutePath, bounds)
                     imageWidth = bounds.outWidth.coerceAtLeast(0)
                     imageHeight = bounds.outHeight.coerceAtLeast(0)
-                    imageMime = bounds.outMimeType.orEmpty()
+                    val decoderMime = bounds.outMimeType.orEmpty()
                     if (imageWidth <= 0 || imageHeight <= 0) {
-                        throw IllegalStateException("Bildheader nicht lesbar: Auflösung konnte nicht ermittelt werden.")
+                        throw SkippedImageException(
+                            "Bildheader nicht dekodierbar; HTTP-MIME: ${imageMime.ifBlank { "unbekannt" }}, " +
+                                "Decoder-MIME: ${decoderMime.ifBlank { "unbekannt" }}, Bytes: $imageBytes."
+                        )
                     }
+                    if (decoderMime.isNotBlank()) imageMime = decoderMime
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
@@ -286,7 +349,8 @@ internal class AutonomousImageTrainingService : Service() {
                         publishProgress(index)
                         continue
                     }
-                    val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: throw IllegalStateException("Bildformat nicht dekodierbar.")
+                    val bitmap = BitmapFactory.decodeFile(temp.absolutePath)
+                        ?: throw SkippedImageException("Bildformat wird vom Android-Bilddecoder nicht unterstützt oder ist beschädigt (HTTP-MIME: $imageMime).")
                     try {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
@@ -299,6 +363,10 @@ internal class AutonomousImageTrainingService : Service() {
                             trainingReport.optBoolean("checkpoint_reload_verified", false)
                         latestModelHash = trainingReport.optString("checkpoint_sha256", latestModelHash)
                         val source = JSONObject()
+                            .put("httpStatus", imageHttpStatus)
+                            .put("downloadExpectedBytes", imageExpectedBytes)
+                            .put("downloadStatus", imageDownloadStatus)
+                            .put("finalMediaUrl", imageFinalUrl)
                             .put("pageId", page.optLong("pageid"))
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
@@ -328,7 +396,24 @@ internal class AutonomousImageTrainingService : Service() {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
-                    if (error is InterruptedException && cancelled.get()) {
+                    if (error is SkippedImageException) {
+                        skipped++
+                        reports.put(JSONObject().put("outcome", "skipped")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("downloadedBytes", imageBytes)
+                            .put("downloadExpectedBytes", imageExpectedBytes)
+                            .put("httpStatus", imageHttpStatus)
+                            .put("downloadStatus", if (imageBytes > 0L) "downloaded_but_not_usable" else "not_downloaded")
+                            .put("finalMediaUrl", imageFinalUrl)
+                            .put("mimeType", imageMime)
+                            .put("width", imageWidth)
+                            .put("height", imageHeight)
+                            .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
+                            .put("skipCategory", "unsupported_or_not_publicly_downloadable")
+                            .put("reason", error.message ?: "Bildformat oder Quelle nicht verwendbar"))
+                    } else if (error is InterruptedException && cancelled.get()) {
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
@@ -338,8 +423,14 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "failed")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
-                            .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl").orEmpty())
+                            .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.let {
+                                it.optString("thumburl").ifBlank { it.optString("url") }
+                            }.orEmpty())
+                            .put("finalMediaUrl", imageFinalUrl)
                             .put("downloadedBytes", imageBytes)
+                            .put("downloadExpectedBytes", imageExpectedBytes)
+                            .put("httpStatus", imageHttpStatus)
+                            .put("downloadStatus", imageDownloadStatus)
                             .put("mimeType", imageMime)
                             .put("width", imageWidth)
                             .put("height", imageHeight)
@@ -356,6 +447,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .putLong("run_temp_bytes_freed", prefs.getLong("run_temp_bytes_freed", 0L) + bytesBeforeDelete)
                             .apply()
                     }
+                    prefs.edit().putString("current_image_download_status", "cleanup_complete")
+                        .putInt("current_image_download_percent", 100).apply()
                 }
                 publishProgress(index)
             }
@@ -538,16 +631,40 @@ internal class AutonomousImageTrainingService : Service() {
         )
     }
 
-    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean) {
+    private fun downloadImage(
+        url: String,
+        target: File,
+        runId: String,
+        maxImageBytes: Long,
+        shouldStop: () -> Boolean,
+        onResponse: (Int, String, Long, String) -> Unit = { _, _, _, _ -> },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): ImageDownloadResult {
         val connection = openPublicMediaConnection(url, 8_000, 12_000, shouldStop)
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
-            val mime = connection.contentType.orEmpty().substringBefore(';').lowercase()
-            if (!mime.startsWith("image/")) throw IllegalStateException("Quelle liefert kein Bild ($mime).")
+            val finalUrl = connection.url.toString()
+            val mime = connection.contentType.orEmpty().substringBefore(';').lowercase(Locale.ROOT)
             val declared = connection.contentLengthLong
+            onResponse(code, mime, declared, finalUrl)
+            if (code in setOf(401, 403, 404, 410, 451)) {
+                throw SkippedImageException("Quelle ist öffentlich nicht abrufbar (HTTP $code).")
+            }
+            if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
+            val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val unsupportedMime = mime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
+            if (unsupportedMime || extension == "svg") {
+                throw SkippedImageException("Nicht unterstütztes Bildformat: ${mime.ifBlank { extension }}.")
+            }
+            val rasterExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif")
+            val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
+            if (!mime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
+                throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}).")
+            }
             val maxImage = maxImageBytes
-            if (declared > maxImage) throw IllegalStateException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
+            if (declared > maxImage) throw SkippedImageException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
+            var downloaded = 0L
+            onProgress(0L, declared)
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
@@ -555,17 +672,20 @@ internal class AutonomousImageTrainingService : Service() {
                         // Graceful stop: once this image download starts, drain the full file.
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
+                        if (downloaded + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
                         if (filesDir.usableSpace < count.toLong() + 64L * 1024L * 1024L) {
                             throw IllegalStateException("Bilddownload pausiert: 64-MB-Speicherreserve bleibt geschützt.")
                         }
                         UnifiedAutonomousTrainingCoordinator.consumeMediaBytes(this, runId, "image", count.toLong())
                         output.write(buffer, 0, count)
+                        downloaded += count
+                        onProgress(downloaded, declared)
                     }
                     output.fd.sync()
                 }
             }
-            if (target.length() < 128L) throw IllegalStateException("Bilddatei ist leer oder unvollständig.")
+            if (downloaded < 128L) throw IllegalStateException("Bilddatei ist leer oder unvollständig.")
+            return ImageDownloadResult(code, mime, declared, downloaded, finalUrl)
         } finally {
             if (activeConnection === connection) activeConnection = null
             PublicWebMediaCatalog.disconnectPublicConnection(connection)
