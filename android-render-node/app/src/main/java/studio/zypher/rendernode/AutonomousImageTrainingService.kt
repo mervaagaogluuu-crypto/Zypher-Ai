@@ -109,6 +109,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .putInt("images_candidates_found", 0).putInt("images_processed", 0)
                 .putInt("images_skipped", 0).putInt("images_failed", 0)
                 .putBoolean("allow_mobile_data", allowMobile)
+                .putString("last_error", "")
                 .putInt("run_temp_files_deleted", 0).putLong("run_temp_bytes_freed", 0L)
                 .putString("latest_report_path", "").putString("latest_report", "")
                 .apply()
@@ -242,6 +243,10 @@ internal class AutonomousImageTrainingService : Service() {
                     continue
                 }
                 val temp = File(tempDir, "image-$index.tmp")
+                var imageWidth = 0
+                var imageHeight = 0
+                var imageMime = ""
+                var imageBytes = 0L
                 try {
                     val imagePhase = "Bild ${index + 1} von ${currentCandidates.size} wird verarbeitet"
                     prefs.edit().putString("phase", imagePhase).putString("message", imagePhase).apply()
@@ -249,6 +254,15 @@ internal class AutonomousImageTrainingService : Service() {
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
                     downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })
+                    imageBytes = temp.length()
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(temp.absolutePath, bounds)
+                    imageWidth = bounds.outWidth.coerceAtLeast(0)
+                    imageHeight = bounds.outHeight.coerceAtLeast(0)
+                    imageMime = bounds.outMimeType.orEmpty()
+                    if (imageWidth <= 0 || imageHeight <= 0) {
+                        throw IllegalStateException("Bildheader nicht lesbar: Auflösung konnte nicht ermittelt werden.")
+                    }
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
@@ -283,7 +297,11 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
                             .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
                             .put("sha256", mediaSha256)
-                            .put("downloadedBytes", temp.length())
+                            .put("downloadedBytes", imageBytes)
+                            .put("mimeType", imageMime)
+                            .put("width", imageWidth)
+                            .put("height", imageHeight)
+                            .put("resolution", "${imageWidth}x${imageHeight}")
                             .put("featureSha256", trainingReport.optString("input_sha256"))
                             .put("training", trainingReport)
                             .put("outcome", "processed")
@@ -308,6 +326,12 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
                             .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl").orEmpty())
+                            .put("downloadedBytes", imageBytes)
+                            .put("mimeType", imageMime)
+                            .put("width", imageWidth)
+                            .put("height", imageHeight)
+                            .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
+                            .put("errorType", classifyImageFailure(error))
                             .put("error", error.message ?: error.javaClass.simpleName))
                     }
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
@@ -392,8 +416,15 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("generationReady", false).put("items", reports)
             val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
             reportFile.writeText(report.toString(2))
+            val firstImageFailure = (0 until reports.length()).asSequence()
+                .mapNotNull { reports.optJSONObject(it) }
+                .firstOrNull { it.optString("outcome") == "failed" }
+            val diagnosticLastError = if (processed == 0 && firstImageFailure != null) {
+                firstImageFailure.optString("error", "Bildverarbeitung fehlgeschlagen")
+            } else ""
             prefs.edit().putString("latest_report_path", reportFile.absolutePath)
                 .putString("latest_report", report.toString()).putString("status", status)
+                .putString("last_error", diagnosticLastError)
                 .putString("phase", if (status == "completed") "Bildlernen abgeschlossen" else status)
                 .putInt("progress", 100).apply()
             UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen abgeschlossen: $processed Bilder verarbeitet")
@@ -560,6 +591,7 @@ internal class AutonomousImageTrainingService : Service() {
         val activeWifi = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val activeCellular = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         val activeVpn = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val activeHasInternet = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val connectedCaps = if (activeVpn || active == null) {
             manager.allNetworks.mapNotNull(manager::getNetworkCapabilities)
         } else emptyList()
@@ -573,10 +605,13 @@ internal class AutonomousImageTrainingService : Service() {
         }
         val wifi = activeWifi || underlyingWifi
         val cellular = activeCellular || underlyingCellular
-        val allowed = wifi || (allowMobile && cellular)
+        val allowed = (activeWifi && activeHasInternet) ||
+            (activeCellular && allowMobile && activeHasInternet) ||
+            (activeVpn && ((allowMobile && underlyingCellular) || underlyingWifi)) ||
+            (active == null && (underlyingWifi || (allowMobile && underlyingCellular)))
         val reason = when {
-            allowed && wifi -> "WLAN verfügbar"
-            allowed && cellular -> "Mobile Daten ausdrücklich freigegeben und verfügbar"
+            allowed && (activeWifi || underlyingWifi) -> "WLAN verfügbar"
+            allowed && (activeCellular || underlyingCellular) -> "Mobile Daten ausdrücklich freigegeben und verfügbar"
             active == null -> "Android meldet kein aktives Netzwerk"
             activeVpn && !wifi && !cellular -> "VPN aktiv, zugrunde liegendes Netzwerk nicht ermittelbar"
             cellular && !allowMobile -> "Mobile Daten verfügbar, aber nicht freigegeben"
@@ -588,12 +623,43 @@ internal class AutonomousImageTrainingService : Service() {
             .put("activeWifi", activeWifi)
             .put("activeCellular", activeCellular)
             .put("activeVpn", activeVpn)
+            .put("activeHasInternet", activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+            .put("activeValidated", activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+            .put("activeNotRestricted", activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == true)
+            .put("activeMetered", manager.isActiveNetworkMetered)
             .put("underlyingWifi", underlyingWifi)
             .put("underlyingCellular", underlyingCellular)
             .put("wifiAvailable", wifi)
             .put("cellularAvailable", cellular)
+            .put("connectedNetworkInventory", JSONArray().apply {
+                manager.allNetworks.forEach { network ->
+                    val caps = manager.getNetworkCapabilities(network) ?: return@forEach
+                    put(JSONObject()
+                        .put("wifi", caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                        .put("cellular", caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+                        .put("vpn", caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                        .put("internet", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                        .put("validated", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                        .put("notRestricted", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)))
+                }
+            })
             .put("allowed", allowed)
             .put("reason", reason)
+    }
+
+    private fun classifyImageFailure(error: Throwable): String {
+        val message = (error.message ?: "").lowercase(Locale.ROOT)
+        return when {
+            error is SecurityException -> "permission_or_access"
+            error is OutOfMemoryError -> "memory"
+            message.contains("http ") || message.contains("http-") -> "http"
+            message.contains("timeout") || message.contains("timed out") -> "timeout"
+            message.contains("dns") || message.contains("unknownhost") || message.contains("unable to resolve") -> "dns"
+            message.contains("bildformat") || message.contains("bildheader") || message.contains("decode") -> "decode"
+            message.contains("speicher") || message.contains("storage") -> "storage"
+            message.contains("network") || message.contains("netzwerk") || message.contains("connection") -> "network"
+            else -> error.javaClass.simpleName.ifBlank { "unknown" }
+        }
     }
 
     private fun sha256(file: File): String {
