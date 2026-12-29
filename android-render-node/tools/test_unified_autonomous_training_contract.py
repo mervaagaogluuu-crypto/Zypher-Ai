@@ -156,7 +156,7 @@ def main() -> None:
         'maxCandidates: Int = 1',
         'pageBudget = 1, mediaKind = "image"',
         '.take(maxCandidates.coerceAtLeast(1))',
-        'it.mediaUrl !in excludedMediaUrls',
+        'item.mediaUrl in excludedMediaUrls',
         'onRejected: (String, String) -> Unit',
         'robots.txt verbietet den Seitenabruf',
         'robots.txt verbietet den Medienabruf',
