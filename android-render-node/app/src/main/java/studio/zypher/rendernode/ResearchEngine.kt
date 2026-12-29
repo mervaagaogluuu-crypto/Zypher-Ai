@@ -185,16 +185,12 @@ object ResearchEngine {
                     if (link !in visited && frontier.add(link)) discoveredLinks++
                 }
             }.onFailure { failure ->
-                if (shouldStop() || failure is InterruptedException) return@for
-                val message = safeError(failure)
-                errors += "$address: $message"
-                pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
-                    .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
-                // Authentication/authorization and other permanent client errors
-                // cannot be repaired by retrying the same public URL. Retire this
-                // frontier entry and continue discovering other public sources.
-                if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) {
-                    visited += address
+                if (!shouldStop() && failure !is InterruptedException) {
+                    val message = safeError(failure)
+                    errors += "$address: $message"
+                    pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
+                        .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
+                    if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) visited += address
                 }
             }
         }
