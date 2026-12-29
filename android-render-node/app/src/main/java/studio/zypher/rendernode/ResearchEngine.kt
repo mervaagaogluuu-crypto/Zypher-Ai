@@ -116,6 +116,8 @@ object ResearchEngine {
         // searches are recorded, but never permanently block later research cycles.
         var bootstrapSource = ""
         var bootstrapPage = -1
+        var bootstrapQuery = ""
+        var bootstrapResultCount = 0
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
@@ -124,6 +126,8 @@ object ResearchEngine {
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
+            bootstrapQuery = bootstrap.query
+            bootstrapResultCount = bootstrap.urls.size
             bootstrapError = bootstrap.error
         }
         // Never replay the old catalog as a fake fresh search result; exhaust the persisted frontier, then query again.
@@ -139,6 +143,8 @@ object ResearchEngine {
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
+            bootstrapQuery = bootstrap.query
+            bootstrapResultCount = bootstrap.urls.size
             bootstrapError = bootstrap.error
             batch = frontier.filter { it !in visited }.take(limit)
         }
@@ -263,8 +269,10 @@ object ResearchEngine {
             .put("candidateCountAfterDeduplication", unique.size)
             .put("fetchBatchSize", batch.size)
             .put("bootstrapResultCount", if (bootstrapRequired) frontier.size else 0)
-            .put("bootstrapLastQuery", bootstrapPage.toString())
+            .put("bootstrapLastQuery", bootstrapQuery)
             .put("bootstrapLastProvider", bootstrapSource)
+            .put("bootstrapResultCount", bootstrapResultCount)
+            .put("bootstrapPageCursor", bootstrapPage)
             .put("bootstrapError", bootstrapError)
             .put("noProgressReason", noProgressReason)
             .put("downloadedTextBytes", downloadedTextBytes)
