@@ -54,6 +54,8 @@ checks = {
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
+    "adaptive planner identifies evidence gaps and persists next research questions": all(token in source for token in ("AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles)", "adaptiveResearchPlan", "researchPlanningMode")) and all(token in (JAVA / "AdaptiveResearchPlanner.kt").read_text(encoding="utf-8") for token in ("knowledgeGaps", "coverageScore", "nextQueries", "gapScore", "AtomicFile")),
+    "adaptive research questions feed the next public-web search cycle": 'if (searchProfile == "research")' in catalog and '"nextQueries"' in catalog and "learned += it" in catalog,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
     "catalog preserves prior source records across scans": "val merged = linkedMapOf" in source and "merged.values" in source and "research-catalog.json" in source,
 
