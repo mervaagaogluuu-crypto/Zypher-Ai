@@ -43,10 +43,10 @@ checks = {
         'discoverBootstrapUrls(filesDir, maxUrls')),
     "research byte totals count actual response bytes, not stripped visible text": all(x in RESEARCH for x in (
         'onBytesRead: (Long) -> Unit', 'onBytesRead(count.toLong())',
-        'pageDownloadedBytes += count', 'put("downloadedTextBytes", pageDownloadedBytes)',
+        'pageDownloadedBytes += count', 'onBytesRead(count)', 'put("downloadedTextBytes", pageDownloadedBytes)',
         'put("visibleTextBytes", visibleBytes)')),
     "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
-        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit')),
+        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit', 'maxUrls = (limit * 4).coerceIn(20, 120)')),
     "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
