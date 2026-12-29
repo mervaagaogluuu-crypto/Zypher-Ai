@@ -145,8 +145,15 @@ object ResearchEngine {
         val candidates = mutableListOf<Candidate>()
         val pageOutcomes = JSONArray()
         val errors = mutableListOf<String>()
-        val bootstrapRequired = frontier.isEmpty()
-        if (bootstrapRequired) errors += bootstrapError.ifBlank { "Automatischer öffentlicher Webindex lieferte keine Startseiten." }
+        // An exhausted frontier can still contain only URLs already visited in an earlier
+        // cycle. Treat an empty fetch batch as a failed discovery attempt, not as success.
+        val bootstrapRequired = batch.isEmpty()
+        val noProgressReason = when {
+            batch.isNotEmpty() -> ""
+            frontier.isNotEmpty() -> "Suchanbieter lieferten ausschließlich bereits besuchte URLs; keine neue Seite konnte abgerufen werden."
+            else -> "Automatische öffentliche Suche lieferte keine verwendbaren Start-URLs."
+        }
+        if (bootstrapRequired) errors += bootstrapError.ifBlank { noProgressReason }
         var fetchedCount = 0
         var discoveredLinks = 0
         var downloadedTextBytes = 0L
@@ -254,6 +261,12 @@ object ResearchEngine {
             .put("visitedCount", visited.size)
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
+            .put("fetchBatchSize", batch.size)
+            .put("bootstrapResultCount", if (bootstrapRequired) frontier.size else 0)
+            .put("bootstrapLastQuery", bootstrapPage.toString())
+            .put("bootstrapLastProvider", bootstrapSource)
+            .put("bootstrapError", bootstrapError)
+            .put("noProgressReason", noProgressReason)
             .put("downloadedTextBytes", downloadedTextBytes)
             .put("pageOutcomes", pageOutcomes)
             .put("searchProfile", "ai_research")
