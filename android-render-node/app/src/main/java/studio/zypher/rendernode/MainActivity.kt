@@ -1126,11 +1126,13 @@ class MainActivity : Activity() {
             // Keep one actionable failed/skipped example in the compact report.
             // Full per-image records remain in the private on-device JSON report.
             val imageSamples = JSONArray().apply {
-                imageOutcomeItems.firstOrNull()?.let { item ->
+                (imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }
+                    ?: imageOutcomeItems.firstOrNull())?.let { item ->
                     put(JSONObject()
                         .put("name", item.optString("title").take(48))
                         .put("quelle", item.optString("sourcePage").take(80))
                         .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(100))
+                        .put("camo_ziel_url", item.optString("decodedMediaUrl").take(120))
                         .put("auflösung", item.optString("resolution", "unbekannt").take(20))
                         .put("format", item.optString("mimeType", "unbekannt").take(32))
                         .put("http_format", item.optString("httpMimeType", "unbekannt").take(32))
@@ -1148,6 +1150,10 @@ class MainActivity : Activity() {
                 ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
             val searchDiagnostics = if (isImage) JSONObject()
                 .put("anbieter", report.optString("bootstrapSource", ""))
+                .put("suchanfrage", report.optString("bootstrapQuery", ""))
+                .put("start_urls", report.optInt("bootstrapResultCount", 0))
+                .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
+                .put("bootstrap_fehler", report.optString("bootstrapError", ""))
                 .put("bootstrap_seite", report.optInt("bootstrapPage", -1))
                 .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
                 .put("neue_links", report.optInt("discoveryLinksQueued", 0))
