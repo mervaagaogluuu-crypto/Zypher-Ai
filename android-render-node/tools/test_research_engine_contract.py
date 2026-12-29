@@ -28,6 +28,14 @@ checks = {
     "network responses remain time-limited": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     # ResearchEngine delegates network policy to PublicWebMediaCatalog. Validate the
     # complete call chain instead of requiring duplicate guards in the caller.
+    "robots.txt 4xx status parsing allows unavailable robots files but remains fail-closed for throttling/server errors": (
+        'Regex("HTTP (\\\\d{3})", RegexOption.IGNORE_CASE)' in catalog
+        and "robotsHttpStatusAllowsCrawl(status)" in catalog
+        and "statusCode in 400..499 && statusCode != 429" in catalog
+    ),
+    "compact research report exposes provider, query, bootstrap failure and actual crawl progress": all(term in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for term in (
+        '"suchdiagnose"', '"bootstrap_fehler"', '"suchanfrage"', '"seiten_abgerufen"', '"letzte_suche"'
+    )) and all(term in source for term in ('"bootstrapLastQuery", bootstrapQuery', '"bootstrapResultCount", bootstrapResultCount')),
     "robots.txt disallow rules are respected": (
         "PublicWebMediaCatalog.openPublicConnection(" in source
         and "fun isAllowedByRobots(address: String, shouldStop:" in catalog
