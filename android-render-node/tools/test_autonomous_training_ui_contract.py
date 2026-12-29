@@ -79,6 +79,10 @@ for required in (
     '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
+    'imageOutcomeItems.firstOrNull()',
+    'item.optString("causeChain")',
+    'item.optString("errorClass")',
+    'return encoded',
 ):
     assert required in activity, required
 
