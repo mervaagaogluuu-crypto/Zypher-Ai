@@ -1,0 +1,60 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / "app/src/main/java/studio/zypher/rendernode"
+CATALOG = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+RESEARCH = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
+RESEARCH_SERVICE = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
+IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+
+checks = {
+    "no arbitrary per-run query-attempt ceiling": "while (urls.size < target && !shouldStop())" in CATALOG
+        and "attempts = minOf" not in CATALOG and "queryPlans.size * engines.size" not in CATALOG,
+    "query queue and deduplication survive process restarts": all(x in CATALOG for x in (
+        '"pendingQueries"', '"seenQueries"', '"generatedQueryOrdinal"', '"queryCursor"',
+        'writeAtomic(stateFile, state.toString(2))')),
+    "queries expand from learned titles and page summaries": all(x in CATALOG for x in (
+        'val learned = linkedSetOf<String>()', 'item.optString("title")',
+        'item.optString("summary")', 'learned.forEach', 'new approach')),
+    "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
+        'application/opensearchdescription+xml', 'discoverOpenSearchProviders',
+        'template.contains("{searchTerms}"', 'learnSearchProviders')),
+    "search provider registry is persisted and extensible": all(x in CATALOG for x in (
+        'state.optJSONArray("searchProviders")', 'persistSearchProviders',
+        'SearchProvider(id, template, descriptor)')),
+    "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
+        'extractLinks(pageUrl, html)', 'normalizePublicUrl(resolved)',
+        'requirePublicHost(URI(normalized).host)')),
+    "robots and network fetches receive the stop callback": all(x in CATALOG for x in (
+        'isAllowedByRobots(address: String, shouldStop:', 'fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop:',
+        'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
+    "web response body reads are interruptible": 'if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")' in CATALOG,
+    "research fetches are interruptible and learn new providers": all(x in RESEARCH for x in (
+        'get(address, shouldStop = shouldStop)', 'learnSearchProviders(filesDir, "research"',
+        'if (shouldStop()) break')),
+    "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
+        'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
+        'discoverBootstrapUrls(filesDir, maxUrls')),
+    "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
+        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit')),
+    "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
+    "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
+        'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
+        'discoverImages(filesDir, maxCandidates = 500,', 'attemptedUrls', 'candidates = emptyList()')),
+    "image download observes the run deadline": all(x in IMAGE for x in (
+        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
+        'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
+    "video learning has no fixed empty-page cutoff": 'emptyPages >= 5' not in VIDEO
+        and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
+    "video connection opens honor cancellation and deadline": 'shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime }' in VIDEO,
+    "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
+        and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
+}
+
+failed = [name for name, ok in checks.items() if not ok]
+for name, ok in checks.items():
+    print(("PASS" if ok else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Core 0.46 search hardening contract failed: " + "; ".join(failed))
+print(f"Core 0.46 search hardening contract PASS · {len(checks)} checks")
