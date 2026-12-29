@@ -109,6 +109,9 @@ checks = {
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
+    "persisted image catalogs reapply decorative badge filtering":
+        'if (mediaKind == "image" && isDecorativeImageUrl(media.mediaUrl)) continue' in catalog
+        and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog,
     "image dashboard exposes live per-source download and training progress":
         all(token in image for token in (
             '"current_image_index"', '"current_image_download_percent"',
