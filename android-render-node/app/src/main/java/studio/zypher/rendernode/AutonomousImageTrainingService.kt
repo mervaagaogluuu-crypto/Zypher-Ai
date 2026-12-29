@@ -95,6 +95,8 @@ internal class AutonomousImageTrainingService : Service() {
         var failures = 0
         var totalTrainingSteps = 0L
         var totalOptimizerUpdates = 0L
+        var imageParameterCount = 0
+        var maxChangedParameters = 0
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
@@ -238,6 +240,10 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("outcome", "skipped")
                         .put("sourcePage", page.optString("sourcePage"))
                         .put("mediaUrl", imageUrl)
+                        .put("mimeType", info.optString("mime", ""))
+                        .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
+                        .put("height", info.optInt("thumbheight", info.optInt("height", 0)))
+                        .put("resolution", "${info.optInt("thumbwidth", info.optInt("width", 0))}x${info.optInt("thumbheight", info.optInt("height", 0))}")
                         .put("reason", if (imageUrl in seen) "Quelle bereits bekannt" else "Ungültige oder nicht öffentliche Medien-URL"))
                     publishProgress(index)
                     continue
@@ -271,6 +277,11 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("sourcePage", page.optString("sourcePage"))
                             .put("mediaUrl", imageUrl)
                             .put("sha256", mediaSha256)
+                            .put("downloadedBytes", imageBytes)
+                            .put("mimeType", imageMime)
+                            .put("width", imageWidth)
+                            .put("height", imageHeight)
+                            .put("resolution", "${imageWidth}x${imageHeight}")
                             .put("reason", "Bildinhalt anhand SHA-256 bereits bekannt"))
                         publishProgress(index)
                         continue
@@ -280,6 +291,8 @@ internal class AutonomousImageTrainingService : Service() {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
+                        imageParameterCount = trainingReport.optInt("parameter_count", imageParameterCount)
+                        maxChangedParameters = maxOf(maxChangedParameters, trainingReport.optInt("changed_parameters", 0))
                         totalLossBefore += trainingReport.optDouble("loss_before", 0.0)
                         totalLossAfter += trainingReport.optDouble("loss_after", 0.0)
                         allCheckpointReloadsVerified = allCheckpointReloadsVerified &&
@@ -402,6 +415,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
                 .put("optimizerUpdates", totalOptimizerUpdates)
+                .put("parameterCount", imageParameterCount)
+                .put("changedParametersMaxPerImage", maxChangedParameters)
                 .put("averageLossBefore", if (processed > 0) totalLossBefore / processed else JSONObject.NULL)
                 .put("averageLossAfter", if (processed > 0) totalLossAfter / processed else JSONObject.NULL)
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
