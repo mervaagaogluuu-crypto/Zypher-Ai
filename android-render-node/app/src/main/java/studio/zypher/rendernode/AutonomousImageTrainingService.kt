@@ -282,6 +282,7 @@ internal class AutonomousImageTrainingService : Service() {
                 var imageWidth = 0
                 var imageHeight = 0
                 var imageMime = info.optString("mime").orEmpty()
+                var imageHttpMime = ""
                 var imageBytes = 0L
                 var imageHttpStatus = 0
                 var imageExpectedBytes = info.optLong("size", 0L)
@@ -308,6 +309,7 @@ internal class AutonomousImageTrainingService : Service() {
                             imageHttpStatus = status
                             imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
                             imageMime = mime
+                            imageHttpMime = mime
                             imageExpectedBytes = expected
                             imageFinalUrl = finalUrl
                         },
@@ -330,6 +332,7 @@ internal class AutonomousImageTrainingService : Service() {
                     )
                     imageBytes = download.downloadedBytes
                     imageMime = download.contentType
+                    imageHttpMime = download.contentType
                     imageDownloadStatus = "downloaded"
                     prefs.edit().putString("current_image_download_status", "analyzing")
                         .putInt("current_image_download_percent", 100)
@@ -357,6 +360,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
                             .put("mimeType", imageMime)
+                            .put("httpMimeType", imageHttpMime)
                             .put("width", imageWidth)
                             .put("height", imageHeight)
                             .put("resolution", "${imageWidth}x${imageHeight}")
