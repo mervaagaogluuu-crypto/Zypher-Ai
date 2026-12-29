@@ -129,6 +129,7 @@ def main() -> None:
         "expectedMime = info.optString(\"mime\").orEmpty()",
         "val effectiveMime = if (genericMime && sourceMime.startsWith(\"image/\")) sourceMime else mime",
         "decodeImageWithPlatformFallback(temp)",
+        "fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }",
         "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
         "\"httpMimeType\", imageHttpMime,"
         "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
