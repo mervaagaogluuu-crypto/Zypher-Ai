@@ -39,6 +39,9 @@ assert 'Feste Laufzeit: 5 Minuten' in activity
 assert 'runVideo = false, runResearch = true, runImages = false' in activity
 assert 'runVideo = false, runResearch = false, runImages = true' in activity
 assert 'runVideo = true, runResearch = false, runImages = false' in activity
+assert 'fun hasActiveUnifiedRun(): Boolean' in activity
+assert 'Bitte erst den laufenden Bereich abschließen oder abbrechen.' in activity
+assert 'Ein anderer Trainingsbereich läuft bereits.' in activity
 assert 'zuletzt gefunden:' not in research_engine
 assert 'last_source_title' not in research_service
 assert 'wird heruntergeladen:' not in image_service
