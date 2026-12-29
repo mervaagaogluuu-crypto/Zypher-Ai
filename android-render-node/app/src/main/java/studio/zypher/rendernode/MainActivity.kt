@@ -1086,21 +1086,25 @@ class MainActivity : Activity() {
                 .map { researchErrors.optString(it) }.lastOrNull { it.isNotBlank() }
                 .orEmpty().ifBlank { report.optString("last_failure", report.optString("last_error", "")) }
             val imageItems = report.optJSONArray("items") ?: JSONArray()
+            val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
+                .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
             val imageSamples = JSONArray().apply {
-                for (index in 0 until minOf(imageItems.length(), 3)) {
-                    val item = imageItems.optJSONObject(index) ?: continue
+                for (item in imageOutcomeItems.take(3)) {
                     put(JSONObject()
                         .put("name", item.optString("title").take(70))
                         .put("quelle", item.optString("sourcePage").take(150))
-                        .put("bild_url", item.optString("mediaUrl").take(180))
+                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(180))
                         .put("auflösung", item.optString("resolution",
                             if (item.optInt("width", 0) > 0 && item.optInt("height", 0) > 0)
                                 "${item.optInt("width")}x${item.optInt("height")}" else "unbekannt"))
                         .put("format", item.optString("mimeType", "unbekannt"))
                         .put("größe_bytes", item.optLong("downloadedBytes", 0L))
+                        .put("download_erwartet_bytes", item.optLong("downloadExpectedBytes", 0L))
+                        .put("http_status", item.optInt("httpStatus", 0))
+                        .put("download_status", item.optString("downloadStatus", ""))
                         .put("status", item.optString("outcome"))
-                        .put("fehlerart", item.optString("errorType"))
-                        .put("fehler", item.optString("error").take(140)))
+                        .put("fehlerart", item.optString("errorType").ifBlank { item.optString("skipCategory") })
+                        .put("fehler", item.optString("error").ifBlank { item.optString("reason") }.take(140)))
                 }
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
