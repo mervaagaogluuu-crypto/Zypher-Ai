@@ -1,0 +1,190 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
+activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+video = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
+gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+
+checks = {
+    "minimal training screen exposes three independent workers and their own reports":
+        all(token in activity for token in (
+            'addTrainingTab("research", "KI-Forschung")',
+            'addTrainingTab("images", "Bilder lernen")',
+            'addTrainingTab("video", "Video lernen")',
+            'getString(reportKey, "")',
+            'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
+            '"latest_report"',
+            '"autonomous_training_latest_report"',
+        ))
+        and "QUELLEN & LERNVERLAUF ANZEIGEN" not in activity
+        and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
+        and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
+        and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
+    "bootstrap discovery runs open-ended until results, stop/deadline, or remote throttling":
+        "while (!shouldStop() && urls.size < target)" in catalog
+        and "maxUrls is only the result batch size for this call" in catalog
+        and "pendingQueries" in catalog and "seenQueries" in catalog
+        and "generatedQueryOrdinal" in catalog and "queryCursor" in catalog
+        and "persistSearchProviders(state, providers)" in catalog,
+    "search queries expand from worker-discovered content titles":
+        "val learned = linkedSetOf<String>()" in catalog
+        and "learned.forEach" in catalog and "dataset implementation" in catalog
+        and "new approach" in catalog,
+    "search index redirects are unwrapped with provider-neutral rules":
+        "unwrapSearchRedirect(absolute, searchHost)" in catalog
+        and "internal fun unwrapSearchRedirect(" in catalog
+        and "when (providerId)" not in catalog
+        and "unwrapBingRedirect" not in catalog
+        and "unwrapDuckDuckGoRedirect" not in catalog,
+    "persisted bootstrap state records search history and query queues":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and '"searchHistory"' in catalog and '"resultCount"' in catalog
+        and '"lastQuery"' in catalog and '"lastEngine"' in catalog
+        and '"seenQueries"' in catalog and '"pendingQueries"' in catalog,
+    "legacy user seed storage and Common Crawl wildcard bootstrap are removed":
+        "start-urls.txt" not in catalog and "loadSeeds(filesDir)" not in catalog
+        and "saveSeeds(filesDir" not in catalog
+        and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
+    "image and video discovery use independent thematic query profiles":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'searchProfile = kind' in catalog
+        and 'File(root, "$kind-frontier.json")' in catalog
+        and "loadResearchBootstrapSeeds(filesDir)" not in catalog
+        and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
+    "image learning uses the provider-neutral persisted crawler":
+        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { cancelled.get()" in image
+        and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
+    "video learning uses the provider-neutral persisted crawler":
+        "PublicWebMediaCatalog.discoverVideos(filesDir" in video and "shouldStop = { cancelled.get()" in video
+        and "WebVideoCatalog.discover(10, page, maxVideoBytes)" not in video,
+    "video learning records crawler rate limits and bootstrap requirements":
+        "discovery.rateLimited" in video and "discovery.bootstrapRequired" in video,
+    "video learning requests another search batch when its durable frontier is exhausted":
+        "discovery.remainingFrontier == 0) {" not in video
+        and "PublicWebMediaCatalog.discoverVideos(filesDir" in video,
+    "research uses its independent thematic search profile":
+        'searchProfile = "research"' in research
+        and "PublicWebMediaCatalog.discoverBootstrapUrls" in research
+        and "shouldStop = shouldStop" in research,
+    "unknown or restrictive license metadata is retained without gating public discovery":
+        "isReusableLicense(" not in catalog
+        and "found.putIfAbsent(item.mediaUrl, item)" in catalog
+        and "License metadata is retained for provenance but never gates public media discovery." in catalog,
+    "crawler respects robots policy and blocks private network targets":
+        "isAllowedByRobots(pageUrl, shouldStop)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
+        and "isSiteLocalAddress" in catalog,
+    "image provenance preserves the actual discovered source page": 
+        'page.optString("sourcePage")' in image and "Wikimedia Commons" not in image,
+    "image reports identify the provider-neutral public web source":
+        '"sourceProvider", "Public web"' in image and '"searchCohorts"' not in image,
+    "image report exposes crawler bootstrap and rate-limit diagnostics":
+        '"discoveryBootstrapRequired", discovery.bootstrapRequired' in image
+        and '"discoveryRateLimited", anyRateLimited' in image,
+    "CC BY and CC BY-SA records explicitly require attribution":
+        'item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")' in catalog,
+    "robots policy cache is scoped by scheme, host and port":
+        'URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()' in catalog,
+    "actual HTTP connections use a pinned OkHttp DNS result":
+        "PinnedHttpURLConnection" in catalog and ".dns(dns)" in catalog
+        and "pinnedAddresses" in catalog and "Proxy.NO_PROXY" in catalog,
+    "pinned HTTP adapter preserves normal TLS hostname verification":
+        "TLS still sees the original hostname" in catalog
+        and "followSslRedirects(false)" in catalog,
+    "all discovered redirects are revalidated and followed manually":
+        "normalizePublicUrl(uri.resolve(location).toString())" in catalog
+        and "redirects++ >= 5" in catalog,
+    "video candidates are probed for declared size before entering the queue":
+        "probeMediaSize(item.mediaUrl" in catalog and 'requestMethod = "HEAD"' in catalog
+        and 'Range" to "bytes=0-0"' in catalog and "sizeBytes = size" in catalog,
+    "unknown-size video candidates remain eligible and the streaming downloader enforces the per-file cap":
+        "Unknown size: keep candidate; streaming downloader enforces the per-file cap." in catalog
+        and "size <= maxBytes -> size" in catalog,
+    "image learning retains public candidates without license metadata gates":
+        'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
+        and "val accepted = !restrictive" not in image
+        and "recognizedLicense" not in image,
+    "image and video limits are per-file and scale from 100 MiB to 2 GiB":
+        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
+        and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
+        and "2L * 1024L * 1024L * 1024L" in video,
+    "no cumulative run-wide media download budget blocks further files":
+        "There is deliberately no cumulative run-wide byte allowance." in
+            (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+        and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
+    "image and video crawlers bootstrap from their own independent query profiles":
+        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'File(root, "$kind-frontier.json")' in catalog,
+    "robots parser honors user-agent groups and Allow precedence":
+        'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
+        and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
+    "media URLs are checked against the media host robots policy":
+        "isAllowedByRobots(it.mediaUrl, shouldStop)" in catalog,
+    "image ingestion no longer restricts public sources to Wikimedia":
+        "PublicWebMediaCatalog.openPublicConnection" in image
+        and "finalHost != \"wikimedia.org\"" not in image
+        and "endsWith(\".wikimedia.org\")" not in image,
+    "video ingestion uses the same pinned public connection":
+        "PublicWebMediaCatalog.openPublicConnection" in video,
+    "research page reads enforce the bounded on-device response limit":
+        "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" in research
+        and "ByteArrayOutputStream()" in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" in research
+        and "val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)" in research,
+    "research crawling uses the same pinned public connection and robots parser":
+        "PublicWebMediaCatalog.openPublicConnection" in research
+        and "PublicWebMediaCatalog.isAllowedByRobots(address, shouldStop)" in research
+        and "learnSearchProviders(filesDir, \"research\"" in research,
+    "OkHttp dependency is present for deterministic DNS pinning":
+        'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
+    "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
+        'Regex("HTTP (\\\\d{3})", RegexOption.IGNORE_CASE)' in catalog
+        and "robotsHttpStatusAllowsCrawl(status)" in catalog
+        and "statusCode in 400..499 && statusCode != 429" in catalog
+        and "pattern = \"/\"" in catalog,
+    "IPv6 special-use ranges are excluded from public destinations":
+        "only global-unicast 2000::/3" in catalog
+        and "6to4 can embed private IPv4 destinations" in catalog,
+    "pinned connections are released from the shared active-request registry":
+        "disconnectPublicConnection(connection)" in image
+        and "disconnectPublicConnection(connection)" in video
+        and "disconnectPublicConnection(connection)" in research,
+    "crawler, image, video and research paths contain no raw URLConnection creation":
+        "openConnection(" not in catalog and "openConnection(" not in image
+        and "openConnection(" not in video and "openConnection(" not in research,
+    "dataset metadata and dataset downloads also use the pinned video helper":
+        "openPinnedSourceConnection(" in video and "URL(next).openConnection()" not in video
+        and "url.openConnection()" not in video,
+    "robots policy is rechecked for every redirect destination before connecting":
+        "if (!isAllowedByRobots(current, shouldStop))" in catalog
+        and "checkRobots && !isAllowedByRobots(current, shouldStop)" in catalog,
+    "range-probe connections are removed from the active registry on cleanup":
+        "connection?.let(::disconnectPublicConnection)" in catalog,
+    "URL normalization preserves percent-encoded path and query octets": 
+        "uri.rawPath.ifEmpty" in catalog and "uri.rawQuery?.let" in catalog
+        and "URI(\"https://$authority$path$query\")" in catalog
+        and "URI(\"https\", null, uri.host" not in catalog,
+    "IANA IPv4 special-purpose blocks are precise and retain global exceptions":
+        "fourth != 9 && fourth != 10" in catalog and "192.31.196.1" in (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
+    "IPv6 2001::/23 special-purpose range is conservatively rejected":
+        "b[2] == 0x00 || b[2] == 0x01" in catalog,
+    "executable JVM behavior tests cover URL encoding and IP policy":
+        "testImplementation(\"junit:junit:4.13.2\")" in gradle
+        and (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").is_file(),
+    "pinned HTTPS adapter is behavior-tested against a local TLS server":
+        "mockwebserver:4.12.0" in gradle and "okhttp-tls:4.12.0" in gradle
+        and "pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname" in
+            (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
+}
+
+failed = [name for name, passed in checks.items() if not passed]
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Provider-neutral integration contract failed: " + "; ".join(failed))
+print(f"Provider-neutral public-web integration contract PASS · {len(checks)} checks")
