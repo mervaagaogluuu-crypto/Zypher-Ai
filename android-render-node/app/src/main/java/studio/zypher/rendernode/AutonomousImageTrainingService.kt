@@ -153,8 +153,8 @@ internal class AutonomousImageTrainingService : Service() {
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
                     if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) break
-                    if (candidates.isEmpty() && discovery.pagesVisited == 0 && discovery.linksQueued == 0 &&
-                        discovery.remainingFrontier == 0) break
+                    // An empty exhausted frontier is not the end of the run: the next
+                    // pass asks the persisted search cursor for another query batch.
                 }
                 val currentCandidates = candidates
                 prefs.edit()
