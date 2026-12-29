@@ -103,14 +103,13 @@ object ResearchEngine {
         var bootstrapPage = -1
         var bootstrapError = ""
         if (frontier.isEmpty()) {
-            frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20, searchProfile = "research")
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
         }
-        // Migrate the old catalog only as a fallback when automatic discovery is unavailable.
+        // Reuse previously discovered research records only after a fresh public search attempt has produced no entry points; never require manual seeds.
         if (frontier.isEmpty() && catalogFile.isFile) runCatching {
             val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
             for (i in 0 until previous.length()) {
