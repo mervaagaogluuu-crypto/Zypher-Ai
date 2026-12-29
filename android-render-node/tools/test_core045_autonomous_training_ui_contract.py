@@ -33,7 +33,8 @@ assert "00:00 bis 06:00" not in activity
 # Live tabs intentionally expose only file count, downloaded size and temporary cleanup.
 assert 'Zuletzt gefundene Quellen:' not in activity
 assert 'Aktivität:' not in activity
-assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val trainingTabs ='):activity.index('val studioPage =')]
+assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
+assert 'catch (failure: Throwable)' in activity
 assert 'Feste Laufzeit: 5 Minuten' in activity
 # All three workers use one bounded, copyable report schema.
 for required in (
