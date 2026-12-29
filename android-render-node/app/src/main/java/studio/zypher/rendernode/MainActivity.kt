@@ -1079,7 +1079,7 @@ class MainActivity : Activity() {
                 .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)
                 .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
-                .put("uebersprungen", skipped)
+                .put("uebersprungen", skipped + if (isResearch) lastProviderCycle.optInt("unsupportedContentTypeCount", 0) else 0)
                 .put("fehler", if (isResearch) maxOf(failed, researchErrors.length()) else failed)
                 .put("download_bytes", downloaded)
                 .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
