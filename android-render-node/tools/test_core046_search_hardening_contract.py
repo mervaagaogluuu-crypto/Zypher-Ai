@@ -80,9 +80,10 @@ checks = {
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
-    "image download drains the active file on runtime expiry and stops on manual cancellation": (
-        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })' in IMAGE
+        'discoverImages(filesDir, maxCandidates = 1,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+    "image download drains the active file on runtime expiry and checks cancellation before the next image": (
+        'val download = downloadImage(' in IMAGE
+        and 'shouldStop = { cancelled.get() }' in IMAGE
         and 'if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'shouldStop = shouldStop' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'private fun downloadImage(' in IMAGE
