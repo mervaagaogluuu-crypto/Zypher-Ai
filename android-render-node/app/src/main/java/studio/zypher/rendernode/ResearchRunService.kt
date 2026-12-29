@@ -84,6 +84,9 @@ class ResearchRunService : Service() {
                 .putString("latest_report_path", "")
                 .putString("latest_report", "")
                 .putInt("sources_found", 0).putInt("sources_reviewed", 0).putInt("sources_rejected", 0)
+                .putInt("training_examples_created", 0).putLong("training_steps_delta", 0L)
+                .putInt("training_parameters_changed", 0).putString("training_checkpoint_sha256", "")
+                .putBoolean("training_checkpoint_reload_verified", false)
                 .putLong("downloaded_bytes", 0L)
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
