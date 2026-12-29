@@ -256,7 +256,7 @@ internal object PublicWebMediaCatalog {
                 val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
                 discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
                 extractSearchResultUrls(html, searchUrl, providerId).forEach { urls += it }
-                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", urls.size)
+                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", found.size)
                     .put("timestampEpochMs", now).put("status", "success"))
                 failure = ""
             } catch (error: Throwable) {
@@ -416,8 +416,14 @@ internal object PublicWebMediaCatalog {
                 onConnection(null)
                 connection.disconnect()
                 retries++
-                try { if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
-                    Thread.sleep(waitMs) } catch (interrupted: InterruptedException) {
+                try {
+                    val retryDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs)
+                    while (System.nanoTime() < retryDeadlineNanos) {
+                        if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
+                        val remainingMs = TimeUnit.NANOSECONDS.toMillis(retryDeadlineNanos - System.nanoTime()).coerceAtLeast(1L)
+                        Thread.sleep(minOf(1_000L, remainingMs))
+                    }
+                } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw interrupted
                 }
