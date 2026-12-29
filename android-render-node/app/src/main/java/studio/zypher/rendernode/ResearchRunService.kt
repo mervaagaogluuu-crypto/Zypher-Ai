@@ -99,6 +99,13 @@ class ResearchRunService : Service() {
                         val reviewedFiles = Regex("(\\d+) Dateien geprüft").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                         val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message).putLong("downloaded_bytes", downloadedBytes)
                         if (reviewedFiles != null) progressEditor.putInt("sources_reviewed", reviewedFiles)
+                        val trainingProgress = Regex("KI-Forschung trainiert: (\\\\d+) Beispiele · (\\\\d+) Trainingsschritte · (\\\\d+) Parameter verändert").find(message)
+                        if (trainingProgress != null) {
+                            progressEditor
+                                .putInt("training_examples_created", trainingProgress.groupValues[1].toIntOrNull() ?: 0)
+                                .putLong("training_steps_delta", trainingProgress.groupValues[2].toLongOrNull() ?: 0L)
+                                .putInt("training_parameters_changed", trainingProgress.groupValues[3].toIntOrNull() ?: 0)
+                        }
                         progressEditor.apply()
                         if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
                         updateNotification("Öffentliche KI-Forschung", message, progress)
@@ -113,6 +120,11 @@ class ResearchRunService : Service() {
                         .putInt("sources_already_known", report.optInt("sourcesAlreadyKnown", 0))
                         .putInt("sources_requiring_license_review", report.optInt("sourcesRequiringLicenseReview", 0))
                         .putLong("knowledge_records_saved", report.optLong("knowledgeRecordsSaved", 0L))
+                        .putInt("training_examples_created", report.optJSONObject("researchTraining")?.optInt("trainingExamplesCreated", 0) ?: 0)
+                        .putLong("training_steps_delta", report.optJSONObject("researchTraining")?.optLong("trainingStepsDelta", 0L) ?: 0L)
+                        .putInt("training_parameters_changed", report.optJSONObject("researchTraining")?.optInt("changedParameters", 0) ?: 0)
+                        .putString("training_checkpoint_sha256", report.optJSONObject("researchTraining")?.optString("checkpointSha256").orEmpty())
+                        .putBoolean("training_checkpoint_reload_verified", report.optJSONObject("researchTraining")?.optBoolean("checkpointReloadVerified", false) ?: false)
                         .putString("message", "Forschung ${report.optString("status")} · ${report.optInt("sourcesFound")} Quellen · Bericht gespeichert.")
                         .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
                         .putString("latest_report", report.toString())
