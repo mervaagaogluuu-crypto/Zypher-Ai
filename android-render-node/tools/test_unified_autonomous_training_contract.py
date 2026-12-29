@@ -106,7 +106,9 @@ def main() -> None:
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
     assert "if (shouldStop())" not in image_download, "manual stop must drain the active image file"
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
-    stop_block = IMAGE[IMAGE.index('if (intent?.action == ACTION_STOP)'):IMAGE.index('if (intent?.action == ACTION_START)')]
+    stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
+    start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
+    stop_block = IMAGE[stop_start:start_start]
     assert "thread?.interrupt()" not in stop_block and "activeConnection?.disconnect()" not in stop_block, "manual stop must not destroy active image work"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
