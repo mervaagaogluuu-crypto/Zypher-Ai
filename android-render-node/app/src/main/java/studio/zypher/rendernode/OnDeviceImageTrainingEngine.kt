@@ -22,7 +22,12 @@ import kotlin.random.Random
  * It is NOT the final Zypher image-generation architecture and does not unlock
  * image generation. Source pixels are sampled in memory and never persisted.
  */
-internal class OnDeviceImageTrainingEngine(private val directory: File) {
+internal class OnDeviceImageTrainingEngine(
+    private val directory: File,
+    checkpointName: String = "zypher-image-reconstruction-v001.bin",
+    private val modelName: String = "zypher-image-reconstruction-v001",
+    private val trainingScope: String = "small reconstruction-training prototype; not a generative image model"
+) {
     companion object {
         private const val MAGIC = 0x5A594931 // ZYI1
         private const val VERSION = 1
@@ -48,7 +53,8 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
         val reloadedSha256: String,
         val checkpointReloadVerified: Boolean,
         val executionDevice: String = "Android CPU",
-        val generationReady: Boolean = false
+        val generationReady: Boolean = false,
+        val scope: String = "small reconstruction-training prototype; not a generative image model"
     ) {
         fun toJson(): org.json.JSONObject = org.json.JSONObject()
             .put("model", model)
@@ -67,7 +73,7 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
             .put("checkpoint_reload_verified", checkpointReloadVerified)
             .put("execution_device", executionDevice)
             .put("generation_ready", generationReady)
-            .put("scope", "small reconstruction-training prototype; not a generative image model")
+            .put("scope", scope)
     }
 
     private val weights = FloatArray(FEATURES * FEATURES)
@@ -76,7 +82,23 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
     private var optimizerUpdates = 0L
     private var lastGradientL2 = 0.0
     private var lastGradientFinite = true
-    private val checkpoint = File(directory, "zypher-image-reconstruction-v001.bin")
+    private val checkpoint = File(directory, checkpointName)
+
+    val totalTrainingSteps: Long get() = trainingSteps
+    val totalOptimizerUpdates: Long get() = optimizerUpdates
+
+    fun captureParameterSnapshot(): FloatArray = FloatArray(weights.size + bias.size).also { snapshot ->
+        weights.copyInto(snapshot, 0)
+        bias.copyInto(snapshot, weights.size)
+    }
+
+    fun changedParametersSince(snapshot: FloatArray): Int {
+        require(snapshot.size == weights.size + bias.size) { "Parameter-Snapshot passt nicht zur Modellstruktur." }
+        var changed = 0
+        for (index in weights.indices) if (weights[index] != snapshot[index]) changed++
+        for (index in bias.indices) if (bias[index] != snapshot[weights.size + index]) changed++
+        return changed
+    }
 
     init {
         directory.mkdirs()
@@ -86,7 +108,15 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
     fun train(bitmap: Bitmap, epochs: Int = 12): Report {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
         require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
-        val target = extractFeatures(bitmap)
+        return trainFeatures(extractFeatures(bitmap), epochs)
+    }
+
+    /** Reuses the same existing 64-feature trainable model for non-image feature vectors. */
+    fun trainFeatures(target: FloatArray, epochs: Int = 4): Report {
+        require(target.size == FEATURES && target.all { it.isFinite() && it in -1f..1f }) {
+            "Trainingsmerkmale müssen aus 64 endlichen Werten im Bereich [-1, 1] bestehen."
+        }
+        require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
         val inputHash = sha256(target)
         val beforeHash = modelHash()
         val beforeWeights = weights.clone()
@@ -124,12 +154,12 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
         require(beforeHash != afterHash) { "Optimizer hat keine nachweisbare Parameteränderung erzeugt." }
         val afterLoss = loss(target)
         save(inputHash)
-        val reloaded = OnDeviceImageTrainingEngine(directory)
+        val reloaded = OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)
         val reloadedHash = reloaded.modelHash()
         val verified = afterHash == reloadedHash && reloaded.trainingSteps == trainingSteps
         require(verified) { "Checkpoint-Wiederherstellung stimmt nicht mit dem trainierten Modell überein." }
         return Report(
-            model = "zypher-image-reconstruction-v001",
+            model = modelName,
             status = "cpu_training_step_and_checkpoint_verified",
             trainingSteps = trainingSteps,
             optimizerUpdates = optimizerUpdates,
@@ -142,7 +172,8 @@ internal class OnDeviceImageTrainingEngine(private val directory: File) {
             inputSha256 = inputHash,
             checkpointSha256 = afterHash,
             reloadedSha256 = reloadedHash,
-            checkpointReloadVerified = verified
+            checkpointReloadVerified = verified,
+            scope = trainingScope
         )
     }
 

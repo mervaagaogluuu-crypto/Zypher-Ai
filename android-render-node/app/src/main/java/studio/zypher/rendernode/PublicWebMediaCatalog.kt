@@ -165,8 +165,16 @@ internal object PublicWebMediaCatalog {
         for (match in Regex("(?is)<link\\b[^>]*>").findAll(html)) {
             if (shouldStop()) return
             val tag = match.value
-            fun attr(name: String) = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(['\"])(.*?)\\1").find(tag)?.groupValues?.getOrNull(2).orEmpty()
-            if (!attr("rel").split(Regex("\\s+")).contains("search") || !attr("type").contains("opensearchdescription+xml", true)) continue
+            fun attr(name: String): String {
+                val match = Regex("""(?is)\b${Regex.escape(name)}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""").find(tag)
+                    ?: return ""
+                return (1..3).firstNotNullOfOrNull { match.groups[it]?.value }.orEmpty()
+            }
+            val openSearchMime = "application/opensearchdescription+xml"
+            val relTokens = attr("rel").split(Regex("\\s+"))
+            val mediaType = attr("type").substringBefore(';').trim()
+            if (relTokens.none { it.equals("search", ignoreCase = true) } ||
+                !mediaType.equals(openSearchMime, ignoreCase = true)) continue
             val descriptor = runCatching { URI(baseUrl).resolve(decodeHtml(attr("href"))).toString() }.getOrNull()?.let(::normalizePublicUrl) ?: continue
             if (!known.add(descriptor)) continue
             val xml = runCatching { fetchText(descriptor, shouldStop = shouldStop) }.getOrNull() ?: continue
@@ -208,6 +216,7 @@ internal object PublicWebMediaCatalog {
     fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research",
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): BootstrapResult {
         require(searchProfile in setOf("research", "images", "videos"))
+        val target = maxUrls.coerceAtLeast(1)
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
@@ -231,6 +240,16 @@ internal object PublicWebMediaCatalog {
                 "multimodal foundation models", "on-device machine learning optimization", "computer vision research datasets")
         }
         val learned = linkedSetOf<String>()
+        if (searchProfile == "research") {
+            val planFile = File(File(filesDir, "zypher-research"), "research-plan.json")
+            runCatching {
+                val plan = JSONObject(planFile.readText(StandardCharsets.UTF_8))
+                val plannedQueries = plan.optJSONArray("nextQueries") ?: JSONArray()
+                for (index in 0 until plannedQueries.length()) {
+                    plannedQueries.optString(index).takeIf { it.isNotBlank() }?.let { learned += it }
+                }
+            }
+        }
         listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json")).forEach { file ->
             if (!file.isFile) return@forEach
             runCatching {
@@ -283,9 +302,9 @@ internal object PublicWebMediaCatalog {
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
         }
-        // The user-selected deadline or explicit stop is the only run-level bound.
-        // maxUrls remains in the signature for source compatibility; it is not a quota.
-        while (!shouldStop()) {
+        // maxUrls is only the result batch size for this call, never a run-wide query quota.
+        // Persisted pendingQueries/cursors resume the next batch until the user deadline or stop.
+        while (!shouldStop() && urls.size < target) {
             if (pending.isEmpty()) {
                 val topics = learned.toList().ifEmpty { seeds }
                 val topic = topics[(ordinal % topics.size).toInt()]
@@ -903,7 +922,7 @@ internal object PublicWebMediaCatalog {
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
-    private fun extractMedia(pageUrl: String, html: String, kind: String): List<PageMedia> {
+    private fun extractMedia(pageUrl: String, html: String, kind: String, shouldStop: () -> Boolean): List<PageMedia> {
         val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
@@ -1143,6 +1162,9 @@ internal object PublicWebMediaCatalog {
 
     private fun requirePublicHost(host: String?) { resolvePublicAddresses(host) }
 
+    internal fun robotsHttpStatusAllowsCrawl(statusCode: Int): Boolean =
+        statusCode in 400..499 && statusCode != 429
+
     private fun parseRobotsRules(text: String): List<RobotsRule> {
         data class Group(val agents: MutableList<String> = mutableListOf(), val rules: MutableList<RobotsRule> = mutableListOf())
         val groups = mutableListOf<Group>()
@@ -1188,8 +1210,9 @@ internal object PublicWebMediaCatalog {
             val loaded = try { parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false, shouldStop = shouldStop).orEmpty()) }
             catch (error: Throwable) {
                 if (error is InterruptedException || shouldStop()) throw error
-                val status = Regex("HTTP (\\\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
-                if (status != null && status in 400..499 && status != 429) emptyList()
+                val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
+                    .find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (status != null && robotsHttpStatusAllowsCrawl(status)) emptyList()
                 else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
             }
             robotsCache.putIfAbsent(origin, loaded) ?: loaded

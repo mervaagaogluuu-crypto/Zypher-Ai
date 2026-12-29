@@ -4,6 +4,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 source = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 catalog = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+feature_learner = (JAVA / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
+training_test = (ROOT / "app/src/test/java/studio/zypher/rendernode/ResearchFeatureTrainingTest.kt").read_text(encoding="utf-8")
 
 checks = {
     "provider-neutral web discovery uses thematic search profiles": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source
@@ -14,10 +16,26 @@ checks = {
     "empty research searches are retried instead of permanently blocking the worker": '"bootstrapRequired", bootstrapRequired' in source and "Search again whenever the saved frontier is exhausted" in source and "discoverBootstrapUrls" in source and '"blocked_bootstrap_required"' not in source,
     "new pages expand discovery through extracted links": "extractPublicLinks" in source and "newLinksDiscovered" in source,
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
+    "empty or already-visited search batches are surfaced as errors with actionable diagnostics": all(term in source for term in (
+        'val bootstrapRequired = batch.isEmpty()',
+        '"fetchBatchSize"',
+        '"bootstrapResultCount"',
+        '"bootstrapLastProvider"',
+        '"noProgressReason"',
+        'Suchanbieter lieferten ausschließlich bereits besuchte URLs',
+    )),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
     "network responses remain time-limited": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     # ResearchEngine delegates network policy to PublicWebMediaCatalog. Validate the
     # complete call chain instead of requiring duplicate guards in the caller.
+    "robots.txt 4xx status parsing allows unavailable robots files but remains fail-closed for throttling/server errors": (
+        'Regex("HTTP (\\\\d{3})", RegexOption.IGNORE_CASE)' in catalog
+        and "robotsHttpStatusAllowsCrawl(status)" in catalog
+        and "statusCode in 400..499 && statusCode != 429" in catalog
+    ),
+    "compact research report exposes provider, query, bootstrap failure and actual crawl progress": all(term in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for term in (
+        '"suchdiagnose"', '"bootstrap_fehler"', '"suchanfrage"', '"seiten_abgerufen"', '"letzte_suche"'
+    )) and all(term in source for term in ('"bootstrapLastQuery", bootstrapQuery', '"bootstrapResultCount", bootstrapResultCount')),
     "robots.txt disallow rules are respected": (
         "PublicWebMediaCatalog.openPublicConnection(" in source
         and "fun isAllowedByRobots(address: String, shouldStop:" in catalog
@@ -49,11 +67,55 @@ checks = {
     "research completion report contains the ten-point compact summary": '"tenPointSummary"' in source and '"schemaVersion", 3' in source,
     "research summary records requested and actual runtime": '"requestedMs", durationMs' in source and '"actualMs", elapsedMs' in source,
     "detailed source records remain in the catalog rather than bloating each report": '"research-catalog.json"' in source and '"licenseAndProvenance"' not in source,
-    "research distinguishes a local retrieval corpus from model training": '"trainingExamplesCreated", 0' in source and '"weightsDownloaded", false' in source and "knowledgeRecordsSaved" in source,
+    "approved research summaries train the existing on-device feature learner": all(token in source for token in (
+        "researchLearner.trainFeatures(features, epochs = 4)",
+        "APPROVED_FOR_REVIEW",
+        "summary.length >= 200",
+        "research-feature-reconstruction-v001.bin",
+        "researchTextFeatures",
+        "knowledge-corpus.jsonl",
+    )) and "fun trainFeatures(target: FloatArray" in feature_learner,
+    "shared feature learner verifies real parameter movement and checkpoint reload for research vectors": all(token in feature_learner for token in (
+        "fun captureParameterSnapshot()",
+        "fun changedParametersSince(snapshot: FloatArray)",
+        "fun trainFeatures(target: FloatArray",
+        "checkpointReloadVerified = verified",
+        "OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)",
+    )) and all(token in training_test for token in (
+        "learner.trainFeatures(features, epochs = 4)",
+        "changedParametersSince(before) > 0",
+        "report.checkpointReloadVerified",
+        "report.lossAfter < report.lossBefore",
+    )),
+    "research training proves parameter movement, optimizer steps, loss and checkpoint reload": all(token in source for token in (
+        '"trainingStepsDelta"',
+        '"optimizerUpdatesDelta"',
+        '"parameterCount"',
+        '"changedParameters"',
+        '"lossBefore"',
+        '"lossAfter"',
+        '"checkpointSha256"',
+        '"reloadedSha256"',
+        '"checkpointReloadVerified"',
+        "changedParametersSince(initialResearchParameters)",
+    )),
+    "older archived research records are backfilled once without duplicate training": all(token in source for token in (
+        "existingCorpus",
+        "trained-source-ids.txt",
+        "trainedSourceIds",
+        "trainResearchExample(record.optString",
+    )),
+    "research feature learner is explicitly not represented as an LLM or video-generation training": all(token in source for token in (
+        "not an LLM",
+        "not language understanding",
+        "trainiert nicht das Video-Diffusionsmodell",
+    )),
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
+    "adaptive planner identifies evidence gaps and persists next research questions": all(token in source for token in ("AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles, report.diagnostics)", "adaptiveResearchPlan", "researchPlanningMode")) and all(token in (JAVA / "AdaptiveResearchPlanner.kt").read_text(encoding="utf-8") for token in ("knowledgeGaps", "coverageScore", "nextQueries", "gapScore", "researchQuestions", "discoveryFeedback", "failureRate", "supportingDocuments", "AtomicFile")),
+    "adaptive research questions feed the next public-web search cycle": 'if (searchProfile == "research")' in catalog and '"nextQueries"' in catalog and "learned += it" in catalog,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
     "catalog preserves prior source records across scans": "val merged = linkedMapOf" in source and "merged.values" in source and "research-catalog.json" in source,
 
@@ -62,7 +124,7 @@ checks = {
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
 
 
-    "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = progress + 5", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
+    "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = 5 + progress", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
 
 }
 failed = [name for name, passed in checks.items() if not passed]

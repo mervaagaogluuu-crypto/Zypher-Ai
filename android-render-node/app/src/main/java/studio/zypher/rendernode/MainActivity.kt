@@ -607,9 +607,13 @@ class MainActivity : Activity() {
         val videoFiles = fileCount(video, "autonomous_videos_trained", 0)
         val imageFiles = fileCount(image, "images_processed", 0)
         val researchFiles = fileCount(research, "sources_reviewed", 0)
+        val researchTrainingExamples = fileCount(research, "training_examples_created", 0)
+        val researchTrainingSteps = research.getLong("training_steps_delta", 0L)
+        val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
+        val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
         val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
-        val researchDetails = "Dateien: $researchFiles\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
+        val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
@@ -1007,8 +1011,23 @@ class MainActivity : Activity() {
                 isImage -> report.optInt("candidatesFound", prefs.getInt("images_candidates_found", 0))
                 else -> report.optInt("catalog_candidates_found", prefs.getInt("autonomous_videos_trained", 0) + prefs.getInt("autonomous_videos_skipped", 0))
             }
+            val researchTraining = report.optJSONObject("researchTraining") ?: JSONObject()
+            val researchSources = report.optJSONArray("sources") ?: JSONArray()
+            var researchLicenseReview = 0
+            var researchSummaryTooShort = 0
+            var researchTrainingEligible = 0
+            if (isResearch) {
+                for (index in 0 until researchSources.length()) {
+                    val source = researchSources.optJSONObject(index) ?: continue
+                    val licenseApproved = source.optString("licenseStatus") == "APPROVED_FOR_REVIEW"
+                    val summaryLongEnough = source.optString("summary").length >= 200
+                    if (!licenseApproved) researchLicenseReview++
+                    if (!summaryLongEnough) researchSummaryTooShort++
+                    if (licenseApproved && summaryLongEnough) researchTrainingEligible++
+                }
+            }
             val learned = when {
-                isResearch -> report.optInt("knowledgeRecordsSaved", prefs.getInt("knowledge_records_saved", 0))
+                isResearch -> researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))
                 isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
                 else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
             }
@@ -1025,6 +1044,28 @@ class MainActivity : Activity() {
             val downloaded = if (isResearch) report.optLong("downloadedBytes", prefs.getLong("downloaded_bytes", 0L))
                 else if (isImage) unified.getLong("downloaded_media_bytes_image", 0L)
                 else unified.getLong("downloaded_media_bytes_video", 0L)
+            val researchErrors = report.optJSONArray("errors") ?: JSONArray()
+            val providerCycles = report.optJSONArray("providerDiagnostics") ?: JSONArray()
+            val lastProviderCycle = providerCycles.optJSONObject(providerCycles.length() - 1) ?: JSONObject()
+            val searchHistory = report.optJSONArray("searchHistory") ?: JSONArray()
+            val lastSearch = searchHistory.optJSONObject(searchHistory.length() - 1) ?: JSONObject()
+            val lastResearchError = (0 until researchErrors.length())
+                .map { researchErrors.optString(it) }.lastOrNull { it.isNotBlank() }
+                .orEmpty().ifBlank { report.optString("last_failure", report.optString("last_error", "")) }
+            val searchDiagnostics = JSONObject()
+                .put("anbieter", lastProviderCycle.optString("bootstrapLastProvider", lastProviderCycle.optString("bootstrapSource", "")))
+                .put("suchanfrage", lastProviderCycle.optString("bootstrapLastQuery", ""))
+                .put("start_urls", lastProviderCycle.optInt("bootstrapResultCount", 0))
+                .put("seiten_abgerufen", lastProviderCycle.optInt("fetchedCount", 0))
+                .put("neue_links", lastProviderCycle.optInt("newLinksDiscovered", 0))
+                .put("bootstrap_fehler", lastProviderCycle.optString("bootstrapError", ""))
+                .put("grund", lastProviderCycle.optString("noProgressReason", ""))
+                .put("letzte_suche", JSONObject()
+                    .put("anbieter", lastSearch.optString("provider", ""))
+                    .put("suchanfrage", lastSearch.optString("query", ""))
+                    .put("status", lastSearch.optString("status", ""))
+                    .put("ergebnisse", lastSearch.optInt("resultCount", 0))
+                    .put("fehler", lastSearch.optString("error", "")))
             return JSONObject()
                 .put("schema", "zypher_compact_report_v1")
                 .put("bereich", label)
@@ -1032,15 +1073,77 @@ class MainActivity : Activity() {
                 .put("lauf_id", report.optString("runId", report.optString("run_id", prefs.getString("run_id", "") ?: "")))
                 .put("laufzeit_sekunden", elapsed)
                 .put("quellen_gefunden", found)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)
+                .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped)
-                .put("fehler", failed)
+                .put("fehler", if (isResearch) maxOf(failed, researchErrors.length()) else failed)
                 .put("download_bytes", downloaded)
                 .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
                 .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
-                .put("trainingsschritte_delta", report.optLong("training_steps_delta", 0L))
-                .put("letzter_fehler", report.optString("last_failure", report.optString("last_error", prefs.getString("last_error", "") ?: "")).take(200))
+                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
+                .put("trainingsbeispiele", if (isResearch) researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0)) else 0)
+                .put("parameter_anzahl", if (isResearch) researchTraining.optInt("parameterCount", 0) else 0)
+                .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else 0)
+                .put("loss_vorher", if (isResearch) researchTraining.opt("lossBefore") else JSONObject.NULL)
+                .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else JSONObject.NULL)
+                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else "")
+                .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else false)
+                .put("letzter_fehler", lastResearchError.ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
+                .put("suchdiagnose", if (isResearch) searchDiagnostics else JSONObject.NULL)
                 .toString(2).take(2400)
+        }
+
+        fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
+            container.addView(action("Quellen- & Fehlerdetails") {
+                try {
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val raw = prefs.getString(reportKey, "").orEmpty()
+                    // The UI and clipboard share the same bounded diagnostic payload.
+                    // Full source records remain in the private on-device report/catalog.
+                    val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
+                    val reportView = TextView(this).apply {
+                        text = details
+                        textSize = 12f
+                        setTextIsSelectable(true)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    }
+                    val scroll = ScrollView(this).apply { addView(reportView) }
+                    AlertDialog.Builder(this)
+                        .setTitle(label + " · Quellen- & Fehlerdetails")
+                        .setView(scroll)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details))
+                            Toast.makeText(this, "Kompakte Diagnose kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
+                        }
+                        .setPositiveButton("Schließen", null)
+                        .show()
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Details konnten nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
+            })
+        }
+
+        fun addLearningReportCopyButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
+            container.addView(action("Abschlussbericht kopieren") {
+                try {
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val raw = prefs.getString(reportKey, "").orEmpty()
+                    // Build the compact v1 report from this worker's own persisted state.
+                    // An empty raw payload is still useful for reporting a not-yet-run area.
+                    val compactReport = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Zypher " + label + " Abschlussbericht", compactReport)
+                    )
+                    Toast.makeText(this, "Kompakter Abschlussbericht kopiert.", Toast.LENGTH_SHORT).show()
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Abschlussbericht konnte nicht kopiert werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
+            })
         }
 
         fun hasActiveUnifiedRun(): Boolean {
@@ -1142,46 +1245,25 @@ class MainActivity : Activity() {
         ) {
             container.addView(action("Lauf starten") {
                 try {
-                val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
-                val state = prefs.getString("status", "idle") ?: "idle"
-                val active = state in setOf("starting", "running", "cancelling", "stopping")
-                if (active) {
-                    Toast.makeText(this, "Dieser Lernbereich läuft bereits.", Toast.LENGTH_SHORT).show()
-                    return@action
-                }
-                val report = prefs.getString(reportKey, "").orEmpty()
-                if (report.isNotBlank() && state !in setOf("idle", "not_run")) {
-                    val compactReport = compactLearningReport(label, prefsName, report)
-                    val reportView = TextView(this).apply {
-                        text = compactReport
-                        textSize = 12f
-                        setTextIsSelectable(true)
-                        setPadding(dp(16), dp(12), dp(16), dp(12))
-                        autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val state = prefs.getString("status", "idle") ?: "idle"
+                    if (state in setOf("starting", "running", "cancelling", "stopping")) {
+                        Toast.makeText(this, "Dieser Lernbereich läuft bereits.", Toast.LENGTH_SHORT).show()
+                        return@action
                     }
-                    val scroll = ScrollView(this).apply { addView(reportView) }
-                    AlertDialog.Builder(this)
-                        .setTitle(label + " · Kurzbericht")
-                        .setView(scroll)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport))
-                            Toast.makeText(this, "Kurzbericht kopiert.", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton("Neuen Lauf starten") { _, _ ->
-                            startLearningWorker(runVideo, runResearch, runImages)
-                        }
-                        .setPositiveButton("Schließen", null)
-                        .show()
-                } else {
                     startLearningWorker(runVideo, runResearch, runImages)
-                }
                 } catch (failure: Throwable) {
-                    Toast.makeText(this, "Bereich konnte nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Lernlauf konnte nicht gestartet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
                 }
             })
         }
 
+        addLearningDetailsButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report")
+        addLearningDetailsButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report")
+        addLearningDetailsButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report")
+        addLearningReportCopyButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report")
+        addLearningReportCopyButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report")
+        addLearningReportCopyButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report")
         addLearningButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
         addLearningButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report",

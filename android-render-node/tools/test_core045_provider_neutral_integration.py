@@ -16,7 +16,7 @@ checks = {
             'addTrainingTab("images", "Bilder lernen")',
             'addTrainingTab("video", "Video lernen")',
             'getString(reportKey, "")',
-            'compactLearningReport(label, prefsName, report)',
+            'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
             '"latest_report"',
             '"autonomous_training_latest_report"',
         ))
@@ -25,7 +25,8 @@ checks = {
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
     "bootstrap discovery runs open-ended until results, stop/deadline, or remote throttling":
-        "while (!shouldStop())" in catalog
+        "while (!shouldStop() && urls.size < target)" in catalog
+        and "maxUrls is only the result batch size for this call" in catalog
         and "pendingQueries" in catalog and "seenQueries" in catalog
         and "generatedQueryOrdinal" in catalog and "queryCursor" in catalog
         and "persistSearchProviders(state, providers)" in catalog,
@@ -35,10 +36,11 @@ checks = {
         and "new approach" in catalog,
     "search index redirects are unwrapped with provider-neutral rules":
         "unwrapSearchRedirect(absolute, searchHost)" in catalog
-        and "private fun unwrapSearchRedirect(" in catalog
+        and "internal fun unwrapSearchRedirect(" in catalog
         and "when (providerId)" not in catalog
         and "unwrapBingRedirect" not in catalog
         and "unwrapDuckDuckGoRedirect" not in catalog,
+    "persisted bootstrap state records search history and query queues":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
         and '"lastQuery"' in catalog and '"lastEngine"' in catalog
@@ -141,7 +143,9 @@ checks = {
     "OkHttp dependency is present for deterministic DNS pinning":
         'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
     "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
-        "status != null && status in 400..499 && status != 429" in catalog
+        'Regex("HTTP (\\\\d{3})", RegexOption.IGNORE_CASE)' in catalog
+        and "robotsHttpStatusAllowsCrawl(status)" in catalog
+        and "statusCode in 400..499 && statusCode != 429" in catalog
         and "pattern = \"/\"" in catalog,
     "IPv6 special-use ranges are excluded from public destinations":
         "only global-unicast 2000::/3" in catalog

@@ -14,6 +14,21 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun robotsUnavailableFourHundredResponsesDoNotBlockPublicDiscovery() {
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(400))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(403))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(404))
+        assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(410))
+    }
+
+    @Test
+    fun robotsRateLimitsAndServerFailuresRemainFailClosed() {
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(429))
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(500))
+        assertFalse(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(503))
+    }
+
+    @Test
     fun pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname() {
         val hostname = "zypher-pinned-test.invalid"
         val heldCertificate = HeldCertificate.Builder()
@@ -58,24 +73,25 @@ class PublicWebMediaCatalogPolicyTest {
         val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString(destination.toByteArray(Charsets.UTF_8))
         val tracking = "https://www.bing.com/ck/a?u=a1$encoded&ntb=1"
-        assertEquals(destination, PublicWebMediaCatalog.unwrapBingRedirect(tracking))
+        assertEquals(destination, PublicWebMediaCatalog.unwrapSearchRedirect(tracking, "www.bing.com"))
     }
 
     @Test
-    fun bingTrackingRedirectDoesNotPromoteNonHttpsDestination() {
+    fun bingTrackingRedirectUnwrapsHttpDestinationForLaterPolicyValidation() {
         val destination = "http://127.0.0.1/private"
         val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString(destination.toByteArray(Charsets.UTF_8))
         val tracking = "https://www.bing.com/ck/a?u=a1$encoded"
-        assertEquals(tracking, PublicWebMediaCatalog.unwrapBingRedirect(tracking))
+        assertEquals(destination, PublicWebMediaCatalog.unwrapSearchRedirect(tracking, "www.bing.com"))
     }
 
     @Test
     fun duckDuckGoTrackingRedirectUnwrapsDestination() {
         val destination = "https://media.example.org/image.webp"
         val encoded = java.net.URLEncoder.encode(destination, "UTF-8")
-        assertEquals(destination, PublicWebMediaCatalog.unwrapDuckDuckGoRedirect(
-            "https://duckduckgo.com/l/?uddg=$encoded&rut=abc"
+        assertEquals(destination, PublicWebMediaCatalog.unwrapSearchRedirect(
+            "https://duckduckgo.com/l/?uddg=$encoded&rut=abc",
+            "duckduckgo.com"
         ))
     }
 

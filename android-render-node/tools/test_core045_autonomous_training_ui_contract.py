@@ -15,12 +15,27 @@ for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("ima
               'addTrainingTab("video", "Video lernen")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
-assert 'compactLearningReport(label, prefsName, report)' in activity
+assert 'addLearningDetailsButton(trainingTabPages["research"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["images"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["video"]!!' in activity
+assert 'action("Quellen- & Fehlerdetails")' in activity
+assert 'action("Abschlussbericht kopieren")' in activity
+assert 'fun addLearningReportCopyButton(' in activity
+assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in activity
+assert 'ClipData.newPlainText("Zypher " + label + " Abschlussbericht", compactReport)' in activity
+for tab in ("research", "images", "video"):
+    assert f'addLearningReportCopyButton(trainingTabPages["{tab}"]!!' in activity
+assert 'researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))' in activity
+assert 'researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))' in activity
+assert 'researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0))' in activity
+assert 'Trainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps' in activity
+assert 'Parameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload' in activity
+assert 'prefs.getInt("knowledge_records_saved", 0)' not in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
-assert 'Feste Laufzeit: 5 Minuten' in activity
-assert 'val selectedMinutes = 5' in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
+assert 'var selectedMinutes = 5' in activity
 assert "Mobile Daten erlauben" in activity
 
 # Overnight automation is disabled and any legacy alarms are cancelled.
@@ -35,7 +50,7 @@ assert 'Zuletzt gefundene Quellen:' not in activity
 assert 'Aktivität:' not in activity
 assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
 assert 'catch (failure: Throwable)' in activity
-assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
 assert 'runVideo = false, runResearch = true, runImages = false' in activity
 assert 'runVideo = false, runResearch = false, runImages = true' in activity
 assert 'runVideo = true, runResearch = false, runImages = false' in activity
@@ -55,9 +70,14 @@ assert 'wird heruntergeladen:' not in image_service
 # All three workers use one bounded, copyable report schema.
 for required in (
     'zypher_compact_report_v1',
-    'compactLearningReport(label, prefsName, report)',
+    'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
     '.setNeutralButton("Bericht kopieren")',
-    'ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport)',
+    'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
+    'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
+    'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)',
+    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)',
+    '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
 ):
     assert required in activity, required

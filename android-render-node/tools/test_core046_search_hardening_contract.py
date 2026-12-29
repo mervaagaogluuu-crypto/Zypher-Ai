@@ -9,10 +9,11 @@ IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 
 checks = {
-    "no arbitrary per-run query-attempt ceiling": "while (!shouldStop())" in CATALOG
+    "no arbitrary per-run query-attempt ceiling": "while (!shouldStop() && urls.size < target)" in CATALOG
         and "MAX_FRONTIER" not in CATALOG and "MAX_LINKS_PER_PAGE" not in CATALOG
         and "frontier.size <" not in CATALOG and ".take(MAX_FRONTIER)" not in CATALOG
         and "attempts = minOf" not in CATALOG and "queryPlans.size * engines.size" not in CATALOG,
+    "search yields bounded result batches without imposing a run-wide query ceiling": "val target = maxUrls.coerceAtLeast(1)" in CATALOG and "while (!shouldStop() && urls.size < target)" in CATALOG and "pendingQueries" in CATALOG and "generatedQueryOrdinal" in CATALOG,
     "query queue and deduplication survive process restarts": all(x in CATALOG for x in (
         '"pendingQueries"', '"seenQueries"', '"generatedQueryOrdinal"', '"queryCursor"',
         'writeAtomic(stateFile, state.toString(2))')),
@@ -22,14 +23,14 @@ checks = {
         'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
     "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
-        "unwrapSearchRedirect(absolute, searchHost)", "private fun unwrapSearchRedirect(",
+        "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(",
         'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")'))
         and 'when (providerId)' not in CATALOG,
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
         and 'trimJsonArray(history, 300)' not in CATALOG,
     "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
         'application/opensearchdescription+xml', 'discoverOpenSearchProviders',
-        'template.contains("{searchTerms}"', 'learnSearchProviders')),
+        'template.contains("{searchTerms}", true)', 'learnSearchProviders')),
     "search provider registry is persisted and extensible": all(x in CATALOG for x in (
         'state.optJSONArray("searchProviders")', 'persistSearchProviders',
         'SearchProvider(id, template, descriptor)')),
@@ -63,11 +64,11 @@ checks = {
         'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
     "web response body reads are interruptible": 'if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")' in CATALOG,
     "research fetches are interruptible and learn new providers": all(x in RESEARCH for x in (
-        'get(address, shouldStop = shouldStop)', 'learnSearchProviders(filesDir, "research"',
+        'get(address, shouldStop = shouldStop, onBytesRead =', 'learnSearchProviders(filesDir, "research"',
         'if (shouldStop()) break')),
     "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
         'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
-        'discoverBootstrapUrls(filesDir, maxUrls')),
+        'discoverBootstrapUrls(')),
     "research byte totals count actual response bytes, not stripped visible text": all(x in RESEARCH for x in (
         'onBytesRead: (Long) -> Unit', 'onBytesRead(count.toLong())',
         'pageDownloadedBytes += count', 'onBytesRead(count)', 'put("downloadedTextBytes", pageDownloadedBytes)',
