@@ -945,6 +945,42 @@ internal object PublicWebMediaCatalog {
         return status in 400..499 && status !in setOf(408, 425, 429)
     }
 
+    /** Reject decorative status badges so they are not mistaken for training images. */
+    internal fun isDecorativeImageUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        var host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        var path = uri.rawPath.orEmpty()
+
+        // GitHub serves proxied images through camo; its final path segment is
+        // the hex-encoded original URL. Decode only for classification, never fetch it.
+        if (host == "camo.githubusercontent.com") {
+            val encodedTarget = path.substringAfterLast('/')
+            val decodedTarget = runCatching {
+                if (encodedTarget.length < 8 || encodedTarget.length % 2 != 0 ||
+                    !encodedTarget.all { it in "0123456789abcdefABCDEF" }) return@runCatching null
+                val bytes = ByteArray(encodedTarget.length / 2) { index ->
+                    encodedTarget.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+                }
+                String(bytes, StandardCharsets.UTF_8)
+            }.getOrNull()
+            val target = decodedTarget?.let { runCatching { URI(it) }.getOrNull() }
+            if (target != null) {
+                host = target.host?.lowercase(Locale.ROOT).orEmpty()
+                path = target.rawPath.orEmpty()
+            }
+        }
+
+        val badgeHosts = setOf(
+            "img.shields.io", "badgen.net", "codecov.io", "coveralls.io",
+            "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
+        )
+        if (host in badgeHosts) return true
+        return host == "github.com" &&
+            (path.contains("/badge/", ignoreCase = true) ||
+                path.endsWith("/badge.svg", ignoreCase = true) ||
+                (path.contains("/actions/workflows/", ignoreCase = true) && path.endsWith(".svg", ignoreCase = true)))
+    }
+
     private fun isDirectMediaUrl(url: String, kind: String): Boolean {
         val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
         return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff", "svg")
@@ -1001,6 +1037,9 @@ internal object PublicWebMediaCatalog {
             if (shouldStop()) return@mapNotNull null
             if (!isPublicHttpsUrl(mediaUrl)) {
                 onRejected(mediaUrl, "nicht öffentliche oder nicht HTTPS-Medien-URL verworfen")
+                return@mapNotNull null
+            }
+            if (kind == "image" && isDecorativeImageUrl(mediaUrl)) {
                 return@mapNotNull null
             }
             if (!isAllowedByRobots(mediaUrl, shouldStop)) {
