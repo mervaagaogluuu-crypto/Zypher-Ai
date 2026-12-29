@@ -994,7 +994,7 @@ class MainActivity : Activity() {
         trainingStatusView = text("Kein aktiver Lernlauf", 14f, 0xFFD0D8E2.toInt())
         trainingElapsedView = text("Laufzeit: --:--:--", 13f)
         trainingProgressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        trainingDetailView = text("Nach dem Start erscheinen hier Phase, Quellen und aktuelle Aktivität.", 12f)
+        trainingDetailView = text("Nach dem Start erscheinen hier Phase, Quellen und aktuelle Aktivität.", 12f).apply { autoLinkMask = android.text.util.Linkify.WEB_URLS }
         trainingStorageView = text("Downloads und temporäre Bereinigung werden hier angezeigt.", 12f)
         trainingStopButtonView = action("Lauf abbrechen") {
             val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
@@ -1057,8 +1057,8 @@ class MainActivity : Activity() {
                 .put("uebersprungen", skipped)
                 .put("fehler", failed)
                 .put("download_bytes", downloaded)
-                .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporary_files_deleted", prefs.getInt("last_cleanup_files", 0))))
-                .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", prefs.getLong("last_cleanup_bytes", 0L)))
+                .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
+                .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
                 .put("trainingsschritte_delta", report.optLong("training_steps_delta", 0L))
                 .put("letzter_fehler", report.optString("last_failure", report.optString("last_error", prefs.getString("last_error", "") ?: "")).take(200))
                 .toString(2).take(2400)
