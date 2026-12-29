@@ -168,7 +168,7 @@ internal object PublicWebMediaCatalog {
                             page = requestedPage + 1
                             break
                         }
-                        failure = "$id Indexseite $requestedPage lieferte keine öffentlichen HTML-URLs."
+                        failure = "$id Indexseite $requestedPage lieferte keine URLs für das Suchprofil $searchProfile."
                     } catch (error: Throwable) {
                         failure = "$id Indexabfrage fehlgeschlagen: " + (error.message ?: error.javaClass.simpleName).take(180)
                         if (failure.contains("429") || failure.contains("503")) break
