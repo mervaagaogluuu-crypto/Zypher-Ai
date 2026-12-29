@@ -179,7 +179,7 @@ def main() -> None:
         '"autonomous_training_latest_report"',
         "NightRunCoordinator.startManual",
         'Laufzeit: 5 Minuten',
-        'val selectedMinutes = 5',
+        'var selectedMinutes = 5',
         'views.elapsed.text = "Laufzeit: $timerText / 05:00"',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
