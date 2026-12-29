@@ -88,7 +88,8 @@ checks = {
     "shared feature learner verifies real parameter movement and checkpoint reload for research vectors": all(token in feature_learner for token in (
         "fun captureParameterSnapshot()",
         "fun changedParametersSince(snapshot: FloatArray)",
-        "fun trainFeatures(target: FloatArray",
+        "fun trainFeatures(",
+        "target: FloatArray",
         "checkpointReloadVerified = verified",
         "OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)",
     )) and all(token in training_test for token in (
