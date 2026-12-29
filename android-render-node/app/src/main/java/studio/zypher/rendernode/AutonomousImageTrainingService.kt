@@ -229,6 +229,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
                             .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
                             .put("sha256", mediaSha256)
+                            .put("downloadedBytes", temp.length())
                             .put("featureSha256", trainingReport.optString("input_sha256"))
                             .put("training", trainingReport)
                             .put("outcome", "processed")
