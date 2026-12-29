@@ -224,11 +224,8 @@ internal class AutonomousImageTrainingService : Service() {
                     .putInt("images_discovery_frontier_remaining", lastFrontierRemaining)
                     .putString("image_search_provider", "Public web · erweiterbare Suchanbieter")
                     .apply()
-                if (discovery.bootstrapRequired) {
-                    reports.put(JSONObject().put("provider", "Public web")
-                        .put("error", discovery.errors.firstOrNull() ?: "Automatische öffentliche Bildsuche lieferte derzeit keine Kandidaten."))
-                }
-                discovery.errors.forEach { error -> reports.put(JSONObject().put("provider", "Public web").put("error", error)) }
+                // Discovery diagnostics belong in the dedicated report fields below.
+                // Never mix provider/error records into the per-image outcomes array.
                 fun publishProgress(index: Int) {
                     val elapsed = (android.os.SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
                     val percent = ((elapsed * 100L) / duration.coerceAtLeast(1L)).toInt().coerceIn(0, 99)
