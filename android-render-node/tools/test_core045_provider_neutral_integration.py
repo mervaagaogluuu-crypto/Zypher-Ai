@@ -33,11 +33,12 @@ checks = {
         "val learned = linkedSetOf<String>()" in catalog
         and "learned.forEach" in catalog and "dataset implementation" in catalog
         and "new approach" in catalog,
-    "search index redirects are unwrapped before public URL validation":
-        "unwrapBingRedirect(raw)" in catalog
-        and "java.util.Base64.getUrlDecoder().decode(payload)" in catalog
-        and "decoded.startsWith(\"https://\", true)" in catalog,
-    "search queries and result counts persist independently per worker":
+    "search index redirects are unwrapped with provider-neutral rules":
+        "unwrapSearchRedirect(absolute, searchHost)" in catalog
+        and "private fun unwrapSearchRedirect(" in catalog
+        and "when (providerId)" not in catalog
+        and "unwrapBingRedirect" not in catalog
+        and "unwrapDuckDuckGoRedirect" not in catalog,
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
         and '"lastQuery"' in catalog and '"lastEngine"' in catalog
