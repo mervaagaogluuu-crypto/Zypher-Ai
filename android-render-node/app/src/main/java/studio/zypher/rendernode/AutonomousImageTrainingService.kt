@@ -123,8 +123,8 @@ internal class AutonomousImageTrainingService : Service() {
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
-            // Discover from the user's provider-neutral public HTTPS seed graph.
-            // No fixed providers or subject cohorts are privileged by the training service.
+            // Discover from the independent thematic public-web query profile.
+            // Search indexes supply entry points; the crawler validates every content URL.
             val discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)
             val candidates = discovery.candidates
             prefs.edit()
@@ -137,7 +137,7 @@ internal class AutonomousImageTrainingService : Service() {
             if (discovery.bootstrapRequired) {
                 reports.put(JSONObject()
                     .put("provider", "Public web")
-                    .put("error", "Keine Startquellen hinterlegt. Unter Training zuerst öffentliche HTTPS-Startseiten hinzufügen."))
+                    .put("error", discovery.errors.firstOrNull() ?: "Automatische öffentliche Bildsuche lieferte derzeit keine Kandidaten."))
             }
             discovery.errors.forEach { error ->
                 reports.put(JSONObject().put("provider", "Public web").put("error", error))
