@@ -61,8 +61,9 @@ checks = {
         and "WebVideoCatalog.discover(10, page, maxVideoBytes)" not in video,
     "video learning records crawler rate limits and bootstrap requirements":
         "discovery.rateLimited" in video and "discovery.bootstrapRequired" in video,
-    "video learning exits when its durable frontier is exhausted":
-        "discovery.remainingFrontier == 0" in video,
+    "video learning requests another search batch when its durable frontier is exhausted":
+        "discovery.remainingFrontier == 0) {" not in video
+        and "PublicWebMediaCatalog.discoverVideos(filesDir" in video,
     "research uses its independent thematic search profile":
         'searchProfile = "research"' in research
         and "PublicWebMediaCatalog.discoverBootstrapUrls" in research
