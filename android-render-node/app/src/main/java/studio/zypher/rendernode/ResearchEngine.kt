@@ -574,7 +574,7 @@ object ResearchEngine {
                             }
                         }
                     }
-                    latestResearchPlan = AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles)
+                    latestResearchPlan = AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles, report.diagnostics)
                     errors.addAll(report.errors)
                 }.onFailure { failure ->
                     if (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline && failure !is InterruptedException) {
