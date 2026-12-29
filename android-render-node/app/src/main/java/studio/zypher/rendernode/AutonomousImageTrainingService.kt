@@ -241,7 +241,7 @@ internal class AutonomousImageTrainingService : Service() {
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
-                    downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                    downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
