@@ -63,9 +63,9 @@ checks = {
         'isAllowedByRobots(address: String, shouldStop:', 'fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop:',
         'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
     "web response body reads are interruptible": 'if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")' in CATALOG,
-    "research fetches are interruptible and learn new providers": all(x in RESEARCH for x in (
+    "research fetches honor manual cancellation, drain the active page on runtime expiry, and learn new providers": all(x in RESEARCH for x in (
         'get(address, shouldStop = shouldStop, onBytesRead =', 'learnSearchProviders(filesDir, "research"',
-        'if (shouldStop()) break')),
+        'if (shouldStop() || shouldStopStartingNextPage()) break')),
     "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
         'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
         'discoverBootstrapUrls(')),
