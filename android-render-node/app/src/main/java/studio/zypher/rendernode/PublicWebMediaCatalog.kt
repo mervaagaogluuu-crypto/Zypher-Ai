@@ -981,15 +981,20 @@ internal object PublicWebMediaCatalog {
         val uri = runCatching { URI(classifiedUrl) }.getOrNull() ?: return false
         val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
         val path = uri.rawPath.orEmpty()
+        val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val badgeHosts = setOf(
             "img.shields.io", "badgen.net", "codecov.io", "coveralls.io",
             "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
         )
         if (host in badgeHosts) return true
-        return host == "github.com" &&
+        // SVGs are not decodable by the current raster-image training pipeline.
+        // Exclude them before downloading, including GitHub footer/social icons.
+        if (extension == "svg" || extension == "ico" || extension == "icns") return true
+        return (host == "github.com" &&
             (path.contains("/badge/", ignoreCase = true) ||
                 path.endsWith("/badge.svg", ignoreCase = true) ||
-                (path.contains("/actions/workflows/", ignoreCase = true) && path.endsWith(".svg", ignoreCase = true)))
+                (path.contains("/actions/workflows/", ignoreCase = true) && path.endsWith(".svg", ignoreCase = true)))) ||
+            (host == "githubassets.com" && path.contains("/icons/", ignoreCase = true))
     }
 
     private fun isDirectMediaUrl(url: String, kind: String): Boolean {
