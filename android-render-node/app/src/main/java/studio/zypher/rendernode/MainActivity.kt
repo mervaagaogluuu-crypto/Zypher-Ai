@@ -723,7 +723,9 @@ class MainActivity : Activity() {
                 out.append("  ").append(emptyLabel).append("\n")
                 return
             }
-            for (index in 0 until entries.length()) {
+            val start = (entries.length() - 100).coerceAtLeast(0)
+            if (start > 0) out.append("  … ").append(start).append(" ältere Einträge ausgeblendet.\n")
+            for (index in start until entries.length()) {
                 val item = entries.optJSONObject(index) ?: continue
                 val title = item.optString("title").ifBlank { item.optString("name") }
                     .ifBlank { item.optString("id").ifBlank { "Eintrag ${index + 1}" } }
