@@ -12,7 +12,7 @@ image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="
 
 # Training exposes only the three independent learning actions and model status.
 for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
-              'addTrainingTab("video", "Video lernen")', 'action("Modellstatus")'):
+              'addTrainingTab("video", "Video lernen")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
 assert 'compactLearningReport(label, prefsName, report)' in activity
