@@ -592,7 +592,7 @@ internal class AutonomousImageTrainingService : Service() {
             // the persisted search cursor to keep the completion diagnostics truthful.
             val bootstrapState = runCatching {
                 JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
-                    .readText(StandardCharsets.UTF_8))
+                    .readText(Charsets.UTF_8))
             }.getOrElse { JSONObject() }
             val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
             val bootstrapSource = discovery.bootstrapSource.ifBlank { bootstrapState.optString("lastEngine", "") }
