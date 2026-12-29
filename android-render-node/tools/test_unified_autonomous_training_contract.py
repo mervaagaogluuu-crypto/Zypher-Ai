@@ -131,7 +131,7 @@ def main() -> None:
         "decodeImageWithPlatformFallback(temp)",
         "fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }",
         "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
-        "\"httpMimeType\", imageHttpMime,"
+        "\"httpMimeType\", imageHttpMime)"
         "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
