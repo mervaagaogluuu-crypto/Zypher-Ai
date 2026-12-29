@@ -972,11 +972,8 @@ class OnDeviceVideoTrainingService : Service() {
                     update("Video übersprungen", candidate.title + " · " + (if (permanent) "dauerhaft ausgeschlossen" else "erneuter Versuch möglich") + " · " + lastFailure.take(180), 10, "running")
                 }
             }
-            if (discovery.remainingFrontier == 0) {
-                // The durable provider-neutral frontier is exhausted. Do not spin over the
-                // persisted catalog forever; completed/rejected IDs are already checkpointed.
-                break
-            }
+            // An exhausted frontier is a cue to request the next persisted search batch,
+            // not a reason to end the learning run. The next loop re-enters discovery.
             if (sourceRateLimited) {
                 // Keep the current catalog page so unprocessed candidates are not silently skipped.
                 prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
