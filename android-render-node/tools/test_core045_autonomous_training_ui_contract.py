@@ -7,6 +7,7 @@ coordinator = (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encodi
 night = (APP / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
+research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
 # Training exposes only the three independent learning actions and model status.
@@ -14,7 +15,7 @@ for label in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen
               'addLearningButton("Videolernen"', 'action("Modellstatus")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
-assert 'JSONObject(report).toString(2)' in activity
+assert 'compactLearningReport(label, prefsName, report)' in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
@@ -27,6 +28,35 @@ assert "alarms.cancel(pending)" in night
 assert "NightRunCoordinator.startManual(" in activity
 assert "AKTIVES LERNEN ÜBER NACHT" not in activity
 assert "00:00 bis 06:00" not in activity
+
+# Live run panel is visible on the Training page and has a real coordinator-backed abort action.
+for required in (
+    'LIVE-LAUFÜBERSICHT',
+    'trainingElapsedView = text("Laufzeit:',
+    'trainingProgressView = ProgressBar(',
+    'UnifiedAutonomousTrainingCoordinator.stop(this)',
+    'trainingStopButtonView?.visibility',
+    'Zuletzt gefundene Quellen:',
+    'Aktivität:',
+    'Temporär gelöscht:',
+    'Downloads: Video',
+):
+    assert required in activity, required
+
+# Research and image workers publish source names and download phases while running.
+assert 'zuletzt gefunden: $recentSources' in research_engine
+assert 'putString("last_source_title", recentSources)' in research_service
+assert 'putString("last_source_title", sourceTitle)' in image_service
+assert 'wird heruntergeladen: $sourceTitle' in image_service
+# All three workers use one bounded, copyable report schema.
+for required in (
+    'zypher_compact_report_v1',
+    'compactLearningReport(label, prefsName, report)',
+    '.setNeutralButton("Bericht kopieren")',
+    'ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport)',
+    '.take(2400)',
+):
+    assert required in activity, required
 
 # One global stop stops every selected worker, and finalization waits for terminal worker states.
 assert 'putBoolean("stop_requested", true)' in coordinator

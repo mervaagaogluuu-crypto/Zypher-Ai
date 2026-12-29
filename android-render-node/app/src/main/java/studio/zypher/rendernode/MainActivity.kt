@@ -540,13 +540,15 @@ class MainActivity : Activity() {
                 imagePrefs.getString("last_source_title", "").orEmpty()
             }
             val sourceSummary = "Quellen: Video $videoSources (+$videoSkipped übersprungen) · Bilder $imageSources (+$imageSkipped übersprungen) · Forschung $researchSources"
-            val sourceLine = if (lastSource.isNotBlank()) " · Letzte Quelle: $lastSource" else ""
+            val sourceNames = listOf(trainingPrefs.getString("last_source_title", "").orEmpty(), imagePrefs.getString("last_source_title", "").orEmpty(), researchPrefs.getString("last_source_title", "").orEmpty()).filter { it.isNotBlank() }.distinct().take(3)
+            val activityLines = listOf("Video: " + trainingPrefs.getString("message", "").orEmpty(), "Bild: " + imagePrefs.getString("message", "").orEmpty(), "Forschung: " + researchPrefs.getString("message", "").orEmpty()).filter { it.substringAfter(": ").isNotBlank() }.take(3)
+            val sourceLine = if (sourceNames.isNotEmpty()) "\nZuletzt gefundene Quellen: " + sourceNames.joinToString(" · ") else ""
+            val activityLine = if (activityLines.isNotEmpty()) "\nAktivität: " + activityLines.joinToString(" | ").take(900) else ""
             trainingDetailView?.text = if (unifiedState == "stopped") {
                 "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
-            } else "$phase · $workerProgress\n$sourceSummary$sourceLine"
+            } else "$phase · $workerProgress\n$sourceSummary$sourceLine$activityLine"
             val imageUsedMb = unified.getLong("downloaded_media_bytes_image", 0L) / (1024L * 1024L)
-            val videoLimitMb = unified.getLong("max_media_bytes_video", 0L) / (1024L * 1024L)
-            val imageLimitMb = unified.getLong("max_media_bytes_image", 0L) / (1024L * 1024L)
+            val researchUsedMb = researchPrefs.getLong("downloaded_bytes", 0L) / (1024L * 1024L)
             val cleanedBytes = trainingPrefs.getLong("last_cleanup_bytes", 0L) + imagePrefs.getLong("last_cleanup_bytes", 0L)
             val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
             val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
@@ -555,7 +557,7 @@ class MainActivity : Activity() {
             val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
             val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
             val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
-            trainingStorageView?.text = "Downloads gesamt: Video $videoUsedMb MB · Bilder $imageUsedMb MB\nBereinigung: $cleanedFiles gelöscht · ${cleanedBytes / (1024L * 1024L)} MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nStatus: Video $videoCleanup / Bild $imageCleanup\nFehler: ${(videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }}"
+            trainingStorageView?.text = "Downloads: Video $videoUsedMb MB · Bild $imageUsedMb MB · Forschung $researchUsedMb MB\nTemporär gelöscht: $cleanedFiles Dateien · " + (cleanedBytes / (1024L * 1024L)) + " MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nBereinigung: Video $videoCleanup / Bild $imageCleanup\nFehler: " + (videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
@@ -988,6 +990,80 @@ class MainActivity : Activity() {
         trainingContent.addView(title("Training"))
         val onDeviceCard = card()
 
+        // Live run panel, refreshed from the three worker preference stores.
+        trainingStatusView = text("Kein aktiver Lernlauf", 14f, 0xFFD0D8E2.toInt())
+        trainingElapsedView = text("Laufzeit: --:--:--", 13f)
+        trainingProgressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        trainingDetailView = text("Nach dem Start erscheinen hier Phase, Quellen und aktuelle Aktivität.", 12f).apply { autoLinkMask = android.text.util.Linkify.WEB_URLS }
+        trainingStorageView = text("Downloads und temporäre Bereinigung werden hier angezeigt.", 12f)
+        trainingStopButtonView = action("Lauf abbrechen") {
+            val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
+                UnifiedAutonomousTrainingCoordinator.stop(this)
+                startTrainingStatusPolling()
+                refreshOnDeviceStatus()
+                Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_LONG).show()
+            }
+        }.apply { visibility = View.GONE }
+        onDeviceCard.addView(text("LIVE-LAUFÜBERSICHT", 16f, 0xFFF4F7FB.toInt()))
+        onDeviceCard.addView(trainingStatusView)
+        onDeviceCard.addView(trainingElapsedView)
+        onDeviceCard.addView(trainingProgressView)
+        onDeviceCard.addView(trainingDetailView)
+        onDeviceCard.addView(trainingStorageView)
+        onDeviceCard.addView(trainingStopButtonView)
+
+        fun compactLearningReport(label: String, prefsName: String, raw: String): String {
+            val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+            val isResearch = prefsName == "zypher_research_runs"
+            val isImage = prefsName == "zypher_autonomous_image_training"
+            val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            val start = prefs.getLong("run_started_elapsed_ms", prefs.getLong("started_at_elapsed_ms", unified.getLong("started_at_elapsed_ms", 0L)))
+            val finish = prefs.getLong("run_finished_elapsed_ms", prefs.getLong("finished_at_elapsed_ms", unified.getLong("finished_at_elapsed_ms", 0L)))
+            val active = prefs.getString("status", "") in setOf("starting", "running", "cancelling", "stopping")
+            val elapsed = if (start > 0L) ((if (active) SystemClock.elapsedRealtime() else finish) - start).coerceAtLeast(0L) / 1000L else 0L
+            val found = when {
+                isResearch -> report.optInt("sourcesFound", prefs.getInt("sources_found", 0))
+                isImage -> report.optInt("candidatesFound", prefs.getInt("images_candidates_found", 0))
+                else -> report.optInt("catalog_candidates_found", prefs.getInt("autonomous_videos_trained", 0) + prefs.getInt("autonomous_videos_skipped", 0))
+            }
+            val learned = when {
+                isResearch -> report.optInt("knowledgeRecordsSaved", prefs.getInt("knowledge_records_saved", 0))
+                isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
+                else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
+            }
+            val skipped = when {
+                isResearch -> report.optInt("sourcesAlreadyKnown", prefs.getInt("sources_already_known", 0)) + report.optInt("sourcesRejected", prefs.getInt("sources_rejected", 0))
+                isImage -> report.optInt("images_skipped", prefs.getInt("images_skipped", 0))
+                else -> report.optInt("videos_skipped", prefs.getInt("autonomous_videos_skipped", 0))
+            }
+            val failed = when {
+                isResearch -> report.optInt("sourcesFailed", prefs.getInt("sources_failed", 0))
+                isImage -> report.optInt("images_failed", prefs.getInt("images_failed", 0))
+                else -> report.optInt("failures", prefs.getInt("autonomous_videos_failed", 0))
+            }
+            val downloaded = if (isResearch) report.optLong("downloadedBytes", prefs.getLong("downloaded_bytes", 0L))
+                else if (isImage) unified.getLong("downloaded_media_bytes_image", 0L)
+                else unified.getLong("downloaded_media_bytes_video", 0L)
+            return JSONObject()
+                .put("schema", "zypher_compact_report_v1")
+                .put("bereich", label)
+                .put("status", prefs.getString("status", report.optString("status", "unbekannt")))
+                .put("lauf_id", report.optString("runId", report.optString("run_id", prefs.getString("run_id", "") ?: "")))
+                .put("laufzeit_sekunden", elapsed)
+                .put("quellen_gefunden", found)
+                .put("gelernt_oder_gespeichert", learned)
+                .put("uebersprungen", skipped)
+                .put("fehler", failed)
+                .put("download_bytes", downloaded)
+                .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
+                .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
+                .put("trainingsschritte_delta", report.optLong("training_steps_delta", 0L))
+                .put("letzter_fehler", report.optString("last_failure", report.optString("last_error", prefs.getString("last_error", "") ?: "")).take(200))
+                .toString(2).take(2400)
+        }
+
         fun startLearningWorker(runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
             val dialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1075,8 +1151,9 @@ class MainActivity : Activity() {
                 }
                 val report = prefs.getString(reportKey, "").orEmpty()
                 if (report.isNotBlank() && state !in setOf("idle", "not_run")) {
+                    val compactReport = compactLearningReport(label, prefsName, report)
                     val reportView = TextView(this).apply {
-                        text = runCatching { JSONObject(report).toString(2) }.getOrDefault(report)
+                        text = compactReport
                         textSize = 12f
                         setTextIsSelectable(true)
                         setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -1084,9 +1161,14 @@ class MainActivity : Activity() {
                     }
                     val scroll = ScrollView(this).apply { addView(reportView) }
                     AlertDialog.Builder(this)
-                        .setTitle("$label · Abschlussbericht")
+                        .setTitle(label + " · Kurzbericht")
                         .setView(scroll)
-                        .setNeutralButton("Neuen Lauf starten") { _, _ ->
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport))
+                            Toast.makeText(this, "Kurzbericht kopiert.", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Neuen Lauf starten") { _, _ ->
                             startLearningWorker(runVideo, runResearch, runImages)
                         }
                         .setPositiveButton("Schließen", null)

@@ -44,7 +44,7 @@ def main():
         'addLearningButton("Videolernen"',
         '"autonomous_training_latest_report"',
         'getString(reportKey, "")',
-        "JSONObject(report).toString(2)",
+        "compactLearningReport(label, prefsName, report)",
         "setTextIsSelectable(true)",
         "android.text.util.Linkify.WEB_URLS",
     ):

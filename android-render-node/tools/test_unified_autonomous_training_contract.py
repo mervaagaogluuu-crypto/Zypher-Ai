@@ -151,7 +151,7 @@ def main() -> None:
         'addLearningButton("Videolernen"',
         'action("Modellstatus")',
         'getString(reportKey, "")',
-        'JSONObject(report).toString(2)',
+        'compactLearningReport(label, prefsName, report)',
         '"latest_report"',
         '"autonomous_training_latest_report"',
         "NightRunCoordinator.startManual",

@@ -92,7 +92,7 @@ assert "recordCandidateOutcome(candidate, \"skipped\"" in video
 assert 'put("outcome", "not_attempted")' in video
 assert "temporary_cleanup_status" in video
 assert 'getString(reportKey, "")' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
-assert 'JSONObject(report).toString(2)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert 'compactLearningReport(label, prefsName, report)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
 assert '"autonomous_training_latest_report"' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
 
 # Research reports include per-page fetch, relevance, robots and failure outcomes.
@@ -103,4 +103,4 @@ assert 'put("outcome", "failed")' in research
 assert 'put("pageOutcomes", pageOutcomes)' in research
 assert 'searchHistory' in research
 assert 'loadResearchSearchHistory(filesDir)' in research
-assert 'JSONObject(report).toString(2)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert 'compactLearningReport(label, prefsName, report)' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
