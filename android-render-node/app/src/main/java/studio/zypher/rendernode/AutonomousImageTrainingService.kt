@@ -32,6 +32,7 @@ internal class AutonomousImageTrainingService : Service() {
         val finalUrl: String
     )
     private class SkippedImageException(message: String) : IllegalStateException(message)
+    private class HttpImageException(val status: Int, val retryAfterMs: Long?, message: String) : java.io.IOException(message)
 
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active = false
@@ -452,6 +453,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("height", imageHeight)
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
                             .put("errorType", classifyImageFailure(error))
+                            .put("errorClass", error.javaClass.name)
+                            .put("causeChain", imageErrorCauseChain(error))
                             .put("error", error.message ?: error.javaClass.simpleName))
                     }
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
@@ -830,11 +833,27 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
+    private fun imageErrorCauseChain(error: Throwable): String {
+        val parts = mutableListOf<String>()
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 5) {
+            val detail = current.message.orEmpty().replace(Regex("\\s+"), " ").take(240)
+            parts += current.javaClass.name + if (detail.isNotBlank()) ": $detail" else ""
+            current = current.cause
+            depth++
+        }
+        return parts.joinToString(" <- ").take(900)
+    }
     private fun classifyImageFailure(error: Throwable): String {
         val message = (error.message ?: "").lowercase(Locale.ROOT)
         return when {
             error is SecurityException -> "permission_or_access"
             error is OutOfMemoryError -> "memory"
+            error is HttpImageException && error.status == 429 -> "http_rate_limited"
+            error is HttpImageException && error.status in 500..599 -> "http_server"
+            error is HttpImageException && error.status == 408 -> "http_timeout"
+            error is HttpImageException -> "http_client"
             message.contains("http ") || message.contains("http-") -> "http"
             message.contains("timeout") || message.contains("timed out") -> "timeout"
             message.contains("unknownhost") || message.contains("unable to resolve") || message.contains("dns") -> "dns"
