@@ -80,7 +80,7 @@ checks = {
         '"sourceProvider", "Public web"' in image and '"searchCohorts"' not in image,
     "image report exposes crawler bootstrap and rate-limit diagnostics":
         '"discoveryBootstrapRequired", discovery.bootstrapRequired' in image
-        and '"discoveryRateLimited", discovery.rateLimited' in image,
+        and '"discoveryRateLimited", anyRateLimited' in image,
     "CC BY and CC BY-SA records explicitly require attribution":
         'item.license.trim().uppercase(Locale.ROOT).startsWith("CC BY")' in catalog,
     "robots policy cache is scoped by scheme, host and port":
