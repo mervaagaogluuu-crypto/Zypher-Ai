@@ -9,7 +9,7 @@ IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 
 checks = {
-    "no arbitrary per-run query-attempt ceiling": "while (!shouldStop())" in CATALOG
+    "no arbitrary per-run query-attempt ceiling": "while (!shouldStop() && urls.size < target)" in CATALOG
         and "MAX_FRONTIER" not in CATALOG and "MAX_LINKS_PER_PAGE" not in CATALOG
         and "frontier.size <" not in CATALOG and ".take(MAX_FRONTIER)" not in CATALOG
         and "attempts = minOf" not in CATALOG and "queryPlans.size * engines.size" not in CATALOG,
