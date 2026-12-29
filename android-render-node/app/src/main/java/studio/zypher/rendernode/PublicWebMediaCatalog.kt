@@ -723,17 +723,29 @@ internal object PublicWebMediaCatalog {
     }
 
 
-    fun discoverImages(filesDir: File, maxCandidates: Int = 500, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<JSONObject> {
-        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceAtLeast(1), mediaKind = "image", shouldStop = shouldStop)
-        val candidates = crawl.items.filter { !shouldStop() && isAllowedByRobots(it.mediaUrl, shouldStop) }
-        return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
+    fun discoverImages(
+        filesDir: File,
+        maxCandidates: Int = 1,
+        excludedMediaUrls: Set<String> = emptySet(),
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): Discovery<JSONObject> {
+        // Discover one source page and return only the next unattempted image.
+        // The worker asks for another candidate only after processing and deleting this image.
+        val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        val candidates = crawl.items.asSequence()
+            .filter { !shouldStop() && it.mediaUrl !in excludedMediaUrls && isAllowedByRobots(it.mediaUrl, shouldStop) }
+            .distinctBy { it.mediaUrl }
+            .take(maxCandidates.coerceAtLeast(1))
+            .map(::toImagePage)
+            .toList()
+        return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceAtLeast(1),
-            maxCandidates = Int.MAX_VALUE, mediaKind = "video", shouldStop = shouldStop)
+            mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
             if (shouldStop()) return@mapNotNull null
@@ -806,7 +818,6 @@ internal object PublicWebMediaCatalog {
         filesDir: File,
         kind: String,
         pageBudget: Int,
-        maxCandidates: Int,
         mediaKind: String,
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): CrawlResult {
