@@ -3,6 +3,7 @@ package studio.zypher.rendernode
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
+import org.json.JSONObject
 
 /**
  * Read-only lifetime counter derived from the three authoritative on-device model checkpoints.
@@ -32,19 +33,64 @@ internal object TrainingStepLedger {
         }.getOrNull()
     }
 
+    private fun maxImageReportSteps(filesDir: File): Long {
+        val directory = File(filesDir, "zypher-training/image-learning-reports")
+        return directory.listFiles()?.asSequence()
+            ?.filter { it.isFile && it.extension.equals("json", true) }
+            ?.mapNotNull { file ->
+                runCatching {
+                    val report = JSONObject(file.readText(Charsets.UTF_8))
+                    maxOf(report.optLong("trainingSteps", 0L), report.optLong("training_steps", 0L))
+                }.getOrNull()
+            }?.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    private fun sumResearchReportDeltas(filesDir: File): Long {
+        val seenRuns = linkedSetOf<String>()
+        var total = 0L
+        listOf("reports", "night-internal").forEach { folder ->
+            val directory = File(filesDir, "zypher-research/$folder")
+            directory.listFiles()?.filter { it.isFile && it.name.startsWith("research-") && it.extension.equals("json", true) }
+                ?.forEach { file ->
+                    runCatching {
+                        val report = JSONObject(file.readText(Charsets.UTF_8))
+                        val runId = report.optString("runId").ifBlank { file.name }
+                        if (seenRuns.add(runId)) {
+                            val delta = report.optJSONObject("researchTraining")?.optLong("trainingStepsDelta", 0L) ?: 0L
+                            total += delta.coerceAtLeast(0L)
+                        }
+                    }
+                }
+        }
+        return total
+    }
+
+    private fun readVideoReportSteps(filesDir: File): Long {
+        val file = File(filesDir, "zypher-training/streaming-checkpoint.json")
+        if (!file.isFile) return 0L
+        return runCatching {
+            val report = JSONObject(file.readText(Charsets.UTF_8))
+            val records = report.optJSONArray("records")
+            var maxRecordSteps = 0L
+            if (records != null) {
+                for (index in 0 until records.length()) {
+                    maxRecordSteps = maxOf(maxRecordSteps, records.optJSONObject(index)?.optLong("training_steps_after_clip", 0L) ?: 0L)
+                }
+            }
+            maxOf(report.optLong("training_steps", 0L), maxRecordSteps).coerceAtLeast(0L)
+        }.getOrDefault(0L)
+    }
+
     fun read(filesDir: File): Totals {
-        val image = readCheckpointSteps(
-            File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin"),
-            0x5A594931, 1
-        )
-        val research = readCheckpointSteps(
-            File(filesDir, "zypher-research/model/research-feature-reconstruction-v001.bin"),
-            0x5A594931, 1
-        )
-        val video = readCheckpointSteps(
-            File(filesDir, "zypher-training/streaming-temporal-model-v001.bin"),
-            0x5A595031, 1
-        )
+        val imageFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
+        val researchFile = File(filesDir, "zypher-research/model/research-feature-reconstruction-v001.bin")
+        val videoFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
+        val image = readCheckpointSteps(imageFile, 0x5A594931, 1)
+            ?: if (!imageFile.exists()) maxImageReportSteps(filesDir) else null
+        val research = readCheckpointSteps(researchFile, 0x5A594931, 1)
+            ?: if (!researchFile.exists()) sumResearchReportDeltas(filesDir) else null
+        val video = readCheckpointSteps(videoFile, 0x5A595031, 1)
+            ?: if (!videoFile.exists()) readVideoReportSteps(filesDir) else null
         return Totals(image, research, video)
     }
 }
