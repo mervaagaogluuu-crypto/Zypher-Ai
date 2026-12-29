@@ -1277,11 +1277,11 @@ class MainActivity : Activity() {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
             val items = report.optJSONArray("items") ?: JSONArray()
             val out = StringBuilder()
-            out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\\n")
+            out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\n")
             out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
                 .append(" · gelernt: ").append(report.optInt("imagesProcessed", 0))
                 .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
-                .append(" · Fehler: ").append(report.optInt("imagesFailed", 0)).append("\\n\\n")
+                .append(" · Fehler: ").append(report.optInt("imagesFailed", 0)).append("\n\n")
             var included = 0
             for (index in 0 until items.length()) {
                 val item = items.optJSONObject(index) ?: continue
@@ -1301,14 +1301,14 @@ class MainActivity : Activity() {
                     "processed" -> "Erfolgreich gelernt"
                     else -> item.optString("reason", outcome)
                 }
-                val entry = "[$outcome] $title\\nQuelle: $source\\nBild: $media\\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\\nDetails: $detail\\n\\n"
+                val entry = "[$outcome] $title\nQuelle: $source\nBild: $media\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
                 if (out.length + entry.length > 2250) break
                 out.append(entry)
                 included++
             }
             if (included < items.length()) {
                 out.append("… ").append(items.length() - included)
-                    .append(" weitere Quelldatensätze bleiben vollständig im lokalen Laufbericht gespeichert.\\n")
+                    .append(" weitere Quelldatensätze bleiben vollständig im lokalen Laufbericht gespeichert.\n")
             }
             return out.toString().take(2400)
         }
