@@ -165,8 +165,16 @@ internal object PublicWebMediaCatalog {
         for (match in Regex("(?is)<link\\b[^>]*>").findAll(html)) {
             if (shouldStop()) return
             val tag = match.value
-            fun attr(name: String) = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(['\"])(.*?)\\1").find(tag)?.groupValues?.getOrNull(2).orEmpty()
-            if (!attr("rel").split(Regex("\\s+")).contains("search") || !attr("type").contains("opensearchdescription+xml", true)) continue
+            fun attr(name: String): String {
+                val match = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(?:\\"([^\\"]*)\\"|'([^']*)'|([^\\s>]+))").find(tag)
+                    ?: return ""
+                return (1..3).firstNotNullOfOrNull { match.groups[it]?.value }.orEmpty()
+            }
+            val openSearchMime = "application/opensearchdescription+xml"
+            val relTokens = attr("rel").split(Regex("\\s+"))
+            val mediaType = attr("type").substringBefore(';').trim()
+            if (relTokens.none { it.equals("search", ignoreCase = true) } ||
+                !mediaType.equals(openSearchMime, ignoreCase = true)) continue
             val descriptor = runCatching { URI(baseUrl).resolve(decodeHtml(attr("href"))).toString() }.getOrNull()?.let(::normalizePublicUrl) ?: continue
             if (!known.add(descriptor)) continue
             val xml = runCatching { fetchText(descriptor, shouldStop = shouldStop) }.getOrNull() ?: continue
