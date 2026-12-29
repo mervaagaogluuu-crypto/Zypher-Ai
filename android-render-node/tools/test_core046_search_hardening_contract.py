@@ -37,7 +37,8 @@ checks = {
         'SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"',
         'discoverDirectorySearchProviders(state, providers, shouldStop)',
         'optJSONObject("instances")', 'http.optInt("status_code", -1) != 200',
-        '"/search?q={searchTerms}"', 'SEARCH_PROVIDER_DIRECTORY_REFRESH_MS')),
+        '"/search?q={searchTerms}"', 'SEARCH_PROVIDER_DIRECTORY_REFRESH_MS',
+        '"providerDirectoryAttemptedAtEpochMs"', '15L * 60L * 1000L')),
 
     "temporary provider throttling does not end the run": all(x in CATALOG for x in (
         "val retryAt = providers.minOfOrNull", "Thread.sleep(pause)", "rateLimited = true",
