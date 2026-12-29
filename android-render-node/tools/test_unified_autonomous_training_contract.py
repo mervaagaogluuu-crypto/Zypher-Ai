@@ -86,7 +86,8 @@ def main() -> None:
         "consumeMediaBytes",
         "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
-        "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })",
+        "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })",
+        'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")',
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
@@ -95,6 +96,9 @@ def main() -> None:
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
+    image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
+    assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
+    assert "if (shouldStop()) throw InterruptedException" in image_download, "manual cancellation must still interrupt an active image download"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
