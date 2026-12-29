@@ -54,7 +54,7 @@ checks = {
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
 
     "technical findings are labelled as metadata heuristics": '"public_metadata_heuristic"' in source and "No source-code execution" in source,
-    "adaptive planner identifies evidence gaps and persists next research questions": all(token in source for token in ("AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles)", "adaptiveResearchPlan", "researchPlanningMode")) and all(token in (JAVA / "AdaptiveResearchPlanner.kt").read_text(encoding="utf-8") for token in ("knowledgeGaps", "coverageScore", "nextQueries", "gapScore", "researchQuestions", "discoveryFeedback", "failureRate", "supportingDocuments", "AtomicFile")),
+    "adaptive planner identifies evidence gaps and persists next research questions": all(token in source for token in ("AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles, report.diagnostics)", "adaptiveResearchPlan", "researchPlanningMode")) and all(token in (JAVA / "AdaptiveResearchPlanner.kt").read_text(encoding="utf-8") for token in ("knowledgeGaps", "coverageScore", "nextQueries", "gapScore", "researchQuestions", "discoveryFeedback", "failureRate", "supportingDocuments", "AtomicFile")),
     "adaptive research questions feed the next public-web search cycle": 'if (searchProfile == "research")' in catalog and '"nextQueries"' in catalog and "learned += it" in catalog,
     "known sources from the prior catalog are skipped on subsequent runs": "knownSourceIds" in source and "skippedKnown" in source,
     "catalog preserves prior source records across scans": "val merged = linkedMapOf" in source and "merged.values" in source and "research-catalog.json" in source,
@@ -64,7 +64,7 @@ checks = {
     "long manual research is owned by a foreground service": "ResearchRunService" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8") and "startForeground" in (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8"),
 
 
-    "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = progress + 5", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
+    "research duration and network consent are exposed in the start dialog": all(token in (JAVA / "MainActivity.kt").read_text(encoding="utf-8") for token in ("durationSlider", "max = 355", "selectedMinutes = 5 + progress", "Mobile Daten erlauben", "NightRunCoordinator.startManual")),
 
 }
 failed = [name for name, passed in checks.items() if not passed]
