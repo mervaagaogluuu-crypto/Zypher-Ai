@@ -5,6 +5,7 @@ APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
 activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+image_engine = (APP / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
 video = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
@@ -115,6 +116,12 @@ checks = {
             '"live_parameter_count"', '"live_changed_parameters"',
             '"current_image_training_steps"', '"current_image_changed_parameters"',
             'putString("current_image_download_status", "trained")',
+            'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->',
+            'putLong("live_training_steps", steps)',
+        ))
+        and all(token in image_engine for token in (
+            'onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null',
+            'onProgress?.invoke(trainingSteps, optimizerUpdates, changed, weights.size + bias.size)',
         ))
         and all(token in activity for token in (
             'val activityView = if (key == "images")',
