@@ -187,6 +187,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
 
             val learner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
+            prefs.edit().putLong("live_video_training_steps", learner.trainingSteps).apply()
             for ((position, videoPath) in videos.withIndex()) {
                 if (cancelled.get()) break
                 val clipId = videoPath.removeSuffix("/animation.mp4").substringAfterLast('/')
@@ -256,6 +257,7 @@ class OnDeviceVideoTrainingService : Service() {
                         try {
                             val trainPair = !hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0
                             val holdout = learner.observeWithHoldout(scaled, trainPair)
+                            if (trainPair) prefs.edit().putLong("live_video_training_steps", learner.trainingSteps).apply()
                             if (hasPreviousFrame) {
                                 if (holdout != null) validationSamples.add(holdout)
                                 temporalPairIndex++
@@ -768,6 +770,7 @@ class OnDeviceVideoTrainingService : Service() {
         val beforeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
         val beforeSnapshot = beforeLearner.captureSnapshot()
         val beforeTrainingSteps = beforeLearner.trainingSteps
+        prefs.edit().putLong("live_video_training_steps", beforeTrainingSteps).apply()
         val beforeModelBytes = beforeLearner.modelBytes()
         val beforeModelHash = beforeSnapshot.sha256
         val beforeRecordCount = (initialCheckpoint.optJSONArray("records") ?: JSONArray()).length()
@@ -1738,6 +1741,7 @@ class OnDeviceVideoTrainingService : Service() {
                 )
                 val activeLearner = StreamingTemporalLearner(File(filesDir, "zypher-training"))
                 learner = activeLearner
+                prefs.edit().putLong("live_video_training_steps", activeLearner.trainingSteps).apply()
                 val holdoutEvaluation = datasetRole == DATASET_ROLE_HOLDOUT_BEFORE || datasetRole == DATASET_ROLE_HOLDOUT_AFTER
                 val beforeModel = activeLearner.captureSnapshot()
                 validationSamples = ArrayList()
@@ -1775,6 +1779,7 @@ class OnDeviceVideoTrainingService : Service() {
                             // is withheld from SGD. It is never mixed into the training split.
                             val trainPair = !holdoutEvaluation && (!hasPreviousFrame || (temporalPairIndex + 1) % 5 != 0)
                             val holdout = activeLearner.observeWithHoldout(scaled, trainPair)
+                            if (trainPair) prefs.edit().putLong("live_video_training_steps", activeLearner.trainingSteps).apply()
                             if (hasPreviousFrame) {
                                 if (holdout != null) validationSamples.add(holdout)
                                 temporalPairIndex++
