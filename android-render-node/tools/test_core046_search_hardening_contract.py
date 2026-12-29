@@ -18,7 +18,8 @@ checks = {
         'writeAtomic(stateFile, state.toString(2))')),
     "queries expand from learned titles and page summaries": all(x in CATALOG for x in (
         'val learned = linkedSetOf<String>()', 'item.optString("title")',
-        'item.optString("summary")', 'learned.forEach', 'new approach')),
+        'item.optString("summary")', 'learned.forEach', 'new approach'))
+        and ".distinct().take(8)" not in CATALOG,
     "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
         'application/opensearchdescription+xml', 'discoverOpenSearchProviders',
         'template.contains("{searchTerms}"', 'learnSearchProviders')),
