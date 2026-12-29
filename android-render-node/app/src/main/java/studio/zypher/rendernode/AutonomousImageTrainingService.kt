@@ -105,6 +105,7 @@ internal class AutonomousImageTrainingService : Service() {
         var processed = 0
         var skipped = 0
         var failures = 0
+        var totalDownloadedBytes = 0L
         var totalTrainingSteps = 0L
         var totalOptimizerUpdates = 0L
         var imageParameterCount = 0
@@ -282,6 +283,22 @@ internal class AutonomousImageTrainingService : Service() {
                     publishProgress(index)
                     continue
                 }
+                if (PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)) {
+                    skipped++
+                    reports.put(JSONObject().put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
+                        .put("mimeType", info.optString("mime", ""))
+                        .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
+                        .put("height", info.optInt("thumbheight", info.optInt("height", 0)))
+                        .put("resolution", "${info.optInt("thumbwidth", info.optInt("width", 0))}x${info.optInt("thumbheight", info.optInt("height", 0))}")
+                        .put("skipCategory", "decorative_asset")
+                        .put("downloadStatus", "not_started")
+                        .put("reason", "Dekoratives Status-Badge oder Projekt-Icon, kein Trainingsbild"))
+                    publishProgress(index)
+                    continue
+                }
                 val temp = File(tempDir, "image-$index.tmp")
                 var imageWidth = 0
                 var imageHeight = 0
@@ -390,6 +407,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .putString("phase", "Bild wird trainiert · 4 Epochen")
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
                     try {
+                        val imageParameterSnapshot = engine.captureParameterSnapshot()
                         val trainingReport = engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->
                             prefs.edit()
                                 .putLong("live_training_steps", steps)
@@ -406,7 +424,10 @@ internal class AutonomousImageTrainingService : Service() {
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
                         imageParameterCount = trainingReport.optInt("parameter_count", imageParameterCount)
-                        val imageChangedParameters = trainingReport.optInt("changed_parameters", 0)
+                        // The engine report currently double-counts its final epoch delta.
+                        // Derive the exact distinct parameters changed for this image from
+                        // the before/after snapshots; the live onProgress callback stays untouched.
+                        val imageChangedParameters = engine.changedParametersSince(imageParameterSnapshot)
                         maxChangedParameters = maxOf(maxChangedParameters, imageChangedParameters)
                         prefs.edit()
                             .putLong("live_training_steps", totalTrainingSteps)
@@ -510,6 +531,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 } finally {
+                    totalDownloadedBytes += imageBytes.coerceAtLeast(0L)
                     fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }
                     val bytesBeforeDelete = temp.length()
                     if (temp.delete()) {
@@ -594,6 +616,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("downloadedBytes", totalDownloadedBytes)
                 .put("trainingEligibleSources", trainingEligibleSources)
                 .put("licenseReviewOpen", licenseReviewOpen)
                 .put("skipReasonCounts", skipReasonCounts)
