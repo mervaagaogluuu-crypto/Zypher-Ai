@@ -88,7 +88,7 @@ def main() -> None:
         "Bild wird analysiert und dekodiert",
         "discovery.rateLimited",
         "totalCandidatesFound",
-        "discovery.errors.forEach",
+        "allDiscoveryErrors.addAll(discovery.errors)",
         "PublicWebMediaCatalog.openPublicConnection",
         "cancelled.get()",
         "activeConnection?.disconnect()",
