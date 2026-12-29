@@ -179,7 +179,7 @@ class OnDeviceVideoTrainingService : Service() {
             val videos = allVideos.filter { path ->
                 val clipId = path.removeSuffix("/animation.mp4").substringAfterLast('/')
                 !completedIds.contains(clipId)
-            }.take(MAX_CLIPS_PER_RUN)
+            }
 
             if (videos.isEmpty()) {
                 update("Streaming-Datensatz bereits verarbeitet", "${completedIds.size} Clips abgeschlossen · Modellgewichte bleiben lokal erhalten.", 100, "completed")
@@ -772,7 +772,7 @@ class OnDeviceVideoTrainingService : Service() {
         val beforeModelBytes = beforeLearner.modelBytes()
         val beforeModelHash = beforeSnapshot.sha256
         val beforeRecordCount = (initialCheckpoint.optJSONArray("records") ?: JSONArray()).length()
-        val boundedDurationMs = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+        val boundedDurationMs = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
         val maxVideoBytes = autonomousVideoMaxBytes(boundedDurationMs)
         autonomousMaxVideoBytes = maxVideoBytes
         autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs
@@ -2182,7 +2182,6 @@ class OnDeviceVideoTrainingService : Service() {
         const val DATASET_ROLE_HOLDOUT_AFTER = "holdout_after"
         private const val QUALITY_GROUP_ID = "high_quality_ai_01"
         private const val SOURCE_ID = "anim2code/dataset"
-        private const val MAX_CLIPS_PER_RUN = 25
         private const val MIN_FREE_STORAGE_RESERVE_BYTES = 64L * 1024L * 1024L
         private const val MAX_VIDEO_FILE_BYTES = 512L * 1024L * 1024L
         private const val FRAMES_PER_CLIP = 500
