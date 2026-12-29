@@ -1967,8 +1967,7 @@ class OnDeviceVideoTrainingService : Service() {
         private fun listDatasetFiles(): List<String> {
         val result = mutableListOf<String>()
         var next = "https://huggingface.co/api/datasets/$SOURCE_ID/tree/main/data/train?recursive=true&expand=false&limit=1000"
-        var pages = 0
-        while (next.isNotBlank() && pages++ < 20 && !cancelled.get()) {
+        while (next.isNotBlank() && !cancelled.get()) {
             val connection = openPinnedSourceConnection(
                 next, 15_000, 30_000,
                 mapOf("User-Agent" to "ZypherAI-Android/1.9.14")
@@ -1984,9 +1983,6 @@ class OnDeviceVideoTrainingService : Service() {
                     ?.firstOrNull { it.contains("rel=\"next\"") }
                     ?.substringAfter('<')?.substringBefore('>') ?: ""
             } finally { disconnectConnection(connection) }
-        }
-        if (next.isNotBlank() && !cancelled.get()) {
-            throw IllegalStateException("Datensatzliste überschreitet 20 Seiten. Import wird gestoppt, statt einen unvollständigen Datensatz als vollständig zu markieren.")
         }
         return result
     }
