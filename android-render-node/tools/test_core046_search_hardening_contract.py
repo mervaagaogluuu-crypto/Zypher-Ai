@@ -26,6 +26,11 @@ checks = {
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
         'extractLinks(pageUrl, html)', 'normalizePublicUrl(resolved)',
         'requirePublicHost(URI(normalized).host)')),
+    "media candidate caps apply per crawl batch, not to the lifetime catalog": "newCandidatesAdded" in CATALOG
+        and "if (found.size >= maxCandidates)" not in CATALOG,
+    "video discovery does not truncate the durable catalog to the first 500 records": "excludedIds: Set<String>" in CATALOG
+        and "excludedMediaHashes: Set<String>" in CATALOG
+        and "distinctBy { it.mediaUrl }.take(500)" not in CATALOG,
     "robots and network fetches receive the stop callback": all(x in CATALOG for x in (
         'isAllowedByRobots(address: String, shouldStop:', 'fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop:',
         'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
@@ -39,6 +44,8 @@ checks = {
     "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
         'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit')),
     "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
+    "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
+        "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
         'discoverImages(filesDir, maxCandidates = 500,', 'attemptedUrls', 'candidates = emptyList()')),
