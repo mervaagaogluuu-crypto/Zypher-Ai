@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 private fun researchTextFeatures(title: String, summary: String): FloatArray {
     val vector = FloatArray(64)
-    Regex("[\\\\p{L}\\\\p{N}]{2,}").findAll((title + " " + summary).lowercase(Locale.ROOT)).forEach { match ->
+    Regex("[\\p{L}\\p{N}]{2,}").findAll((title + " " + summary).lowercase(Locale.ROOT)).forEach { match ->
         var hash = 0x811c9dc5.toInt()
         match.value.toByteArray(StandardCharsets.UTF_8).forEach { byte ->
             hash = (hash xor (byte.toInt() and 0xff)) * 0x01000193
