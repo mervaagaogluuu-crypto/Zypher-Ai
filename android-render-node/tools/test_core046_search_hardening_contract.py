@@ -20,6 +20,12 @@ checks = {
         'val learned = linkedSetOf<String>()', 'item.optString("title")',
         'item.optString("summary")', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
+    "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
+        "unwrapSearchRedirect(absolute, searchHost)", "private fun unwrapSearchRedirect(",
+        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")'))
+        and 'when (providerId)' not in CATALOG,
+    "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
+        and 'trimJsonArray(history, 300)' not in CATALOG,
     "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
         'application/opensearchdescription+xml', 'discoverOpenSearchProviders',
         'template.contains("{searchTerms}"', 'learnSearchProviders')),
