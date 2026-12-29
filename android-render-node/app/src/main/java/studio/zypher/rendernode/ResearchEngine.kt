@@ -20,6 +20,19 @@ import java.util.concurrent.ConcurrentHashMap
  * Provider-neutral public research discovery with a local abstract retrieval corpus.
  * It never downloads model weights or executes source code. All network responses are bounded.
  */
+private fun researchTextFeatures(title: String, summary: String): FloatArray {
+    val vector = FloatArray(64)
+    Regex("[\\\\p{L}\\\\p{N}]{2,}").findAll((title + " " + summary).lowercase(Locale.ROOT)).forEach { match ->
+        var hash = 0x811c9dc5.toInt()
+        match.value.toByteArray(StandardCharsets.UTF_8).forEach { byte ->
+            hash = (hash xor (byte.toInt() and 0xff)) * 0x01000193
+        }
+        vector[(hash and Int.MAX_VALUE) % vector.size] += 1f
+    }
+    val maxValue = vector.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1f) ?: 1f
+    return FloatArray(vector.size) { index -> (vector[index] / maxValue).coerceIn(-1f, 1f) }
+}
+
 object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
@@ -378,6 +391,25 @@ object ResearchEngine {
         }
         var skippedKnown = 0
         var knowledgeRecordsSaved = 0
+        val researchLearner = OnDeviceImageTrainingEngine(
+            File(filesDir, "zypher-research/model"),
+            checkpointName = "research-feature-reconstruction-v001.bin",
+            modelName = "zypher-research-feature-reconstruction-v001",
+            trainingScope = "Hashed public-text feature reconstruction using the existing 64x64 on-device learner; not an LLM or generative model."
+        )
+        val initialResearchParameters = researchLearner.captureParameterSnapshot()
+        val initialResearchTrainingSteps = researchLearner.totalTrainingSteps
+        val initialResearchOptimizerUpdates = researchLearner.totalOptimizerUpdates
+        var researchTrainingExamplesCreated = 0
+        var researchLossBeforeTotal = 0.0
+        var researchLossAfterTotal = 0.0
+        var researchLastTrainingReport = JSONObject()
+        val trainedSourceIdsFile = File(filesDir, "zypher-research/trained-source-ids.txt")
+        trainedSourceIdsFile.parentFile?.mkdirs()
+        val trainedSourceIds = linkedSetOf<String>()
+        if (trainedSourceIdsFile.isFile) runCatching {
+            trainedSourceIdsFile.forEachLine(StandardCharsets.UTF_8) { id -> if (id.isNotBlank()) trainedSourceIds += id }
+        }
         var cycles = 0
         val discoveryDiagnostics = JSONArray()
         var totalProviderCandidates = 0
@@ -390,6 +422,27 @@ object ResearchEngine {
         require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
         val reportDirectory = File(filesDir, "zypher-research/$reportSubdirectory").apply { mkdirs() }
         val reportFile = File(reportDirectory, "research-$startedWall.json")
+
+        fun trainResearchExample(sourceId: String, title: String, summary: String) {
+            if (sourceId.isBlank() || sourceId in trainedSourceIds || summary.length < 200) return
+            val features = researchTextFeatures(title, summary)
+            if (features.none { it != 0f }) return
+            val training = researchLearner.trainFeatures(features, epochs = 4).toJson()
+            researchTrainingExamplesCreated++
+            researchLossBeforeTotal += training.optDouble("loss_before", 0.0)
+            researchLossAfterTotal += training.optDouble("loss_after", 0.0)
+            researchLastTrainingReport = training
+            trainedSourceIds += sourceId
+            trainedSourceIdsFile.appendText(sourceId + "\n", StandardCharsets.UTF_8)
+            val liveElapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+            val livePercent = (liveElapsed * 100L / durationMs).toInt().coerceIn(0, 99)
+            val liveRemaining = (durationMs - liveElapsed).coerceAtLeast(0L) / 1000L
+            onProgress(
+                "KI-Forschung trainiert: $researchTrainingExamplesCreated Beispiele · ${researchLearner.changedParametersSince(initialResearchParameters)} Parameter verändert · noch ${liveRemaining / 60} Min. ${liveRemaining % 60} Sek.",
+                livePercent,
+                totalDownloadedTextBytes
+            )
+        }
 
         fun persist(finalStatus: String) {
             val candidates = reviewed.values.toList()
@@ -425,6 +478,23 @@ object ResearchEngine {
                 }
             }
             val technicalSignals = technicalSignalSet.toList().sorted()
+            val researchChangedParameters = researchLearner.changedParametersSince(initialResearchParameters)
+            val researchTraining = JSONObject()
+                .put("model", "zypher-research-feature-reconstruction-v001")
+                .put("trainingExamplesCreated", researchTrainingExamplesCreated)
+                .put("trainingStepsDelta", researchLearner.totalTrainingSteps - initialResearchTrainingSteps)
+                .put("optimizerUpdatesDelta", researchLearner.totalOptimizerUpdates - initialResearchOptimizerUpdates)
+                .put("parameterCount", initialResearchParameters.size)
+                .put("changedParameters", researchChangedParameters)
+                .put("lossBefore", if (researchTrainingExamplesCreated > 0) researchLossBeforeTotal / researchTrainingExamplesCreated else JSONObject.NULL)
+                .put("lossAfter", if (researchTrainingExamplesCreated > 0) researchLossAfterTotal / researchTrainingExamplesCreated else JSONObject.NULL)
+                .put("gradientL2", researchLastTrainingReport.optDouble("gradient_l2", 0.0))
+                .put("gradientFinite", researchTrainingExamplesCreated > 0 && researchLastTrainingReport.optBoolean("gradient_finite", false))
+                .put("checkpointSha256", researchLastTrainingReport.optString("checkpoint_sha256"))
+                .put("reloadedSha256", researchLastTrainingReport.optString("reloaded_sha256"))
+                .put("checkpointReloadVerified", researchTrainingExamplesCreated > 0 && researchLastTrainingReport.optBoolean("checkpoint_reload_verified", false))
+                .put("executionDevice", "Android CPU")
+                .put("scope", "64-feature hashed text reconstruction; parameter learning verified, not language understanding or generative-model training")
             val summary = JSONArray().apply {
                 put(JSONObject().put("point", 1).put("label", "Laufstatus").put("value", finalStatus))
                 put(JSONObject().put("point", 2).put("label", "Laufzeit").put("requestedMs", durationMs).put("actualMs", elapsedMs))
@@ -433,11 +503,18 @@ object ResearchEngine {
                 put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
                 put(JSONObject().put("point", 6).put("label", "Bereits bekannte Quellen").put("count", knownEncountered.size))
                 put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
-                put(JSONObject().put("point", 8).put("label", "Wissensarchiv/Modellübernahme")
+                put(JSONObject().put("point", 8).put("label", "Wissensarchiv + neuronales Forschungstraining")
                     .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
-                    .put("trainingExamplesCreated", 0)
+                    .put("trainingExamplesCreated", researchTrainingExamplesCreated)
+                    .put("trainingStepsDelta", researchTraining.optLong("trainingStepsDelta", 0L))
+                    .put("changedParameters", researchChangedParameters)
+                    .put("parameterCount", initialResearchParameters.size)
+                    .put("lossBefore", researchTraining.opt("lossBefore"))
+                    .put("lossAfter", researchTraining.opt("lossAfter"))
+                    .put("checkpointSha256", researchTraining.optString("checkpointSha256"))
+                    .put("checkpointReloadVerified", researchTraining.optBoolean("checkpointReloadVerified", false))
                     .put("weightsDownloaded", false)
-                    .put("reason", "Lizenzgeprüfte Open-Access-Abstracts werden mit Provenienz lokal archiviert; dies aktualisiert keine neuronalen Modellgewichte."))
+                    .put("reason", "Neue und zuvor archivierte, lizenzgeprüfte Abstracts trainieren das bestehende lokale 64-Feature-Modell; der separate Forschungs-Checkpoint wird auf echte Parameteränderung und Reload geprüft."))
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
@@ -477,6 +554,8 @@ object ResearchEngine {
                 .put("sourcesRejected", candidates.count { it.licenseStatus == "REJECTED" })
                 .put("sourcesRequiringLicenseReview", reviewCount)
                 .put("knowledgeRecordsSaved", knowledgeRecordsSaved)
+                .put("trainingExamplesCreated", researchTrainingExamplesCreated)
+                .put("researchTraining", researchTraining)
                 .put("knowledgeCorpusPath", File(filesDir, "zypher-research/knowledge-corpus.jsonl").absolutePath)
                 .put("tenPointSummary", summary)
                 .put("errors", JSONArray(errors.toList()))
@@ -484,7 +563,7 @@ object ResearchEngine {
                     .put("reportPath", reportFile.absolutePath)
                     .put("catalogPath", File(filesDir, "zypher-research/research-catalog.json").absolutePath)
                     .put("reportSaved", true))
-                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte lizenzgeprüfte öffentliche Textzusammenfassungen werden als lokales Retrieval-Korpus mit Quellenprovenienz gespeichert. Dies trainiert oder aktualisiert keine neuronalen Modellgewichte; technische Signale bleiben heuristisch.")
+                .put("scopeNote", "Kompakter 10-Punkte-Abschlussbericht. Lizenzgeprüfte öffentliche Zusammenfassungen werden lokal archiviert und als gehashte Textmerkmalsvektoren mit dem bereits vorhandenen 64x64-Feature-Lernmodell trainiert. Der separate Forschungs-Checkpoint weist echte Parameteränderungen und Reload nach. Dies ist kein LLM, kein semantisches Sprachverständnis und trainiert nicht das Video-Diffusionsmodell.")
             val atomic = AtomicFile(reportFile)
             var stream: java.io.FileOutputStream? = null
             try {
@@ -517,6 +596,18 @@ object ResearchEngine {
         }
 
         try {
+            // Backfill older, already archived research records that predate neural training.
+            val existingCorpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
+            if (existingCorpus.isFile) {
+                existingCorpus.forEachLine(StandardCharsets.UTF_8) { line ->
+                    if (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        runCatching {
+                            val record = JSONObject(line)
+                            trainResearchExample(record.optString("sourceId"), record.optString("title"), record.optString("contentSummary"))
+                        }.onFailure { failure -> errors += "Forschungstraining: ${safeError(failure)}" }
+                    }
+                }
+            }
             while (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline) {
                 val safetyReason = safetyStopReason()
                 if (safetyReason != null) {
@@ -571,6 +662,8 @@ object ResearchEngine {
                                     .put("capturedAtEpochMs", System.currentTimeMillis())
                                 corpus.appendText(record.toString() + "\n", StandardCharsets.UTF_8)
                                 knowledgeRecordsSaved++
+                                runCatching { trainResearchExample(candidate.id, candidate.title, candidate.summary) }
+                                    .onFailure { failure -> errors += "Forschungstraining ${candidate.id}: ${safeError(failure)}" }
                             }
                         }
                     }
@@ -599,7 +692,7 @@ object ResearchEngine {
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
             else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
-                status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
+                status = if (researchTrainingExamplesCreated > 0) "completed" else "completed_without_learning"
             }
         } catch (error: Throwable) {
             if (shouldStop()) {
