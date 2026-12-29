@@ -220,7 +220,7 @@ internal class AutonomousImageTrainingService : Service() {
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
-                    downloadImage(imageUrl, temp, runId, perFileLimit)
+                    downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         skipped++
@@ -407,20 +407,20 @@ internal class AutonomousImageTrainingService : Service() {
         if (waitMs > 0L) Thread.sleep(waitMs)
     }
 
-    private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int): HttpURLConnection {
-        if (cancelled.get()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
+    private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { cancelled.get() }): HttpURLConnection {
+        if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
         pacePublicRequests()
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = url,
             connectTimeoutMs = connectTimeout,
             readTimeoutMs = readTimeout,
             onConnection = { activeConnection = it },
-            shouldStop = { cancelled.get() }
+            shouldStop = shouldStop
         )
     }
 
-    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long) {
-        val connection = openPublicMediaConnection(url, 8_000, 12_000)
+    private fun downloadImage(url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean) {
+        val connection = openPublicMediaConnection(url, 8_000, 12_000, shouldStop)
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
@@ -433,7 +433,7 @@ internal class AutonomousImageTrainingService : Service() {
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
-                        if (cancelled.get()) throw InterruptedException("Bilddownload abgebrochen.")
+                        if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (target.length() + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
