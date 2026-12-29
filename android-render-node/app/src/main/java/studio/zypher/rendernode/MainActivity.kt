@@ -1042,7 +1042,17 @@ class MainActivity : Activity() {
                 .toString(2).take(2400)
         }
 
+        fun hasActiveUnifiedRun(): Boolean {
+            val state = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                .getString("status", "idle") ?: "idle"
+            return state in setOf("starting", "running", "cancelling", "stopping")
+        }
+
         fun startLearningWorker(runVideo: Boolean, runResearch: Boolean, runImages: Boolean) {
+            if (hasActiveUnifiedRun()) {
+                Toast.makeText(this, "Bitte erst den laufenden Bereich abschließen oder abbrechen.", Toast.LENGTH_LONG).show()
+                return
+            }
             val dialogContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
@@ -1078,6 +1088,10 @@ class MainActivity : Activity() {
                 .create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    if (hasActiveUnifiedRun()) {
+                        Toast.makeText(this, "Ein anderer Trainingsbereich läuft bereits.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                     val startResult = runCatching {
                         NightRunCoordinator.startManual(
                             this, selectedMinutes.toLong() * 60_000L,
