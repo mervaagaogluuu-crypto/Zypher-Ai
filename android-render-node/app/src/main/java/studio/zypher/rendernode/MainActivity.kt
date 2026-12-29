@@ -1023,7 +1023,7 @@ class MainActivity : Activity() {
                     val summaryLongEnough = source.optString("summary").length >= 200
                     if (!licenseApproved) researchLicenseReview++
                     if (!summaryLongEnough) researchSummaryTooShort++
-                    if (licenseApproved && summaryLongEnough) researchTrainingEligible++
+                    if (summaryLongEnough) researchTrainingEligible++
                 }
             }
             val learned = when {

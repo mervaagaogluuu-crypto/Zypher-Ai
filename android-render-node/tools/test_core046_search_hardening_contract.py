@@ -63,9 +63,9 @@ checks = {
         'isAllowedByRobots(address: String, shouldStop:', 'fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop:',
         'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
     "web response body reads are interruptible": 'if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")' in CATALOG,
-    "research fetches are interruptible and learn new providers": all(x in RESEARCH for x in (
+    "research fetches honor manual cancellation, drain the active page on runtime expiry, and learn new providers": all(x in RESEARCH for x in (
         'get(address, shouldStop = shouldStop, onBytesRead =', 'learnSearchProviders(filesDir, "research"',
-        'if (shouldStop()) break')),
+        'if (shouldStop() || shouldStopStartingNextPage()) break')),
     "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
         'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
         'discoverBootstrapUrls(')),
@@ -81,9 +81,13 @@ checks = {
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
         'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
-    "image download observes the run deadline": all(x in IMAGE for x in (
-        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
-        'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
+    "image download drains the active file on runtime expiry and stops on manual cancellation": (
+        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })' in IMAGE
+        and 'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")' in IMAGE
+        and 'private fun downloadImage(' in IMAGE
+        and 'while (true)' in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
+        and 'elapsedRealtime() >= deadline' not in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
+    ),
     "video learning has no fixed clip-count, empty-page or frontier-exhaustion cutoff": "MAX_CLIPS_PER_RUN" not in VIDEO
         and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO
         and  'emptyPages >= 5' not in VIDEO
