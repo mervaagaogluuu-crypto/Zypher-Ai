@@ -64,7 +64,12 @@ checks = {
 
     "timed research is bounded from 5 minutes to 6 hours": "5L * 60_000L..6L * 60L * 60L * 1000L" in source,
     "research deadline stops starting new pages but does not interrupt the active page": "shouldStopStartingNextPage" in source and "if (shouldStop() || shouldStopStartingNextPage()) break" in source,
-    "image deadline does not interrupt an active media download": "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8"),
+    "image deadline does not interrupt an active media download": (
+        "downloadImage(" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+        and "shouldStop = { cancelled.get() }" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+        and "if (shouldStop())" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun readText(", 1)[0]
+        and "elapsedRealtime() >= deadline" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun readText(", 1)[0]
+    ),
     "video deadline does not interrupt active download or clip processing": all(token in (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8") for token in ("shouldStop = { cancelled.get() }", "if (cancelled.get()) throw InterruptedException(\"Webvideo-Download pausiert\")")) and "if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()" not in (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8"),
     "publicly reachable summaries remain eligible while license review stays visible": "candidate.licenseStatus != \"REJECTED\" && candidate.summary.length >= 200" in source and "if (summaryLongEnough) researchTrainingEligible++" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
     "timed research writes durable per-run reports": '"zypher-research/$reportSubdirectory"' in source and '"research-$startedWall.json"' in source,
