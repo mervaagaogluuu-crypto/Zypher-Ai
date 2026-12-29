@@ -155,7 +155,7 @@ internal object PublicWebMediaCatalog {
                     val (id, api) = collections[collectionIndex]
                     val requestedPage = if (state.optString("source") == id) page else 0
                     val mimeFilter = when (searchProfile) { "images" -> "image/"; "videos" -> "video/"; else -> "text/html" }
-                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3A${java.net.URLEncoder.encode(mimeFilter, \"UTF-8\")}&filter=url%3A%5Ehttps%3A%2F%2F&fl=url&pageSize=1&page=$requestedPage"
+                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3A${java.net.URLEncoder.encode(mimeFilter, "UTF-8")}&filter=url%3A%5Ehttps%3A%2F%2F&fl=url&pageSize=1&page=$requestedPage"
                     try {
                         val body = fetchText(query, checkRobots = false).orEmpty()
                         val found = body.lineSequence().mapNotNull { line ->
