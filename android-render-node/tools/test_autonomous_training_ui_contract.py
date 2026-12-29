@@ -71,7 +71,7 @@ assert 'wird heruntergeladen:' not in image_service
 for required in (
     'zypher_compact_report_v1',
     'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
-    '.setNeutralButton("Bericht kopieren")',
+    '.setNeutralButton("Details kopieren")',
     'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
     'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
     'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
