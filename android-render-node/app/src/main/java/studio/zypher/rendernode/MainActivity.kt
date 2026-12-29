@@ -1088,6 +1088,7 @@ class MainActivity : Activity() {
             val imageItems = report.optJSONArray("items") ?: JSONArray()
             val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
                 .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
+                .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
             val imageSamples = JSONArray().apply {
                 for (item in imageOutcomeItems.take(3)) {
                     put(JSONObject()
@@ -1131,8 +1132,8 @@ class MainActivity : Activity() {
                 .put("lauf_id", report.optString("runId", report.optString("run_id", prefs.getString("run_id", "") ?: "")))
                 .put("laufzeit_sekunden", elapsed)
                 .put("quellen_gefunden", found)
-                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)
-                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)
                 .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped + if (isResearch) lastProviderCycle.optInt("unsupportedContentTypeCount", 0) else 0)
@@ -1148,13 +1149,18 @@ class MainActivity : Activity() {
                 .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else if (isImage) report.opt("averageLossAfter") ?: JSONObject.NULL else JSONObject.NULL)
                 .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else if (isImage) report.optString("modelSha256", "") else "")
                 .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else if (isImage) report.optBoolean("checkpointReloadVerified", false) else false)
-                .put("letzter_fehler", lastResearchError.ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
+                .put("letzter_fehler", (if (isImage) imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }?.optString("error").orEmpty() else lastResearchError).ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
                 .put("suchdiagnose", if (isResearch) searchDiagnostics else JSONObject.NULL)
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
                     .put("entdeckungsfehler", report.optJSONArray("discoveryErrors") ?: JSONArray())
-                    .put("quellen_gesamt", imageItems.length())
+                    .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
+                    .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
+                    .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
+                    .put("lizenzpruefung_offen", report.optInt("licenseReviewOpen", 0))
+                    .put("trainingsfaehige_quellen", report.optInt("trainingEligibleSources", 0))
+                    .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length()))
                     .put("beispiele", imageSamples)
                     .put("trainingsschritte", report.optLong("trainingSteps", 0L))
                     .put("optimizer_updates", report.optLong("optimizerUpdates", 0L))
