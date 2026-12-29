@@ -76,7 +76,9 @@ internal object PublicWebMediaCatalog {
         val remainingFrontier: Int,
         val errors: List<String>,
         val bootstrapRequired: Boolean,
-        val rateLimited: Boolean
+        val rateLimited: Boolean,
+        val bootstrapSource: String = "",
+        val bootstrapPage: Int = -1
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
@@ -533,7 +535,8 @@ internal object PublicWebMediaCatalog {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
         val candidates = crawl.items.filter { isAllowedByRobots(it.mediaUrl) }
         return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
-            crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited)
+            crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
+            crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long): Discovery<WebVideoCatalog.Candidate> {
@@ -562,7 +565,8 @@ internal object PublicWebMediaCatalog {
             )
         }.distinctBy { it.mediaUrl }.take(500)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued, crawl.remainingFrontier,
-            crawl.errors + sizeErrors.take(100), crawl.bootstrapRequired, crawl.rateLimited)
+            crawl.errors + sizeErrors.take(100), crawl.bootstrapRequired, crawl.rateLimited,
+            crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
     private fun probeMediaSize(url: String, maxBytes: Long): Long? {
@@ -618,6 +622,9 @@ internal object PublicWebMediaCatalog {
         val stateFile = File(root, "$kind-state-v2.json")
         val catalogFile = File(root, "$kind-catalog-v2.json")
         val frontier = linkedSetOf<String>()
+        var bootstrapSource = ""
+        var bootstrapPage = -1
+        var bootstrapError = ""
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
@@ -632,7 +639,9 @@ internal object PublicWebMediaCatalog {
             if (frontier.isEmpty()) {
                 val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
                 frontier.addAll(bootstrap.urls)
-                if (bootstrap.error.isNotBlank()) errors.add(bootstrap.error)
+                bootstrapSource = bootstrap.source
+                bootstrapPage = bootstrap.page
+                bootstrapError = bootstrap.error
             }
         }
         val visited = linkedSetOf<String>()
@@ -643,6 +652,7 @@ internal object PublicWebMediaCatalog {
         val batch = frontier.filter { it !in visited }.take(pageBudget)
         val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
         val errors = mutableListOf<String>()
+        if (bootstrapError.isNotBlank()) errors += bootstrapError
         val found = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
             val saved = JSONArray(catalogFile.readText(StandardCharsets.UTF_8))
@@ -696,7 +706,7 @@ internal object PublicWebMediaCatalog {
         writeAtomic(stateFile, JSONArray().apply { visited.toList().takeLast(10_000).forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited)
+            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage)
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
