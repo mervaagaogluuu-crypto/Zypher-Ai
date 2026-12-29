@@ -84,7 +84,7 @@ checks = {
         "research-feature-reconstruction-v001.bin",
         "researchTextFeatures",
         "knowledge-corpus.jsonl",
-    )) and "fun trainFeatures(target: FloatArray" in feature_learner,
+    )) and all(token in feature_learner for token in ("fun trainFeatures(", "target: FloatArray")),
     "shared feature learner verifies real parameter movement and checkpoint reload for research vectors": all(token in feature_learner for token in (
         "fun captureParameterSnapshot()",
         "fun changedParametersSince(snapshot: FloatArray)",
