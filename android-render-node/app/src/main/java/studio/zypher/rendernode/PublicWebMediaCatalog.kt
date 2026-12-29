@@ -120,9 +120,10 @@ internal object PublicWebMediaCatalog {
      * URLs are fetched live by Zypher. A durable cursor spreads index pages across runs.
      */
     @Synchronized
-    fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100): BootstrapResult {
+    fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research"): BootstrapResult {
+        require(searchProfile in setOf("research", "images", "videos"))
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
-        val stateFile = File(root, "public-web-bootstrap-state.json")
+        val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         var offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
@@ -153,7 +154,8 @@ internal object PublicWebMediaCatalog {
                 for (attempt in 0 until minOf(collections.size, 3)) {
                     val (id, api) = collections[collectionIndex]
                     val requestedPage = if (state.optString("source") == id) page else 0
-                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3Atext%2Fhtml&filter=url%3A%5Ehttps%3A%2F%2F&fl=url&pageSize=1&page=$requestedPage"
+                    val mimeFilter = when (searchProfile) { "images" -> "image/"; "videos" -> "video/"; else -> "text/html" }
+                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3A${java.net.URLEncoder.encode(mimeFilter, \"UTF-8\")}&filter=url%3A%5Ehttps%3A%2F%2F&fl=url&pageSize=1&page=$requestedPage"
                     try {
                         val body = fetchText(query, checkRobots = false).orEmpty()
                         val found = body.lineSequence().mapNotNull { line ->
@@ -640,7 +642,7 @@ internal object PublicWebMediaCatalog {
             // Manual seeds are optional additions; the open index always contributes
             // new public-web entry points when the durable frontier has been exhausted.
             frontier.addAll(loadSeeds(filesDir))
-            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
+            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
@@ -676,6 +678,15 @@ internal object PublicWebMediaCatalog {
                 continue
             }
             try {
+                val directMedia = isDirectMediaUrl(pageUrl, mediaKind)
+                if (directMedia) {
+                    visited += pageUrl
+                    pagesVisited++
+                    val mime = if (mediaKind == "image") "image/unknown" else "video/unknown"
+                    val title = pageUrl.substringAfterLast('/').substringBefore('?').ifBlank { if (mediaKind == "image") "Public image" else "Public video" }
+                    found.putIfAbsent(pageUrl, PageMedia(pageUrl, title, "", "", "", "", pageUrl, mime))
+                    continue
+                }
                 val html = fetchText(pageUrl)
                 if (html == null) {
                     visited += pageUrl
@@ -717,6 +728,12 @@ internal object PublicWebMediaCatalog {
         val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
             .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return false
         return status in 400..499 && status !in setOf(408, 425, 429)
+    }
+
+    private fun isDirectMediaUrl(url: String, kind: String): Boolean {
+        val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff", "svg")
+        else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
     private fun extractMedia(pageUrl: String, html: String, kind: String): List<PageMedia> {
