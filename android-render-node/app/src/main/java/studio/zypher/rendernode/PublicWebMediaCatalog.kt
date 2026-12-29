@@ -231,6 +231,16 @@ internal object PublicWebMediaCatalog {
                 "multimodal foundation models", "on-device machine learning optimization", "computer vision research datasets")
         }
         val learned = linkedSetOf<String>()
+        if (searchProfile == "research") {
+            val planFile = File(File(filesDir, "zypher-research"), "research-plan.json")
+            runCatching {
+                val plan = JSONObject(planFile.readText(StandardCharsets.UTF_8))
+                val plannedQueries = plan.optJSONArray("nextQueries") ?: JSONArray()
+                for (index in 0 until plannedQueries.length()) {
+                    plannedQueries.optString(index).takeIf { it.isNotBlank() }?.let { learned += it }
+                }
+            }
+        }
         listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json")).forEach { file ->
             if (!file.isFile) return@forEach
             runCatching {
