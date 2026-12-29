@@ -607,9 +607,13 @@ class MainActivity : Activity() {
         val videoFiles = fileCount(video, "autonomous_videos_trained", 0)
         val imageFiles = fileCount(image, "images_processed", 0)
         val researchFiles = fileCount(research, "sources_reviewed", 0)
+        val researchTrainingExamples = fileCount(research, "training_examples_created", 0)
+        val researchTrainingSteps = research.getLong("training_steps_delta", 0L)
+        val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
+        val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
         val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
-        val researchDetails = "Dateien: $researchFiles\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
+        val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
@@ -1007,8 +1011,9 @@ class MainActivity : Activity() {
                 isImage -> report.optInt("candidatesFound", prefs.getInt("images_candidates_found", 0))
                 else -> report.optInt("catalog_candidates_found", prefs.getInt("autonomous_videos_trained", 0) + prefs.getInt("autonomous_videos_skipped", 0))
             }
+            val researchTraining = report.optJSONObject("researchTraining") ?: JSONObject()
             val learned = when {
-                isResearch -> report.optInt("knowledgeRecordsSaved", prefs.getLong("knowledge_records_saved", 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+                isResearch -> researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))
                 isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
                 else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
             }
@@ -1038,7 +1043,14 @@ class MainActivity : Activity() {
                 .put("download_bytes", downloaded)
                 .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
                 .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
-                .put("trainingsschritte_delta", report.optLong("training_steps_delta", 0L))
+                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
+                .put("trainingsbeispiele", if (isResearch) researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0)) else 0)
+                .put("parameter_anzahl", if (isResearch) researchTraining.optInt("parameterCount", 0) else 0)
+                .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else 0)
+                .put("loss_vorher", if (isResearch) researchTraining.opt("lossBefore") else JSONObject.NULL)
+                .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else JSONObject.NULL)
+                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else "")
+                .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else false)
                 .put("letzter_fehler", report.optString("last_failure", report.optString("last_error", prefs.getString("last_error", "") ?: "")).take(200))
                 .toString(2).take(2400)
         }
