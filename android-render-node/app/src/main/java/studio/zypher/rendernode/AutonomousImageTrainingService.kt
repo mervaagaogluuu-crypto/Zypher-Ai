@@ -135,11 +135,11 @@ internal class AutonomousImageTrainingService : Service() {
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
                 shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
             var candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
-            var totalCandidatesFound = 0
-            var totalDiscoveryPages = 0
-            var totalDiscoveryLinks = 0
+            var totalCandidatesFound = candidates.size
+            var totalDiscoveryPages = discovery.pagesVisited
+            var totalDiscoveryLinks = discovery.linksQueued
             var lastFrontierRemaining = discovery.remainingFrontier
-            var anyRateLimited = false
+            var anyRateLimited = discovery.rateLimited
             while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
@@ -147,16 +147,16 @@ internal class AutonomousImageTrainingService : Service() {
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
+                    totalCandidatesFound += candidates.size
+                    totalDiscoveryPages += discovery.pagesVisited
+                    totalDiscoveryLinks += discovery.linksQueued
+                    lastFrontierRemaining = discovery.remainingFrontier
+                    anyRateLimited = anyRateLimited || discovery.rateLimited
                     if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) break
                     if (candidates.isEmpty() && discovery.pagesVisited == 0 && discovery.linksQueued == 0 &&
                         discovery.remainingFrontier == 0) break
                 }
                 val currentCandidates = candidates
-                totalCandidatesFound += currentCandidates.size
-                totalDiscoveryPages += discovery.pagesVisited
-                totalDiscoveryLinks += discovery.linksQueued
-                lastFrontierRemaining = discovery.remainingFrontier
-                anyRateLimited = anyRateLimited || discovery.rateLimited
                 prefs.edit()
                     .putInt("images_candidates_found", totalCandidatesFound)
                     .putInt("images_discovery_pages_visited", totalDiscoveryPages)
