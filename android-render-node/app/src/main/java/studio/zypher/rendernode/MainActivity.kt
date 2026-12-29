@@ -1087,6 +1087,25 @@ class MainActivity : Activity() {
             })
         }
 
+        fun addLearningReportCopyButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
+            container.addView(action("Abschlussbericht kopieren") {
+                try {
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val raw = prefs.getString(reportKey, "").orEmpty()
+                    // Build the compact v1 report from this worker's own persisted state.
+                    // An empty raw payload is still useful for reporting a not-yet-run area.
+                    val compactReport = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Zypher " + label + " Abschlussbericht", compactReport)
+                    )
+                    Toast.makeText(this, "Kompakter Abschlussbericht kopiert.", Toast.LENGTH_SHORT).show()
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Abschlussbericht konnte nicht kopiert werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
+            })
+        }
+
         fun hasActiveUnifiedRun(): Boolean {
             val state = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
                 .getString("status", "idle") ?: "idle"
@@ -1202,6 +1221,9 @@ class MainActivity : Activity() {
         addLearningDetailsButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report")
         addLearningDetailsButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report")
         addLearningDetailsButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report")
+        addLearningReportCopyButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report")
+        addLearningReportCopyButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report")
+        addLearningReportCopyButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report")
         addLearningButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
         addLearningButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report",
