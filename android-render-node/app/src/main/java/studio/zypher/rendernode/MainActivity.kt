@@ -323,7 +323,9 @@ class MainActivity : Activity() {
         val elapsed: TextView,
         val progress: ProgressBar,
         val details: TextView,
-        val stop: Button
+        val stop: Button,
+        val activity: TextView?,
+        val downloadProgress: ProgressBar?
     )
     private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
@@ -594,6 +596,15 @@ class MainActivity : Activity() {
             views.elapsed.text = "Laufzeit: $timerText / $targetText"
             views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
+            if (key == "images") {
+                views.activity?.text = currentImageLine
+                views.downloadProgress?.apply {
+                    val downloading = currentImageStatus == "downloading"
+                    isIndeterminate = downloading && currentImagePercent < 0
+                    progress = currentImagePercent.coerceIn(0, 100)
+                    visibility = if (currentImageTitle.isNotBlank() && currentImageStatus in setOf("downloading", "analyzing", "trained", "cleanup_complete")) View.VISIBLE else View.GONE
+                }
+            }
             views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
 
@@ -621,7 +632,12 @@ class MainActivity : Activity() {
             imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
             imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
         }
-        val imageTrainingSteps = imageReport.optLong("trainingSteps", image.getLong("training_steps", 0L))
+        val imageTrainingSteps = image.getLong("live_training_steps", imageReport.optLong("trainingSteps", image.getLong("training_steps", 0L)))
+        val imageOptimizerUpdates = image.getLong("live_optimizer_updates", imageReport.optLong("optimizerUpdates", 0L))
+        val imageLiveParameterCount = image.getInt("live_parameter_count", imageParameterCount)
+        val imageLiveChangedParameters = image.getInt("live_changed_parameters", imageChangedParameters)
+        val currentImageTrainingSteps = image.getLong("current_image_training_steps", 0L)
+        val currentImageChangedParameters = image.getInt("current_image_changed_parameters", 0)
         val imageTrainingExamples = imageReport.optInt("imagesProcessed", imageFiles)
         val imageCheckpointReload = if (imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
         val imageTempFilesDeleted = image.getInt("run_temp_files_deleted", image.getInt("last_cleanup_files", 0))
@@ -631,18 +647,21 @@ class MainActivity : Activity() {
         val currentImagePercent = image.getInt("current_image_download_percent", -1)
         val currentImageBytes = image.getLong("current_image_downloaded_bytes", 0L)
         val currentImageExpectedBytes = image.getLong("current_image_expected_bytes", 0L)
+        val currentImageIndex = image.getInt("current_image_index", 0)
+        val currentImageTotal = image.getInt("current_image_total", image.getInt("images_candidates_found", 0))
         val currentImageLine = when (currentImageStatus) {
             "downloading" -> if (currentImagePercent >= 0)
-                "Aktuelles Bild: $currentImageTitle · Download $currentImagePercent % (${mb(currentImageBytes)} / ${mb(currentImageExpectedBytes)})"
-                else "Aktuelles Bild: $currentImageTitle · ${mb(currentImageBytes)} geladen (Dateigröße unbekannt)"
-            "analyzing" -> "Aktuelles Bild: $currentImageTitle · wird analysiert und gelernt"
-            "cleanup_complete" -> "Aktuelles Bild: $currentImageTitle · verarbeitet, temporäre Datei bereinigt"
-            else -> ""
+                "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent % (${mb(currentImageBytes)} / ${mb(currentImageExpectedBytes)})"
+                else "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · ${mb(currentImageBytes)} geladen (Dateigröße unbekannt)"
+            "analyzing" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download fertig · Bild wird analysiert und gelernt"
+            "trained" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · gelernt · $currentImageTrainingSteps Schritte · $currentImageChangedParameters Parameter geändert"
+            "cleanup_complete" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · verarbeitet · temporäre Datei bereinigt"
+            else -> "Suche nächste Bildquelle …"
         }
-        val imageDetails = (if (currentImageLine.isNotBlank()) currentImageLine + "\n" else "") +
+        val imageDetails = currentImageLine + "\n" +
             "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
-            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps\n" +
-            "Parameter geändert: $imageChangedParameters / $imageParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
+            "Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
             "Datenmenge: ${mb(imageBytes)}\n" +
             "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
         val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
@@ -993,9 +1012,13 @@ class MainActivity : Activity() {
             val elapsedView = text("Laufzeit: 00:00 / 05:00", 14f)
             val progressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
             val statsView = text("Dateien: 0\nDatenmenge: 0,0 MB\nTemporär gelöscht: 0 Dateien · 0,0 MB", 13f)
+            val activityView = if (key == "images") text("Warte auf Bildquelle …", 13f) else null
+            val downloadProgressView = if (key == "images") ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 } else null
             panel.addView(stateView)
             panel.addView(elapsedView)
             panel.addView(progressView)
+            activityView?.let { panel.addView(it) }
+            downloadProgressView?.let { panel.addView(it) }
             panel.addView(statsView)
             val stopButton = action("Lauf abbrechen") {
                 val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
@@ -1009,7 +1032,7 @@ class MainActivity : Activity() {
             panel.addView(stopButton)
             page.addView(panel)
             trainingTabPages[key] = page
-            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton)
+            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton, activityView, downloadProgressView)
             trainingTabHost.addView(page, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
