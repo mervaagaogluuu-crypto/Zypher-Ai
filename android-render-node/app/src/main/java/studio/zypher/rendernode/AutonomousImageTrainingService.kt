@@ -390,16 +390,16 @@ internal class AutonomousImageTrainingService : Service() {
                         .putString("phase", "Bild wird trainiert · 4 Epochen")
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
                     try {
-                        val trainingReport = engine.train(bitmap, epochs = 4) { steps, updates, changed ->
+                        val trainingReport = engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->
                             prefs.edit()
                                 .putLong("live_training_steps", steps)
                                 .putLong("live_optimizer_updates", updates)
-                                .putInt("live_parameter_count", 4160)
+                                .putInt("live_parameter_count", parameterCount)
                                 .putInt("live_changed_parameters", changed)
                                 .putLong("current_image_training_steps", steps)
                                 .putInt("current_image_changed_parameters", changed)
                                 .putString("current_image_download_status", "training")
-                                .putString("phase", "Bildtraining · Schritt $steps · $changed / 4160 Parameter geändert")
+                                .putString("phase", "Bildtraining · Schritt $steps · $changed / $parameterCount Parameter geändert")
                                 .putString("message", "Bildtraining · Schritt $steps · $changed / 4160 Parameter geändert")
                                 .apply()
                         }.toJson()
