@@ -147,6 +147,7 @@ object ResearchEngine {
                     return@runCatching
                 }
                 val html = get(address, shouldStop = shouldStop)
+                PublicWebMediaCatalog.learnSearchProviders(filesDir, "research", html, address, shouldStop)
                 fetchedCount++
                 visited += address
                 val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
