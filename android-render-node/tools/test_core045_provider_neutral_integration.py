@@ -16,11 +16,15 @@ checks = {
         and "PublicWebMediaCatalog.saveSeeds(filesDir" in activity,
     "bootstrap URLs are normalized, deduplicated and bounded":
         "normalizePublicUrl(it)" in catalog and ".distinct().take(50)" in catalog,
-    "media discovery falls back to dynamically discovered research URLs when no manual seeds exist":
-        "loadResearchBootstrapSeeds(filesDir)" in catalog
-        and 'File(researchRoot, "research-catalog.json")' in catalog
-        and 'File(researchRoot, "discovery-frontier.json")' in catalog
-        and "normalizePublicUrl(item.optString(\"url\"))" in catalog,
+    "image and video discovery use independent media-specific open-index profiles":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and 'val mimeFilter = when (searchProfile)' in catalog
+        and '"images" -> "image/"' in catalog
+        and '"videos" -> "video/"' in catalog
+        and 'searchProfile = kind' in catalog
+        and 'File(directory, "$kind-frontier-v2.json")' in catalog
+        and "loadResearchBootstrapSeeds(filesDir)" not in catalog
+        and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
         "PublicWebMediaCatalog.discoverImages(filesDir" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
@@ -80,8 +84,10 @@ checks = {
         "There is deliberately no cumulative run-wide byte allowance." in
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
-    "image crawler can bootstrap from the sibling public video catalog":
-        "loadSiblingMediaBootstrapSeeds(filesDir, kind)" in catalog,
+    "image crawler bootstraps directly from its own image-only index profile":
+        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+        and '"images" -> "image/"' in catalog
+        and 'File(directory, "$kind-frontier-v2.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
