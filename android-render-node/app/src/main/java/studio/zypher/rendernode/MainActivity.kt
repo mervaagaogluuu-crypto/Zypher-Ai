@@ -612,7 +612,25 @@ class MainActivity : Activity() {
         val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
         val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
-        val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
+        val imageReport = runCatching { JSONObject(image.getString("latest_report", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
+        var imageParameterCount = 0
+        var imageChangedParameters = 0
+        for (index in 0 until imageItems.length()) {
+            val training = imageItems.optJSONObject(index)?.optJSONObject("training") ?: continue
+            imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
+            imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
+        }
+        val imageTrainingSteps = imageReport.optLong("trainingSteps", image.getLong("training_steps", 0L))
+        val imageTrainingExamples = imageReport.optInt("imagesProcessed", imageFiles)
+        val imageCheckpointReload = if (imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
+        val imageTempFilesDeleted = image.getInt("run_temp_files_deleted", image.getInt("last_cleanup_files", 0))
+        val imageTempBytesFreed = image.getLong("run_temp_bytes_freed", image.getLong("last_cleanup_bytes", 0L))
+        val imageDetails = "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
+            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps\n" +
+            "Parameter geändert: $imageChangedParameters / $imageParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Datenmenge: ${mb(imageBytes)}\n" +
+            "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
         val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
