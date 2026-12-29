@@ -1195,17 +1195,14 @@ class MainActivity : Activity() {
                         .put("reason", network?.optString("reason", "").orEmpty()))
                     encoded = compactPayload.toString()
                 }
-                if (encoded.length > 2400 && imageDiagnostics != null) {
-                    imageDiagnostics.put("netzwerk", JSONObject()
-                        .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
-                        .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
-                        .put("activeCellular", network?.optBoolean("activeCellular", false) ?: false)
-                        .put("activeValidated", network?.optBoolean("activeValidated", false) ?: false)
-                        .put("allowed", network?.optBoolean("allowed", false) ?: false)
-                        .put("reason", network?.optString("reason", "").orEmpty()))
+                if (encoded.length > 2400) {
+                    val sample = imageDiagnostics?.optJSONArray("beispiele")?.optJSONObject(0)
+                    sample?.put("fehler", sample.optString("fehler").take(100))
                     encoded = compactPayload.toString()
                 }
-                return encoded.take(2400)
+                if (encoded.length > 2400) imageDiagnostics?.remove("beispiele")
+                encoded = compactPayload.toString()
+                return encoded
             }
             return compactPayload.toString(2).take(2400)
         }
