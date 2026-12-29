@@ -122,7 +122,7 @@ internal object PublicWebMediaCatalog {
     }
     private fun discoverOpenSearchProviders(html: String, baseUrl: String, providers: MutableList<SearchProvider>, shouldStop: () -> Boolean) {
         val known = providers.map { it.descriptorUrl }.toMutableSet()
-        for (match in Regex("(?is)<link\\b[^>]*>").findAll(html).take(100)) {
+        for (match in Regex("(?is)<link\\b[^>]*>").findAll(html)) {
             if (shouldStop()) return
             val tag = match.value
             fun attr(name: String) = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(['\"])(.*?)\\1").find(tag)?.groupValues?.getOrNull(2).orEmpty()
@@ -289,7 +289,7 @@ internal object PublicWebMediaCatalog {
         val found = linkedSetOf<String>()
         val searchHost = runCatching { URI(searchUrl).host.lowercase(Locale.ROOT) }.getOrDefault("")
         val pattern = Regex("""(?is)<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>""")
-        for (match in pattern.findAll(html).take(1000)) {
+        for (match in pattern.findAll(html)) {
             var raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
             if (raw.isBlank()) continue
             raw = decodeHtml(raw)
@@ -299,7 +299,6 @@ internal object PublicWebMediaCatalog {
             val host = runCatching { URI(normalized).host.lowercase(Locale.ROOT) }.getOrDefault("")
             if (host == searchHost || host == "localhost" || host.endsWith(".localhost")) continue
             found += normalized
-            if (found.size >= 500) break
         }
         return found.toList()
     }
@@ -639,7 +638,7 @@ internal object PublicWebMediaCatalog {
 
 
     fun discoverImages(filesDir: File, maxCandidates: Int = 500, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<JSONObject> {
-        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image", shouldStop = shouldStop)
+        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceAtLeast(1), mediaKind = "image", shouldStop = shouldStop)
         val candidates = crawl.items.filter { !shouldStop() && isAllowedByRobots(it.mediaUrl, shouldStop) }
         return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
@@ -647,7 +646,7 @@ internal object PublicWebMediaCatalog {
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
-        val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceIn(1, 30),
+        val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceAtLeast(1),
             maxCandidates = 500, mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
