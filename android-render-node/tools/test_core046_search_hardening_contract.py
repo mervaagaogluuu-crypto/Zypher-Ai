@@ -13,6 +13,7 @@ checks = {
         and "MAX_FRONTIER" not in CATALOG and "MAX_LINKS_PER_PAGE" not in CATALOG
         and "frontier.size <" not in CATALOG and ".take(MAX_FRONTIER)" not in CATALOG
         and "attempts = minOf" not in CATALOG and "queryPlans.size * engines.size" not in CATALOG,
+    "search yields bounded result batches without imposing a run-wide query ceiling": "val target = maxUrls.coerceAtLeast(1)" in CATALOG and "while (!shouldStop() && urls.size < target)" in CATALOG and "pendingQueries" in CATALOG and "generatedQueryOrdinal" in CATALOG,
     "query queue and deduplication survive process restarts": all(x in CATALOG for x in (
         '"pendingQueries"', '"seenQueries"', '"generatedQueryOrdinal"', '"queryCursor"',
         'writeAtomic(stateFile, state.toString(2))')),
