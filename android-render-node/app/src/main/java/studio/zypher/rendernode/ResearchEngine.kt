@@ -113,7 +113,7 @@ object ResearchEngine {
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
         }
-        // Reuse previously discovered research records only after a fresh public search attempt has produced no entry points; never require manual seeds.
+        // Never replay the old catalog as a fake fresh search result; exhaust the persisted frontier, then query again.
         val visited = linkedSetOf<String>()
         val priorVisited = state.optJSONArray("visited") ?: JSONArray()
         for (i in 0 until priorVisited.length()) priorVisited.optString(i).takeIf { it.isNotBlank() }?.let { visited += it }
