@@ -33,6 +33,12 @@ checks = {
     "search provider registry is persisted and extensible": all(x in CATALOG for x in (
         'state.optJSONArray("searchProviders")', 'persistSearchProviders',
         'SearchProvider(id, template, descriptor)')),
+    "independent search providers are discovered dynamically from a live directory": all(x in CATALOG for x in (
+        'SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"',
+        'discoverDirectorySearchProviders(state, providers, shouldStop)',
+        'optJSONObject("instances")', 'http.optInt("status_code", -1) != 200',
+        '"/search?q={searchTerms}"', 'SEARCH_PROVIDER_DIRECTORY_REFRESH_MS')),
+
     "temporary provider throttling does not end the run": all(x in CATALOG for x in (
         "val retryAt = providers.minOfOrNull", "Thread.sleep(pause)", "rateLimited = true",
         "continue")),
