@@ -288,6 +288,7 @@ internal class AutonomousImageTrainingService : Service() {
                 var imageExpectedBytes = info.optLong("size", 0L)
                 var imageDownloadStatus = "not_started"
                 var imageFinalUrl = imageUrl
+                var fallbackBitmap: Bitmap? = null
                 try {
                     val imagePhase = "Bild ${processed + skipped + failures + 1} wird vorbereitet"
                     prefs.edit().putString("phase", imagePhase).putString("message", imagePhase)
@@ -343,7 +344,6 @@ internal class AutonomousImageTrainingService : Service() {
                     imageWidth = bounds.outWidth.coerceAtLeast(0)
                     imageHeight = bounds.outHeight.coerceAtLeast(0)
                     val decoderMime = bounds.outMimeType.orEmpty()
-                    var fallbackBitmap: Bitmap? = null
                     if (imageWidth <= 0 || imageHeight <= 0) {
                         fallbackBitmap = decodeImageWithPlatformFallback(temp)
                         if (fallbackBitmap == null) {
@@ -475,6 +475,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     if (UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 } finally {
+                    fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }
                     val bytesBeforeDelete = temp.length()
                     if (temp.delete()) {
                         prefs.edit()
