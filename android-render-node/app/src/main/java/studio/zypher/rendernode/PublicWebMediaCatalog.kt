@@ -254,7 +254,7 @@ internal object PublicWebMediaCatalog {
                 val searchUrl = expandSearchTemplate(provider.template, query)
                 val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
                 discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
-                val queryResults = extractSearchResultUrls(html, searchUrl, providerId)
+                val queryResults = extractSearchResultUrls(html, searchUrl)
                 queryResults.forEach { urls += it }
                 history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
                     .put("timestampEpochMs", now).put("status", "success"))
@@ -285,7 +285,7 @@ internal object PublicWebMediaCatalog {
         return BootstrapResult(take, lastProvider, cursor.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "", lastQuery, all.size)
     }
 
-    private fun extractSearchResultUrls(html: String, searchUrl: String, providerId: String): List<String> {
+    private fun extractSearchResultUrls(html: String, searchUrl: String): List<String> {
         val found = linkedSetOf<String>()
         val searchHost = runCatching { URI(searchUrl).host.lowercase(Locale.ROOT) }.getOrDefault("")
         val pattern = Regex("""(?is)<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>""")
