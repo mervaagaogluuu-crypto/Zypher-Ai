@@ -11,8 +11,8 @@ research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
 # Training exposes only the three independent learning actions and model status.
-for label in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen"',
-              'addLearningButton("Videolernen"', 'action("Modellstatus")'):
+for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
+              'addTrainingTab("video", "Video lernen")', 'action("Modellstatus")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
 assert 'compactLearningReport(label, prefsName, report)' in activity
@@ -43,11 +43,11 @@ for required in (
 ):
     assert required in activity, required
 
-# Research and image workers publish source names and download phases while running.
-assert 'zuletzt gefunden: $recentSources' in research_engine
-assert 'putString("last_source_title", recentSources)' in research_service
-assert 'putString("last_source_title", sourceTitle)' in image_service
-assert 'wird heruntergeladen: $sourceTitle' in image_service
+# Live tabs intentionally expose only file count, downloaded size and temporary cleanup.
+assert 'Zuletzt gefundene Quellen:' not in activity
+assert 'Aktivität:' not in activity
+assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val trainingTabs ='):activity.index('val studioPage =')]
+assert 'Feste Laufzeit: 5 Minuten' in activity
 # All three workers use one bounded, copyable report schema.
 for required in (
     'zypher_compact_report_v1',
