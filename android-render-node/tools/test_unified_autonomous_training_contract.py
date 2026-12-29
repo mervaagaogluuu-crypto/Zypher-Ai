@@ -96,7 +96,7 @@ def main() -> None:
         "generationReady",
         "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
     ), "autonomous image worker")
-    image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
+    image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
     assert "if (shouldStop()) throw InterruptedException" in image_download, "manual cancellation must still interrupt an active image download"
     # License metadata is provenance only, never a discovery or ingestion gate.
