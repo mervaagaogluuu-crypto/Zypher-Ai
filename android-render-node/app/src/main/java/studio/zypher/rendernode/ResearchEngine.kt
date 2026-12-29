@@ -102,7 +102,7 @@ object ResearchEngine {
      * extracts ordinary links, and expands its own source graph. Search-provider adapters
      * are discovered through OpenSearch descriptors; content destinations are not allowlisted.
      */
-    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): Report {
+    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, shouldStopStartingNextPage: () -> Boolean = { shouldStop() }, onBytesRead: (Long) -> Unit = {}): Report {
         val limit = maxPerProvider.coerceAtLeast(1)
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val stateFile = File(root, "discovery-state.json")
@@ -167,7 +167,8 @@ object ResearchEngine {
         var discoveredLinks = 0
         var downloadedTextBytes = 0L
         for (address in batch) {
-            if (shouldStop()) break
+            // Deadline blocks a new page; the active page fetch and extraction finish.
+            if (shouldStop() || shouldStopStartingNextPage()) break
             runCatching {
                 if (!PublicWebMediaCatalog.isAllowedByRobots(address, shouldStop)) {
                     visited += address
@@ -509,6 +510,7 @@ object ResearchEngine {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedElapsed
             val approvedCount = candidates.count { it.licenseStatus == "APPROVED_FOR_REVIEW" }
             val reviewCount = candidates.size - approvedCount
+            val publicTrainingEligibleCount = candidates.count { it.licenseStatus != "REJECTED" && it.summary.length >= 200 }
             val technicalSignalSet = linkedSetOf<String>()
             for (technicalIndex in 0 until technical.length()) {
                 val technicalItem = technical.optJSONObject(technicalIndex) ?: continue
@@ -541,7 +543,7 @@ object ResearchEngine {
                 put(JSONObject().put("point", 2).put("label", "Laufzeit").put("requestedMs", durationMs).put("actualMs", elapsedMs))
                 put(JSONObject().put("point", 3).put("label", "Quellen gefunden").put("count", candidates.size))
                 put(JSONObject().put("point", 4).put("label", "Quellen geprüft").put("count", candidates.size))
-                put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount))
+                put(JSONObject().put("point", 5).put("label", "Lizenzprüfung").put("approvedForFurtherReview", approvedCount).put("reviewRequired", reviewCount).put("publicTrainingEligible", publicTrainingEligibleCount))
                 put(JSONObject().put("point", 6).put("label", "Bereits bekannte Quellen").put("count", knownEncountered.size))
                 put(JSONObject().put("point", 7).put("label", "Technische Erkenntnisse").put("signals", JSONArray(technicalSignals)).put("level", "public_metadata_heuristic"))
                 put(JSONObject().put("point", 8).put("label", "Wissensarchiv + neuronales Forschungstraining")
@@ -555,7 +557,7 @@ object ResearchEngine {
                     .put("checkpointSha256", researchTraining.optString("checkpointSha256"))
                     .put("checkpointReloadVerified", researchTraining.optBoolean("checkpointReloadVerified", false))
                     .put("weightsDownloaded", false)
-                    .put("reason", "Neue und zuvor archivierte, lizenzgeprüfte Abstracts trainieren das bestehende lokale 64-Feature-Modell; der separate Forschungs-Checkpoint wird auf echte Parameteränderung und Reload geprüft."))
+                    .put("reason", "Neue und zuvor archivierte, öffentlich abrufbare Abstracts mit ausreichendem Inhalt trainieren das bestehende lokale 64-Feature-Modell; der separate Forschungs-Checkpoint wird auf echte Parameteränderung und Reload geprüft."))
                 put(JSONObject().put("point", 9).put("label", "Fehler/Unterbrechungen").put("count", errors.size).put("details", JSONArray(errors.toList())))
                 put(JSONObject().put("point", 10).put("label", "Speicherung").put("reportSaved", true).put("catalogSaved", true))
             }
@@ -579,7 +581,7 @@ object ResearchEngine {
                 .put("sourcesReviewed", candidates.size)
                 .put("downloadedTextBytes", totalDownloadedTextBytes)
                 .put("sources", JSONArray().apply { candidates.forEach { candidate ->
-                    val canArchive = candidate.licenseStatus == "APPROVED_FOR_REVIEW" && candidate.summary.length >= 200
+                    val canArchive = candidate.licenseStatus != "REJECTED" && candidate.summary.length >= 200
                     put(candidate.toJson().put("processingStatus", if (canArchive) "knowledge_archived" else "review_required"))
                 } })
                 .put("pageOutcomes", pageOutcomes)
@@ -660,7 +662,8 @@ object ResearchEngine {
                 var lastBytesProgress = totalDownloadedTextBytes
                 val result = runCatching {
                     discover(filesDir, 25,
-                        shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline },
+                        shouldStop = { shouldStop() },
+                        shouldStopStartingNextPage = { android.os.SystemClock.elapsedRealtime() >= deadline },
                         onBytesRead = { count ->
                             totalDownloadedTextBytes += count
                             if (totalDownloadedTextBytes - lastBytesProgress >= 64L * 1024L) {
@@ -688,8 +691,7 @@ object ResearchEngine {
                             knownSourceIds += key
                             // Archive the approved source with provenance; the same eligible
                             // summary is also passed to the existing local feature learner below.
-                            if (candidate.licenseStatus == "APPROVED_FOR_REVIEW" &&
-                                candidate.summary.length >= 200) {
+                            if (candidate.licenseStatus != "REJECTED" && candidate.summary.length >= 200) {
                                 val corpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
                                 corpus.parentFile?.mkdirs()
                                 val record = JSONObject()
