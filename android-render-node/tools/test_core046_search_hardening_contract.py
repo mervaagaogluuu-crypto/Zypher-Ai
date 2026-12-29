@@ -67,6 +67,10 @@ checks = {
         and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
     "image learning asks for another query batch after frontier exhaustion": 'discovery.remainingFrontier == 0) break' not in IMAGE
         and 'candidates = emptyList()' in IMAGE,
+    "all three learning areas support the selected 5-minute to 6-hour deadline": all(x in IMAGE + VIDEO + RESEARCH for x in (
+        "5L * 60_000L", "6L * 60L * 60L * 1000L"))
+        and '"run_duration_ms", safeDuration' in (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+        and "durationSlider" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
     "video connection opens honor cancellation and deadline": 'shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime }' in VIDEO,
     "live progress never exposes source titles, hosts, URLs or raw errors": all(x not in VIDEO for x in (
         'update("Video übersprungen", candidate.title',
