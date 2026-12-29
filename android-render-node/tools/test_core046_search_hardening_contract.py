@@ -24,7 +24,7 @@ checks = {
         'state.optJSONArray("searchProviders")', 'persistSearchProviders',
         'SearchProvider(id, template, descriptor)')),
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
-        'extractLinks(pageUrl, html)', 'normalizePublicUrl(resolved)',
+        'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
         'requirePublicHost(URI(normalized).host)')),
     "media candidate caps apply per crawl batch, not to the lifetime catalog": "newCandidatesAdded" in CATALOG
         and "if (found.size >= maxCandidates)" not in CATALOG,
