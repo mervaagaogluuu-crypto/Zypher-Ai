@@ -150,9 +150,11 @@ internal class AutonomousImageTrainingService : Service() {
                     .putInt("images_failed", failures)
                     .apply()
             }
+            var nextCandidateIndex = 0
             for ((index, page) in candidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
+                nextCandidateIndex = index + 1
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) {
                     skipped++
@@ -251,6 +253,19 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 publishProgress(index)
             }
+            // Preserve every discovered candidate in the run report, including sources
+            // that were not attempted because the deadline, cancellation or storage guard fired.
+            for (index in nextCandidateIndex until candidates.size) {
+                val page = candidates[index]
+                reports.put(JSONObject().put("outcome", "not_attempted")
+                    .put("title", page.optString("title"))
+                    .put("sourcePage", page.optString("sourcePage"))
+                    .put("reason", when {
+                        cancelled.get() -> "Lauf manuell gestoppt"
+                        android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
+                        else -> "Sicherheits- oder Speichergrenze erreicht"
+                    }))
+            }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
                 .apply()
@@ -271,6 +286,9 @@ internal class AutonomousImageTrainingService : Service() {
                 discovery.rateLimited -> "partial"
                 else -> "completed_without_learning"
             }
+            val candidateOutcomesRecorded = (0 until reports.length()).count {
+                reports.optJSONObject(it)?.has("outcome") == true
+            }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
                 .put("discoveryPagesVisited", discovery.pagesVisited)
@@ -279,7 +297,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryRateLimited", discovery.rateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("candidatesFound", candidates.size)
-                .put("candidateOutcomesRecorded", reports.length())
+                .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
                 .put("optimizerUpdates", totalOptimizerUpdates)
