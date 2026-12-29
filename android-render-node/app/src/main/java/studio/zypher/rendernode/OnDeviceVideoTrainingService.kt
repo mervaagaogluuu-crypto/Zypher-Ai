@@ -192,7 +192,7 @@ class OnDeviceVideoTrainingService : Service() {
                 val clipId = videoPath.removeSuffix("/animation.mp4").substringAfterLast('/')
                 if (completedIds.contains(clipId)) continue
 
-                update("Clip wird lokal zwischengespeichert", "${position + 1} von ${videos.size} · Lizenz und Provenienz werden geprüft · $clipId", 2, "running")
+                update("Clip wird lokal zwischengespeichert", "${position + 1} von ${videos.size} · Lizenz und Provenienz werden geprüft.", 2, "running")
                 val metadataPath = videoPath.removeSuffix("animation.mp4") + "metadata.json"
                 val metadata = fetchMetadata(metadataPath)
                 val effectiveLicense = validateRights(metadata, datasetRights.license)
@@ -849,7 +849,7 @@ class OnDeviceVideoTrainingService : Service() {
                     lastFailure = "Katalogquelle vorübergehend gedrosselt: $message"
                     prefs.edit().putString("last_error", lastFailure)
                         .putLong("last_error_at", System.currentTimeMillis()).apply()
-                    update("Videokatalog vorübergehend gedrosselt", lastFailure, 10, "running")
+                    update("Videokatalog vorübergehend gedrosselt", "Der Suchdienst drosselt Anfragen vorübergehend. Zypher respektiert die Wartezeit.", 10, "running")
                     break
                 }
                 throw error
@@ -875,7 +875,7 @@ class OnDeviceVideoTrainingService : Service() {
             if (discovery.rateLimited) {
                 sourceRateLimited = true
                 lastFailure = "Öffentliche Quelle drosselt Zypher; die gespeicherte Frontier bleibt für den nächsten Lauf erhalten."
-                update("Videoquelle vorübergehend gedrosselt", lastFailure, 10, "running")
+                update("Videoquelle vorübergehend gedrosselt", "Eine öffentliche Quelle ist vorübergehend nicht verfügbar. Zypher setzt die Suche später fort.", 10, "running")
                 break
             }
             if (discovery.bootstrapRequired) {
@@ -930,7 +930,7 @@ class OnDeviceVideoTrainingService : Service() {
                         sourceRateLimited = true
                         lastFailure = "HTTP 429/503 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
                         recordCandidateOutcome(candidate, "deferred", lastFailure)
-                        update("Videoquelle vorübergehend gedrosselt", candidate.title + " · " + lastFailure, 10, "running")
+                        update("Videoquelle vorübergehend gedrosselt", "Eine öffentliche Quelle ist vorübergehend nicht verfügbar. Zypher setzt die Suche später fort.", 10, "running")
                         break
                     }
                     failed++
@@ -969,7 +969,7 @@ class OnDeviceVideoTrainingService : Service() {
                     while (failures.length() > 50) failures.remove(0)
                     prefs.edit().putString("web_catalog_failures", failures.toString())
                         .putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
-                    update("Video übersprungen", candidate.title + " · " + (if (permanent) "dauerhaft ausgeschlossen" else "erneuter Versuch möglich") + " · " + lastFailure.take(180), 10, "running")
+                    update("Video übersprungen", if (permanent) "Ein Kandidat wurde nach der technischen Prüfung ausgeschlossen." else "Ein Kandidat konnte nicht verarbeitet werden; ein späterer Versuch bleibt möglich.", 10, "running")
                 }
             }
             // An exhausted frontier is a cue to request the next persisted search batch,
@@ -1451,7 +1451,7 @@ class OnDeviceVideoTrainingService : Service() {
     private fun processPublicWebVideo(rawUrl: String, testMode: Boolean, catalogCandidate: WebVideoCatalog.Candidate? = null, allowMobileData: Boolean = false): String {
         if (!testMode && catalogCandidate == null) throw IllegalStateException("Direkte Webvideo-URLs dürfen nur im TESTMODUS verarbeitet werden.")
         saveWebSourceContext(catalogCandidate, rawUrl)
-        update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle: ${catalogCandidate?.source ?: "Direkter Import"} · ${catalogCandidate?.title ?: safeDisplayUrl(rawUrl)} · prüfe URL und Gerätespeicher.", 1, "running")
+        update("Öffentliche Webvideo-Quelle wird geprüft", "Öffentliche Adresse und Gerätespeicher werden geprüft.", 1, "running")
         checkLocalVideoStorage()
         // Re-check the active transport immediately before each autonomous download.
         // This prevents a Wi-Fi-to-cellular handover from bypassing the run's explicit consent.
@@ -1481,7 +1481,7 @@ class OnDeviceVideoTrainingService : Service() {
             .putString("last_download_exception", "")
             .apply()
         return try {
-            update("Webvideo wird heruntergeladen", "Quelle: $host · maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
+            update("Webvideo wird heruntergeladen", "Maximal ${maxDownloadBytes / (1024L * 1024L)} MB · temporärer Gerätespeicher.", 5, "running")
             val resumeOffset = if (partial.isFile) partial.length() else 0L
             val connection = openVideoConnectionWithRetry(rawUrl, resumeOffset)
             try {
@@ -1558,7 +1558,7 @@ class OnDeviceVideoTrainingService : Service() {
                             prefs.edit().putLong("last_download_bytes", resumeOffset + total).apply()
                             val progress = if (declared > 0L) (5 + ((resumeOffset + total) * 65L / declared).toInt()).coerceIn(5, 70) else 5
                             if (total == count.toLong() || total % (4L * 1024L * 1024L) < count) {
-                                update("Webvideo wird heruntergeladen", "${total / (1024 * 1024)} MB empfangen · $host", progress, "running")
+                                update("Webvideo wird heruntergeladen", "${total / (1024 * 1024)} MB empfangen.", progress, "running")
                             }
                         }
                         output.fd.sync()
@@ -1584,7 +1584,7 @@ class OnDeviceVideoTrainingService : Service() {
                     throw IllegalStateException("$reason Quelle: ${catalogCandidate?.source ?: host}.")
                 }
                 persistVideoFormatProbe(formatProbe, catalogCandidate, "inspected", contentSha256)
-                update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · Quelle ${catalogCandidate?.source ?: host} · SHA-256 wird geprüft.", 72, "running")
+                update("Webvideo lokal empfangen", "${downloaded.length() / (1024 * 1024)} MB · ${detectedContainer} · SHA-256 wird geprüft.", 72, "running")
             } finally {
                 disconnectConnection(connection)
             }
