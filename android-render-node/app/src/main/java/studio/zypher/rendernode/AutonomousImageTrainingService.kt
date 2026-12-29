@@ -711,14 +711,16 @@ internal class AutonomousImageTrainingService : Service() {
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
             val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
-            val unsupportedMime = mime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
+            val sourceMime = expectedMime.substringBefore(";").trim().lowercase(Locale.ROOT)
+            val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
+            val effectiveMime = if (genericMime && sourceMime.startsWith("image/")) sourceMime else mime
+            val unsupportedMime = effectiveMime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
             if (unsupportedMime || extension == "svg") {
-                throw SkippedImageException("Nicht unterstütztes Bildformat: ${mime.ifBlank { extension }}.")
+                throw SkippedImageException("Nicht unterstütztes Bildformat: ${effectiveMime.ifBlank { extension }}.")
             }
             val rasterExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif")
-            val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
-            if (!mime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
-                throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}).")
+            if (!effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
+                throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}, Quell-MIME: ${sourceMime.ifBlank { "unbekannt" }}, URL-Endung: ${extension.ifBlank { "unbekannt" }}).")
             }
             val maxImage = maxImageBytes
             if (declared > maxImage) throw SkippedImageException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
