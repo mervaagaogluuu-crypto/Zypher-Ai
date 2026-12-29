@@ -10,12 +10,25 @@ research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
-    "user can manage public HTTPS bootstrap URLs from the Training screen":
-        "ÖFFENTLICHE STARTQUELLEN VERWALTEN" in activity
-        and "PublicWebMediaCatalog.loadSeeds(filesDir)" in activity
-        and "PublicWebMediaCatalog.saveSeeds(filesDir" in activity,
-    "bootstrap URLs are normalized, deduplicated and bounded":
-        "normalizePublicUrl(it)" in catalog and ".distinct().take(50)" in catalog,
+    "training screen exposes source history instead of manual seed configuration":
+        "QUELLEN & LERNVERLAUF ANZEIGEN" in activity
+        and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
+        and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
+        and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
+    "bootstrap discovery uses separate thematic query plans and multiple public search engines":
+        '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and '"generative AI research papers model architecture"' in catalog
+        and 'listOf("DuckDuckGo", "Bing")' in catalog
+        and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
+        and "extractSearchResultUrls(html, engine)" in catalog,
+    "search queries and result counts persist independently per worker":
+        'public-web-bootstrap-$searchProfile-state.json' in catalog
+        and '"searchHistory"' in catalog and '"resultCount"' in catalog
+        and '"lastQuery"' in catalog and '"lastEngine"' in catalog,
+    "legacy user seed storage and Common Crawl wildcard bootstrap are removed":
+        "start-urls.txt" not in catalog and "loadSeeds(filesDir)" not in catalog
+        and "saveSeeds(filesDir" not in catalog
+        and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
     "image and video discovery use independent media-specific open-index profiles":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and 'val mimeFilter = when (searchProfile)' in catalog
@@ -35,10 +48,9 @@ checks = {
         "discovery.rateLimited" in video and "discovery.bootstrapRequired" in video,
     "video learning exits when its durable frontier is exhausted":
         "discovery.remainingFrontier == 0" in video,
-    "research bootstraps from the same user-managed seed list":
-        "PublicWebMediaCatalog.loadSeeds(filesDir)" in research,
-    "all three discovery workers share the same provider-neutral seed store":
-        'File(directory, "start-urls.txt")' in catalog,
+    "research uses its independent thematic search profile":
+        'searchProfile = "research"' in research
+        and "PublicWebMediaCatalog.discoverBootstrapUrls" in research,
     "unknown or restrictive license metadata is retained without gating public discovery":
         "isReusableLicense(" not in catalog
         and "found.putIfAbsent(item.mediaUrl, item)" in catalog
@@ -84,9 +96,9 @@ checks = {
         "There is deliberately no cumulative run-wide byte allowance." in
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
-    "image crawler bootstraps directly from its own image-only index profile":
+    "image and video crawlers bootstrap from their own independent query profiles":
         'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
-        and '"images" -> "image/"' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
