@@ -455,7 +455,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("researchReportEmbeddedRunId", researchReportCandidate.optString("runId"))
                 .put("researchBootstrapRequired", researchReport.optBoolean("bootstrapRequired", false))
                 .put("researchProviderDiagnostics", researchReport.optJSONArray("providerDiagnostics") ?: JSONArray())
-                .put("videoReportAvailable", video.getString("autonomous_training_latest_report", "").isNotBlank())
+                .put("videoReportAvailable", (video.getString("autonomous_training_latest_report", "") ?: "").isNotBlank())
                 .put("videoReportMatchedRunId", videoReportMatched)
                 .put("videoReportEmbeddedRunId", latestVideoReportCandidate.optString("run_id"))
                 .put("workerRunIds", JSONObject()
