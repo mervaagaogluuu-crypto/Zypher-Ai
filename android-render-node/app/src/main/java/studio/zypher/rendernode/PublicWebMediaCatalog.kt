@@ -90,31 +90,6 @@ internal object PublicWebMediaCatalog {
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
 
-    fun saveSeeds(filesDir: File, raw: String): Int {
-        val seeds = raw.lineSequence().map { it.trim() }.filter { it.isNotBlank() }
-            .map { normalizePublicUrl(it) ?: throw IllegalArgumentException("Ungültige Start-URL: $it. Erlaubt sind öffentliche HTTPS-URLs ohne Zugangsdaten.") }
-            .distinct().take(50).toList()
-        val directory = File(filesDir, "zypher-sources").apply { mkdirs() }
-        val file = File(directory, "start-urls.txt")
-        val atomic = AtomicFile(file)
-        var stream: java.io.FileOutputStream? = null
-        try {
-            stream = atomic.startWrite()
-            stream.write(seeds.joinToString("\n").toByteArray(StandardCharsets.UTF_8))
-            atomic.finishWrite(stream)
-        } catch (error: Throwable) {
-            if (stream != null) atomic.failWrite(stream)
-            throw error
-        }
-        return seeds.size
-    }
-
-    fun loadSeeds(filesDir: File): List<String> {
-        val file = File(filesDir, "zypher-sources/start-urls.txt")
-        if (!file.isFile) return emptyList()
-        return file.readLines(StandardCharsets.UTF_8).mapNotNull(::normalizePublicUrl).distinct().take(50)
-    }
-
     /**
      * Query-driven public-web discovery. Search engines are indexes only; every
      * returned content URL is fetched later through the pinned, robots-aware crawler.
@@ -211,7 +186,7 @@ internal object PublicWebMediaCatalog {
             .put("lastQuery", selectedQuery).put("lastEngine", selectedEngine)
             .put("queryCursor", resultPage)
             .put("cachedUrls", JSONArray().apply { urls.forEach { put(it) } })
-            .put("cachedOffset", offset + take.size)
+            .put("cachedOffset", take.size)
             .put("lastResultCount", urls.size)
             .put("searchHistory", trimJsonArray(history, 200))
             .put("lastError", "").put("updatedAtEpochMs", System.currentTimeMillis())
@@ -246,58 +221,6 @@ internal object PublicWebMediaCatalog {
     private fun trimJsonArray(source: JSONArray, maxItems: Int): JSONArray {
         val start = (source.length() - maxItems).coerceAtLeast(0)
         return JSONArray().apply { for (index in start until source.length()) put(source.opt(index)) }
-    }
-
-    /**
-     * Reuse URLs already discovered by the independent research crawler when no
-     * user-managed media seeds exist. This is a dynamic hand-off from Zypher's
-     * own persisted public-web graph, not a hardcoded provider or topic list.
-     */
-    private fun loadSiblingMediaBootstrapSeeds(filesDir: File, kind: String): List<String> {
-        val siblingKind = if (kind == "images") "videos" else "images"
-        val root = File(filesDir, "zypher-sources")
-        val urls = linkedSetOf<String>()
-        val catalog = File(root, siblingKind + "-catalog-v2.json")
-        if (catalog.isFile) runCatching {
-            val items = JSONArray(catalog.readText(StandardCharsets.UTF_8))
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
-                normalizePublicUrl(item.optString("pageUrl"))?.let { urls += it }
-                if (urls.size >= 50) break
-            }
-        }
-        val frontier = File(root, siblingKind + "-frontier.json")
-        if (urls.size < 50 && frontier.isFile) runCatching {
-            val items = JSONArray(frontier.readText(StandardCharsets.UTF_8))
-            for (index in 0 until items.length()) {
-                normalizePublicUrl(items.optString(index))?.let { urls += it }
-                if (urls.size >= 50) break
-            }
-        }
-        return urls.toList()
-    }
-    private fun loadResearchBootstrapSeeds(filesDir: File): List<String> {
-        val researchRoot = File(filesDir, "zypher-research")
-        val urls = linkedSetOf<String>()
-        val catalogFile = File(researchRoot, "research-catalog.json")
-        if (catalogFile.isFile) runCatching {
-            val candidates = JSONObject(catalogFile.readText(StandardCharsets.UTF_8))
-                .optJSONArray("candidates") ?: JSONArray()
-            for (index in 0 until candidates.length()) {
-                val item = candidates.optJSONObject(index) ?: continue
-                normalizePublicUrl(item.optString("url"))?.let { urls += it }
-                if (urls.size >= 50) break
-            }
-        }
-        val frontierFile = File(researchRoot, "discovery-frontier.json")
-        if (urls.size < 50 && frontierFile.isFile) runCatching {
-            val frontier = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
-            for (index in 0 until frontier.length()) {
-                normalizePublicUrl(frontier.optString(index))?.let { urls += it }
-                if (urls.size >= 50) break
-            }
-        }
-        return urls.toList()
     }
 
     fun cancelActiveRequests() {
