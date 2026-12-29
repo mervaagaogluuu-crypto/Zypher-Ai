@@ -322,7 +322,8 @@ class MainActivity : Activity() {
         val status: TextView,
         val elapsed: TextView,
         val progress: ProgressBar,
-        val details: TextView
+        val details: TextView,
+        val stop: Button
     )
     private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
@@ -620,47 +621,38 @@ class MainActivity : Activity() {
         fun update(key: String, prefs: android.content.SharedPreferences, details: String) {
             val views = workerDashboardViews[key] ?: return
             val state = prefs.getString("status", "idle") ?: "idle"
+            val active = state in setOf("starting", "running", "cancelling", "stopping")
+            val startedAt = prefs.getLong("run_started_elapsed_ms", prefs.getLong("started_at_elapsed_ms", 0L))
+            val finishedAt = prefs.getLong("run_finished_elapsed_ms", prefs.getLong("finished_at_elapsed_ms", 0L))
+            val elapsedMs = when {
+                startedAt <= 0L -> 0L
+                active -> (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                finishedAt >= startedAt -> finishedAt - startedAt
+                else -> 0L
+            }
+            val totalSeconds = elapsedMs / 1000L
+            val timerText = String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
             views.status.text = "Status: " + stateLabel(state)
-            views.elapsed.text = "Laufzeit: " + elapsed(prefs)
-            views.progress.progress = prefs.getInt("progress", 0).coerceIn(0, 100)
+            views.elapsed.text = "Laufzeit: $timerText / 05:00"
+            views.progress.progress = ((elapsedMs * 100L) / 300_000L).toInt().coerceIn(0, 100)
             views.details.text = details
+            views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
 
         val unifiedDownloads = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val videoBytes = unifiedDownloads.getLong("downloaded_media_bytes_video", 0L)
         val imageBytes = unifiedDownloads.getLong("downloaded_media_bytes_image", 0L)
-        val videoDetails = buildString {
-            append("Quellen: ").append(video.getInt("autonomous_videos_trained", 0)).append(" gelernt · ")
-                .append(video.getInt("autonomous_videos_skipped", 0)).append(" übersprungen · ")
-                .append(video.getInt("autonomous_videos_failed", 0)).append(" Fehler\n")
-            append("Datenmenge: ").append(mb(videoBytes)).append("\n")
-            append("Temporär: ").append(video.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
-                .append(mb(video.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
-                .append(video.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
-            val error = video.getString("last_cleanup_error", "").orEmpty()
-            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
-        }
-        val imageDetails = buildString {
-            append("Quellen: ").append(image.getInt("images_candidates_found", 0)).append(" gefunden · ")
-                .append(image.getInt("images_processed", 0)).append(" verarbeitet · ")
-                .append(image.getInt("images_skipped", 0)).append(" übersprungen · ")
-                .append(image.getInt("images_failed", 0)).append(" Fehler\n")
-            append("Datenmenge: ").append(mb(imageBytes)).append("\n")
-            append("Temporär: ").append(image.getInt("last_cleanup_files", 0)).append(" Dateien gelöscht · ")
-                .append(mb(image.getLong("last_cleanup_bytes", 0L))).append(" freigegeben · ")
-                .append(image.getInt("last_cleanup_remaining_files", -1).let { if (it < 0) "unbekannt" else "$it verbleibend" })
-            val error = image.getString("last_cleanup_error", "").orEmpty()
-            if (error.isNotBlank()) append("\nBereinigungsfehler: ").append(error)
-        }
-        val researchDetails = buildString {
-            append("Quellen: ").append(research.getInt("sources_found", 0)).append(" gefunden · ")
-                .append(research.getInt("sources_reviewed", 0)).append(" geprüft · ")
-                .append(research.getInt("sources_rejected", 0)).append(" abgelehnt/übersprungen\n")
-            append("Datenmenge: ").append(mb(research.getLong("downloaded_bytes", 0L))).append("\n")
-            append("Temporäre Mediendateien: nicht vorgesehen")
-            val message = research.getString("message", "").orEmpty()
-            if (message.isNotBlank()) append("\nAktuell: ").append(message)
-        }
+        fun fileCount(prefs: android.content.SharedPreferences, key: String, fallback: Int = 0): Int =
+            prefs.getInt(key, fallback).coerceAtLeast(0)
+        fun cleanupLine(prefs: android.content.SharedPreferences): String =
+            "Temporär gelöscht: ${prefs.getInt("last_cleanup_files", 0)} Dateien · ${mb(prefs.getLong("last_cleanup_bytes", 0L))}"
+        val videoFiles = video.getInt("catalog_candidates_found",
+            video.getInt("autonomous_videos_trained", 0) + video.getInt("autonomous_videos_skipped", 0) + video.getInt("autonomous_videos_failed", 0))
+        val imageFiles = fileCount(image, "images_candidates_found", image.getInt("images_processed", 0) + image.getInt("images_skipped", 0) + image.getInt("images_failed", 0))
+        val researchFiles = fileCount(research, "sources_found", 0)
+        val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
+        val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
+        val researchDetails = "Dateien: $researchFiles\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
@@ -1025,7 +1017,7 @@ class MainActivity : Activity() {
             panel.addView(stopButton)
             page.addView(panel)
             trainingTabPages[key] = page
-            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView)
+            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton)
             trainingTabHost.addView(page, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
