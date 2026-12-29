@@ -67,8 +67,9 @@ checks = {
     "image deadline does not interrupt an active media download": (
         "downloadImage(" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
         and "shouldStop = { cancelled.get() }" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
-        and "if (shouldStop())" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun readText(", 1)[0]
-        and "elapsedRealtime() >= deadline" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun readText(", 1)[0]
+        and "if (shouldStop())" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImageAttempt(", 1)[1].split("private fun readText(", 1)[0]
+        and "elapsedRealtime() >= deadline" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImageAttempt(", 1)[1].split("private fun readText(", 1)[0]
+        and "error.status == 429" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun downloadImageAttempt(", 1)[0]
     ),
     "video deadline does not interrupt active download or clip processing": all(token in (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8") for token in ("shouldStop = { cancelled.get() }", "if (cancelled.get()) throw InterruptedException(\"Webvideo-Download pausiert\")")) and "if (SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) throw LearningTimeExpiredException()" not in (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8"),
     "publicly reachable summaries remain eligible while license review stays visible": "candidate.licenseStatus != \"REJECTED\" && candidate.summary.length >= 200" in source and "if (summaryLongEnough) researchTrainingEligible++" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
