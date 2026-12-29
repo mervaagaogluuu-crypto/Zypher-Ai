@@ -128,9 +128,9 @@ checks = {
             'val downloadProgressView = if (key == "images")',
             'views.activity?.text = currentImageLine',
             'views.downloadProgress?.apply',
-            '"Quelle $currentImageIndex / $currentImageTotal"',
-            '"Optimizer-Updates: $imageOptimizerUpdates"',
-            '"Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount"',
+            '"Quelle $currentImageIndex / $currentImageTotal:"',
+            'Optimizer-Updates: $imageOptimizerUpdates',
+            'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
         )),
     "image and video limits are per-file and scale from 100 MiB to 2 GiB":
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
