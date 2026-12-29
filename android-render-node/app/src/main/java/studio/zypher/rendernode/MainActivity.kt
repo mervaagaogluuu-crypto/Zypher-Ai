@@ -797,8 +797,14 @@ class MainActivity : Activity() {
             .append("Suchseiten: ").append(videoReport.optInt("catalog_search_pages", videoPrefs.getInt("autonomous_catalog_search_pages", 0)))
             .append(" · Downloads: ").append(videoReport.optInt("download_attempts", videoPrefs.getInt("autonomous_download_attempts", 0))).append("\n")
         appendDiscoveryLog(out, "videos", "Videolernen")
+        appendEntries(out, array(videoReport, "candidate_outcomes"), "Noch keine Video-Kandidatenereignisse protokolliert.")
+        out.append("Video-Bereinigung: ")
+            .append(videoReport.optString("temporary_cleanup_status", "nicht im Bericht"))
+            .append(" · gelöscht: ").append(videoReport.optInt("temporary_files_deleted", 0))
+            .append(" · freigegeben: ").append(String.format(Locale.ROOT, "%.2f MB", videoReport.optLong("temporary_bytes_freed", 0L) / (1024.0 * 1024.0)))
+            .append(" · verbleibend: ").append(videoReport.optInt("temporary_files_remaining", -1)).append("\\n")
         val videoRecords = runCatching { JSONArray(videoPrefs.getString("web_catalog_records", "[]") ?: "[]") }.getOrElse { JSONArray() }
-        appendEntries(out, videoRecords, "Noch keine Videoquellen protokolliert.")
+        appendEntries(out, videoRecords, "Noch keine dauerhaft gespeicherten Video-Lernnachweise.")
         val videoFailures = array(videoReport, "failure_details")
         if (videoFailures.length() > 0) {
             out.append("Video-Fehler\n")
