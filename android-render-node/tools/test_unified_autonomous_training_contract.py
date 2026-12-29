@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app/src/main/java/studio/zypher/rendernode"
 COORDINATOR = (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
 IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+CATALOG = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
@@ -52,7 +53,7 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,",
         "shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline }",
         "while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline",
         "attemptedUrls",
@@ -77,6 +78,14 @@ def main() -> None:
         '"attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty()',
         "discovery.linksQueued",
         "discovery.bootstrapRequired",
+        "excludedMediaUrls = attemptedUrls",
+        "current_image_download_percent",
+        "current_image_downloaded_bytes",
+        "current_image_expected_bytes",
+        "current_image_download_status",
+        "onProgress = { downloaded, expected ->",
+        "SkippedImageException",
+        "Bild wird analysiert und dekodiert",
         "discovery.rateLimited",
         "totalCandidatesFound",
         "discovery.errors.forEach",
@@ -134,6 +143,13 @@ def main() -> None:
         "ccLicenseUrlMatches",
     ):
         assert obsolete_license_gate not in IMAGE, obsolete_license_gate
+    require(CATALOG, (
+        'fun discoverImages(',
+        'maxCandidates: Int = 1',
+        'pageBudget = 1, mediaKind = "image"',
+        '.take(maxCandidates.coerceAtLeast(1))',
+        'it.mediaUrl !in excludedMediaUrls',
+    ), "one-at-a-time image catalog discovery")
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
@@ -212,6 +228,8 @@ def main() -> None:
         '"auflösung"',
         '"parameter_geaendert_max_pro_bild"',
         'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
+        '"Aktuelles Bild: $currentImageTitle · Download $currentImagePercent %',
+        'image.getInt("current_image_download_percent", -1)',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",
