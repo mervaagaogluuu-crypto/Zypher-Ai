@@ -16,9 +16,10 @@ checks = {
     "query queue and deduplication survive process restarts": all(x in CATALOG for x in (
         '"pendingQueries"', '"seenQueries"', '"generatedQueryOrdinal"', '"queryCursor"',
         'writeAtomic(stateFile, state.toString(2))')),
-    "queries expand from learned titles and page summaries": all(x in CATALOG for x in (
+    "queries expand from learned titles, summaries, metadata and phrase context": all(x in CATALOG for x in (
         'val learned = linkedSetOf<String>()', 'item.optString("title")',
-        'item.optString("summary")', 'learned.forEach', 'new approach'))
+        'item.optString("summary")', 'item.optString("creator")', 'item.optString("category")',
+        'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
     "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
         "unwrapSearchRedirect(absolute, searchHost)", "private fun unwrapSearchRedirect(",
