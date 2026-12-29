@@ -79,7 +79,7 @@ for required in (
     'else compactLearningReport(label, prefsName, fullReport)',
     'latest_report_path',
 
-    'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
+    'Quelldetails kopiert (max. 2.400 Zeichen).',
     '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)',
     '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
