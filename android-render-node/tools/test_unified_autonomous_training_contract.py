@@ -51,7 +51,7 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500)",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })",
         "LicenseShortName",
         "Search indexes supply entry points; the crawler validates every content URL.",
         "Discover from the independent thematic public-web query profile.",

@@ -96,7 +96,12 @@ internal object PublicWebMediaCatalog {
      * Each worker owns its own query cursor, engine history and durable result cache.
      */
     @Synchronized
-    fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research"): BootstrapResult {
+    fun discoverBootstrapUrls(
+        filesDir: File,
+        maxUrls: Int = 100,
+        searchProfile: String = "research",
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): BootstrapResult {
         require(searchProfile in setOf("research", "images", "videos"))
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
@@ -106,9 +111,10 @@ internal object PublicWebMediaCatalog {
         var urls = (offset until cached.length()).mapNotNull { normalizePublicUrl(cached.optString(it)) }
         var selectedQuery = state.optString("lastQuery", "")
         var selectedEngine = state.optString("lastEngine", "")
-        var resultPage = state.optInt("queryCursor", 0).coerceAtLeast(0)
+        var resultPage = state.optLong("queryCursor", 0L).coerceAtLeast(0L)
         var failure = ""
-        val queryPlans = when (searchProfile) {
+
+        val seedQueries = when (searchProfile) {
             "images" -> listOf(
                 "AI generated images gallery generative art examples",
                 "text to image AI generated artwork gallery",
@@ -150,56 +156,86 @@ internal object PublicWebMediaCatalog {
                 "generative model training stability loss functions"
             )
         }
-        val engines = listOf("DuckDuckGo", "Bing")
-        val history = state.optJSONArray("searchHistory") ?: JSONArray()
-        if (urls.isEmpty()) {
-            val attempts = minOf(queryPlans.size * engines.size, 10)
-            for (attempt in 0 until attempts) {
-                val cursor = resultPage % (queryPlans.size * engines.size)
-                val query = queryPlans[cursor / engines.size]
-                val engine = engines[cursor % engines.size]
-                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                val searchUrl = if (engine == "DuckDuckGo")
-                    "https://html.duckduckgo.com/html/?q=$encoded"
-                else "https://www.bing.com/search?q=$encoded&count=50"
-                try {
-                    val html = fetchText(searchUrl, checkRobots = true)
-                        ?: throw IOException("$engine lieferte keine HTML-Suchergebnisse.")
-                    val found = extractSearchResultUrls(html, engine)
-                    history.put(JSONObject()
-                        .put("query", query).put("engine", engine)
-                        .put("searchUrl", searchUrl).put("resultCount", found.size)
-                        .put("timestampEpochMs", System.currentTimeMillis())
-                        .put("status", if (found.isEmpty()) "empty" else "success"))
-                    if (found.isNotEmpty()) {
-                        selectedQuery = query
-                        selectedEngine = engine
-                        resultPage = (cursor + 1) % (queryPlans.size * engines.size)
-                        urls = found
-                        break
-                    }
-                    resultPage = (cursor + 1) % (queryPlans.size * engines.size)
-                    failure = "$engine fand keine verwertbaren öffentlichen HTTPS-Ergebnisse für: $query"
-                } catch (error: Throwable) {
-                    failure = "$engine · $query: " + (error.message ?: error.javaClass.simpleName).take(180)
-                    history.put(JSONObject()
-                        .put("query", query).put("engine", engine)
-                        .put("searchUrl", searchUrl).put("resultCount", 0)
-                        .put("timestampEpochMs", System.currentTimeMillis())
-                        .put("status", "error").put("error", failure))
-                    resultPage = (cursor + 1) % (queryPlans.size * engines.size)
-                    if (failure.contains("429") || failure.contains("503")) break
+
+        // Grow the query pool from titles already discovered by this worker.
+        // These are content-derived topics, not a list of privileged websites.
+        val learnedQueries = linkedSetOf<String>()
+        val catalogNames = listOf("$searchProfile-catalog-v2.json", "research-catalog.json")
+        catalogNames.forEach { name ->
+            val file = File(if (name == "research-catalog.json") File(filesDir, "zypher-research") else root, name)
+            runCatching {
+                val json = if (name == "research-catalog.json") JSONObject(file.readText(StandardCharsets.UTF_8)).optJSONArray("candidates")
+                    else JSONArray(file.readText(StandardCharsets.UTF_8))
+                for (i in 0 until (json?.length() ?: 0)) {
+                    val item = json?.optJSONObject(i) ?: continue
+                    val title = item.optString("title").trim()
+                    if (title.length >= 12) learnedQueries += title.take(180)
                 }
             }
         }
+        val querySeeds = (seedQueries + learnedQueries).distinct()
+        val queryModifiers = listOf(
+            "examples", "dataset", "research", "technical report", "source code",
+            "benchmark", "tutorial", "implementation", "open access", "case study",
+            "recent developments", "method comparison", "public collection"
+        )
+        val engines = listOf("DuckDuckGo", "Bing")
+        val history = state.optJSONArray("searchHistory") ?: JSONArray()
+
+        // There is deliberately no per-run search-attempt ceiling. The cursor is
+        // durable and monotonically advances; the worker's stop/deadline callback,
+        // device/network safety and remote rate limits are the natural boundaries.
+        while (urls.isEmpty() && !shouldStop()) {
+            val queryOrdinal = resultPage / engines.size
+            val baseIndex = (queryOrdinal % querySeeds.size).toInt()
+            val generation = queryOrdinal / querySeeds.size
+            val modifier = queryModifiers[(generation % queryModifiers.size).toInt()]
+            val generationSuffix = if (generation < queryModifiers.size) "" else " related topic ${generation / queryModifiers.size}"
+            val query = "${querySeeds[baseIndex]} $modifier$generationSuffix"
+            val engine = engines[(resultPage % engines.size).toInt()]
+            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+            val searchUrl = if (engine == "DuckDuckGo")
+                "https://html.duckduckgo.com/html/?q=$encoded"
+            else "https://www.bing.com/search?q=$encoded&count=50"
+            try {
+                val html = fetchText(searchUrl, checkRobots = true)
+                    ?: throw IOException("$engine lieferte keine HTML-Suchergebnisse.")
+                val found = extractSearchResultUrls(html, engine)
+                history.put(JSONObject()
+                    .put("query", query).put("engine", engine)
+                    .put("searchUrl", searchUrl).put("resultCount", found.size)
+                    .put("timestampEpochMs", System.currentTimeMillis())
+                    .put("status", if (found.isEmpty()) "empty" else "success"))
+                resultPage++
+                if (found.isNotEmpty()) {
+                    selectedQuery = query
+                    selectedEngine = engine
+                    urls = found
+                } else {
+                    failure = "$engine fand keine verwertbaren öffentlichen HTTPS-Ergebnisse für: $query"
+                }
+            } catch (error: Throwable) {
+                if (error is InterruptedException || shouldStop()) break
+                failure = "$engine · $query: " + (error.message ?: error.javaClass.simpleName).take(180)
+                history.put(JSONObject()
+                    .put("query", query).put("engine", engine)
+                    .put("searchUrl", searchUrl).put("resultCount", 0)
+                    .put("timestampEpochMs", System.currentTimeMillis())
+                    .put("status", "error").put("error", failure))
+                resultPage++
+                // Respect provider throttling; never evade 429/503 by rotating identities.
+                if (failure.contains("429") || failure.contains("503")) break
+            }
+        }
+
         if (urls.isEmpty()) {
             state.put("queryCursor", resultPage)
                 .put("searchHistory", trimJsonArray(history, 200))
-                .put("lastError", failure)
+                .put("lastError", if (shouldStop()) "Suche durch Laufzeitende oder Nutzerabbruch beendet." else failure)
                 .put("updatedAtEpochMs", System.currentTimeMillis())
             writeAtomic(stateFile, state.toString(2))
             return BootstrapResult(emptyList(), selectedEngine, -1,
-                failure.ifBlank { "Die öffentlichen Suchdienste lieferten keine verwertbaren Ergebnisse." },
+                failure.ifBlank { "Die Suche wurde beendet, bevor verwertbare öffentliche Ergebnisse vorlagen." },
                 selectedQuery, 0)
         }
         val take = urls.distinct().take(maxUrls.coerceIn(1, 500))
@@ -212,7 +248,7 @@ internal object PublicWebMediaCatalog {
             .put("searchHistory", trimJsonArray(history, 200))
             .put("lastError", "").put("updatedAtEpochMs", System.currentTimeMillis())
         writeAtomic(stateFile, updated.toString(2))
-        return BootstrapResult(take, selectedEngine, resultPage, "", selectedQuery, urls.size)
+        return BootstrapResult(take, selectedEngine, resultPage.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "", selectedQuery, urls.size)
     }
 
     private fun extractSearchResultUrls(html: String, engine: String): List<String> {
@@ -565,17 +601,17 @@ internal object PublicWebMediaCatalog {
     }
 
 
-    fun discoverImages(filesDir: File, maxCandidates: Int = 500): Discovery<JSONObject> {
-        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image")
+    fun discoverImages(filesDir: File, maxCandidates: Int = 500, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<JSONObject> {
+        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image", shouldStop = shouldStop)
         val candidates = crawl.items.filter { isAllowedByRobots(it.mediaUrl) }
         return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
-    fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long): Discovery<WebVideoCatalog.Candidate> {
+    fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceIn(1, 30),
-            maxCandidates = 500, mediaKind = "video")
+            maxCandidates = 500, mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
             if (!isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
@@ -646,7 +682,8 @@ internal object PublicWebMediaCatalog {
         kind: String,
         pageBudget: Int,
         maxCandidates: Int,
-        mediaKind: String
+        mediaKind: String,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): CrawlResult {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val frontierFile = File(root, "$kind-frontier.json")
@@ -666,7 +703,7 @@ internal object PublicWebMediaCatalog {
         if (frontier.isEmpty()) {
             // Each worker performs its own thematic public-web search when its
             // durable frontier is exhausted. No user-entered seed list is required.
-            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)
+            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind, shouldStop = shouldStop)
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
@@ -695,6 +732,7 @@ internal object PublicWebMediaCatalog {
         var pagesVisited = 0
         var rateLimited = false
         for (pageUrl in batch) {
+            if (shouldStop()) break
             if (found.size >= maxCandidates) break
             if (!isAllowedByRobots(pageUrl)) {
                 visited += pageUrl

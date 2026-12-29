@@ -840,7 +840,7 @@ class OnDeviceVideoTrainingService : Service() {
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
             checkStreamingStorage(allowMobileData)
             val discovery = try {
-                PublicWebMediaCatalog.discoverVideos(filesDir, pageBudget = 10, maxFileBytes = maxVideoBytes)
+                PublicWebMediaCatalog.discoverVideos(filesDir, pageBudget = 10, maxFileBytes = maxVideoBytes, shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime })
             } catch (error: Throwable) {
                 val message = error.message ?: error.javaClass.simpleName
                 if (message.contains("HTTP 429", true) || message.contains("HTTP 503", true) ||

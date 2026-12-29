@@ -87,7 +87,7 @@ object ResearchEngine {
      * extracts ordinary links, and expands its own source graph. Prior catalog URLs are
      * migration seeds only; there are no privileged providers, host lists, or topic lists.
      */
-    fun discover(filesDir: File, maxPerProvider: Int = 20): Report {
+    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val stateFile = File(root, "discovery-state.json")
@@ -106,7 +106,7 @@ object ResearchEngine {
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
-                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research"
+                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research", shouldStop = shouldStop
             )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
@@ -512,7 +512,7 @@ object ResearchEngine {
                     break
                 }
                 cycles++
-                val result = runCatching { discover(filesDir, 25) }
+                val result = runCatching { discover(filesDir, 25, shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline }) }
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
