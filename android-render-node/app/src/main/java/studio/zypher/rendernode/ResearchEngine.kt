@@ -438,7 +438,7 @@ object ResearchEngine {
             val livePercent = (liveElapsed * 100L / durationMs).toInt().coerceIn(0, 99)
             val liveRemaining = (durationMs - liveElapsed).coerceAtLeast(0L) / 1000L
             onProgress(
-                "KI-Forschung trainiert: $researchTrainingExamplesCreated Beispiele · ${researchLearner.changedParametersSince(initialResearchParameters)} Parameter verändert · noch ${liveRemaining / 60} Min. ${liveRemaining % 60} Sek.",
+                "KI-Forschung trainiert: $researchTrainingExamplesCreated Beispiele · ${researchLearner.totalTrainingSteps - initialResearchTrainingSteps} Trainingsschritte · ${researchLearner.changedParametersSince(initialResearchParameters)} Parameter verändert · noch ${liveRemaining / 60} Min. ${liveRemaining % 60} Sek.",
                 livePercent,
                 totalDownloadedTextBytes
             )
