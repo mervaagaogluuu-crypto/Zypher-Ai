@@ -115,6 +115,13 @@ checks = {
         and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
         and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
         and '"decorative_asset"' in image,
+    "unsupported SVG UI assets are filtered before image download":
+        'if (extension == "svg" || extension == "ico" || extension == "icns") return true' in catalog
+        and 'return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")' in catalog,
+    "discovery errors never pollute per-image source outcome records":
+        'reports.put(JSONObject().put("provider", "Public web")' not in image
+        and 'discovery.errors.forEach { error -> reports.put' not in image
+        and '.put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })' in image,
     "robots policy denials are reported as policy skips, not technical discovery failures":
         "val policySkips = mutableListOf<String>()" in catalog
         and 'policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"' in catalog
