@@ -1173,45 +1173,6 @@ class MainActivity : Activity() {
         addLearningButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report",
             runVideo = true, runResearch = false, runImages = false)
 
-        val onDeviceCard = card()
-        onDeviceCard.addView(action("Modellstatus") {
-            val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
-            val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
-            val checkpoint = runCatching {
-                if (checkpointFile.isFile) JSONObject(checkpointFile.readText()) else JSONObject()
-            }.getOrElse { JSONObject() }
-            val report = runCatching {
-                JSONObject(getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
-                    .getString("autonomous_training_latest_report", "{}") ?: "{}")
-            }.getOrElse { JSONObject() }
-            val details = buildString {
-                append("MODELLDATEN · LOKALES VIDEO-MODELL\n")
-                append("Pipeline: ").append(checkpoint.optString("pipeline", "nicht gespeichert")).append("\n")
-                append("Modell-Datei: ").append(checkpoint.optString("model_file", weightsFile.name)).append("\n")
-                append("Gewichtsdatei vorhanden: ").append(if (weightsFile.isFile) "ja" else "nein").append("\n")
-                append("Dateigröße: ").append(if (weightsFile.isFile) weightsFile.length() else checkpoint.optLong("model_bytes", 0L)).append(" Bytes\n")
-                append("Parameter: ").append(checkpoint.optInt("model_parameter_count", report.optInt("parameter_count", 0))).append("\n")
-                append("Geänderte Parameter letzter Clip: ").append(checkpoint.optInt("model_changed_parameters_last_clip", 0)).append("\n")
-                append("Trainingsschritte: ").append(checkpoint.optLong("training_steps", report.optLong("training_steps_after", 0L))).append("\n")
-                append("Letzter Loss: ").append(checkpoint.opt("last_loss")?.takeUnless { it == JSONObject.NULL } ?: "n. v.").append("\n")
-                append("Gradient endlich: ").append(if (checkpoint.has("gradient_finite_last_clip")) checkpoint.optBoolean("gradient_finite_last_clip").toString() else "nicht erfasst").append("\n")
-                append("Optimizer-Updates letzter Clip: ").append(checkpoint.optInt("optimizer_updates_last_clip", 0)).append("\n")
-                append("SHA-256: ").append(checkpoint.optString("model_sha256", "nicht verfügbar")).append("\n")
-                append("Checkpoint gespeichert: ").append(if (checkpointFile.isFile) "ja (${checkpointFile.length()} Bytes)" else "nein").append("\n")
-                append("Persistenzprüfung: ").append(if (checkpoint.optBoolean("model_persistence_verified", false)) "bestätigt" else "nicht bestätigt").append("\n")
-                append("Ausführung: ").append(checkpoint.optString("training_execution_device", "nicht erfasst")).append("\n")
-                append("Hinweis: Diese Daten beschreiben das lokale Lernmodell. Sie sind kein Nachweis einer generativen Videofähigkeit.")
-            }.take(16000)
-            AlertDialog.Builder(this).setTitle("Modelldaten").setMessage(details)
-                .setPositiveButton("Schließen", null)
-                .setNeutralButton("Daten kopieren") { _, _ ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Modelldaten", details))
-                    Toast.makeText(this, "Modelldaten kopiert.", Toast.LENGTH_SHORT).show()
-                }.show()
-        })
-
-        trainingContent.addView(onDeviceCard)
         refreshOnDeviceStatus()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"
