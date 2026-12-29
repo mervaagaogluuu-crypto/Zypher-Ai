@@ -668,13 +668,30 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun downloadImage(
-        url: String,
-        target: File,
-        runId: String,
-        maxImageBytes: Long,
-        shouldStop: () -> Boolean,
+        url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean,
         onResponse: (Int, String, Long, String) -> Unit = { _, _, _, _ -> },
         onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): ImageDownloadResult {
+        var retry = 0
+        while (true) {
+            try { return downloadImageAttempt(url, target, runId, maxImageBytes, shouldStop, onResponse, onProgress) }
+            catch (error: HttpImageException) {
+                val retryable = error.status == 408 || error.status == 429 || error.status in 500..599
+                if (!retryable || retry >= 2 || shouldStop()) throw error
+                retry++
+                val delayMs = (error.retryAfterMs ?: retry * 2_000L).coerceIn(1_000L, 15_000L)
+                val until = android.os.SystemClock.elapsedRealtime() + delayMs
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    if (shouldStop()) throw InterruptedException("Bildabruf wegen Laufzeitende oder Abbruch vor erneutem Versuch beendet.")
+                    Thread.sleep(minOf(250L, (until - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+                }
+            }
+        }
+    }
+
+    private fun downloadImageAttempt(
+        url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean,
+        onResponse: (Int, String, Long, String) -> Unit, onProgress: (Long, Long) -> Unit
     ): ImageDownloadResult {
         val connection = openPublicMediaConnection(url, 8_000, 12_000, shouldStop)
         try {
@@ -686,7 +703,10 @@ internal class AutonomousImageTrainingService : Service() {
             if (code in setOf(401, 403, 404, 410, 451)) {
                 throw SkippedImageException("Quelle ist öffentlich nicht abrufbar (HTTP $code).")
             }
-            if (code !in 200..299) throw IllegalStateException("Bildquelle antwortet mit HTTP $code.")
+            if (code !in 200..299) {
+                val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L)
+                throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
+            }
             val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
             val unsupportedMime = mime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
             if (unsupportedMime || extension == "svg") {
