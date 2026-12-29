@@ -1275,7 +1275,21 @@ class MainActivity : Activity() {
 
         fun imageSourceDetails(raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
-            val items = report.optJSONArray("items") ?: JSONArray()
+            val sourceItems = report.optJSONArray("items") ?: JSONArray()
+            // Surface real failures first; discovery-level diagnostics are stored separately.
+            val items = JSONArray().apply {
+                val ordered = (0 until sourceItems.length()).mapNotNull { sourceItems.optJSONObject(it) }
+                    .sortedBy { item ->
+                        when (item.optString("outcome")) {
+                            "failed" -> 0
+                            "skipped" -> 1
+                            "not_attempted" -> 2
+                            "processed" -> 3
+                            else -> 4
+                        }
+                    }
+                ordered.forEach { put(it) }
+            }
             val out = StringBuilder()
             out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\n")
             out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
