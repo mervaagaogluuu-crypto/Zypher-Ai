@@ -98,12 +98,15 @@ object ResearchEngine {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
         }
-        // User-managed URLs are optional additions, never a prerequisite or exclusive source.
+        // Search again whenever the saved frontier is exhausted. Empty or failed
+        // searches are recorded, but never permanently block later research cycles.
         var bootstrapSource = ""
         var bootstrapPage = -1
         var bootstrapError = ""
         if (frontier.isEmpty()) {
-            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20, searchProfile = "research")
+            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
+                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research"
+            )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
@@ -162,7 +165,7 @@ object ResearchEngine {
                         licenseStatus = licenseStatus(license),
                         updatedAt = "",
                         stars = 0,
-                        summary = description
+                        summary = (description.takeIf { it.length >= 200 } ?: visibleText).take(4_000)
                     )
                 }
                 pageOutcomes.put(JSONObject()
@@ -450,6 +453,7 @@ object ResearchEngine {
                     put(candidate.toJson().put("processingStatus", if (canArchive) "knowledge_archived" else "review_required"))
                 } })
                 .put("pageOutcomes", pageOutcomes)
+                .put("searchHistory", loadResearchSearchHistory(filesDir))
                 .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
                 .put("sourcesAlreadyKnown", knownEncountered.size)
                 .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
@@ -511,10 +515,8 @@ object ResearchEngine {
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
-                    if (report.diagnostics.optBoolean("bootstrapRequired", false)) {
-                        bootstrapRequired = true
-                        errors.addAll(report.errors)
-                    }
+                    bootstrapRequired = report.diagnostics.optBoolean("bootstrapRequired", false)
+                    if (bootstrapRequired) errors.addAll(report.errors)
                     report.candidates.forEach { candidate ->
                         val key = "${candidate.provider}:${candidate.id}"
                         if (knownSourceIds.contains(key)) {
@@ -550,10 +552,6 @@ object ResearchEngine {
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
                 onProgress("Forschungszyklus $cycles · ${reviewed.size} Quellen geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
                 persist("running")
-                if (bootstrapRequired) {
-                    status = "blocked_bootstrap_required"
-                    break
-                }
                 if (elapsed < durationMs && !shouldStop()) {
                     try {
                         Thread.sleep(minOf(30_000L, durationMs - elapsed))
@@ -566,7 +564,6 @@ object ResearchEngine {
             }
             if (shouldStop()) status = "stopped_partial"
             else if (interrupted) status = "interrupted_partial"
-            else if (bootstrapRequired) status = "blocked_bootstrap_required"
             else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
                 status = if (knowledgeRecordsSaved > 0) "completed" else "completed_without_learning"
             }
@@ -620,6 +617,12 @@ object ResearchEngine {
             activeConnections.remove(connection)
             PublicWebMediaCatalog.disconnectPublicConnection(connection)
         }
+    }
+
+    private fun loadResearchSearchHistory(filesDir: File): JSONArray {
+        val stateFile = File(filesDir, "zypher-sources/public-web-bootstrap-research-state.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        return state.optJSONArray("searchHistory") ?: JSONArray()
     }
 
     private fun licenseStatus(value: String): String {
