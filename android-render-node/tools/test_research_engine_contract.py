@@ -4,6 +4,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app" / "src" / "main" / "java" / "studio" / "zypher" / "rendernode"
 source = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 catalog = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+feature_learner = (JAVA / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
+training_test = (ROOT / "app/src/test/java/studio/zypher/rendernode/ResearchFeatureTrainingTest.kt").read_text(encoding="utf-8")
 
 checks = {
     "provider-neutral web discovery uses thematic search profiles": "provider_neutral_public_web_discovery" in source and "provider_neutral_web_frontier" in source
@@ -56,7 +58,19 @@ checks = {
         "research-feature-reconstruction-v001.bin",
         "researchTextFeatures",
         "knowledge-corpus.jsonl",
-    )) and "fun trainFeatures(target: FloatArray" in (JAVA / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8"),
+    )) and "fun trainFeatures(target: FloatArray" in feature_learner,
+    "shared feature learner verifies real parameter movement and checkpoint reload for research vectors": all(token in feature_learner for token in (
+        "fun captureParameterSnapshot()",
+        "fun changedParametersSince(snapshot: FloatArray)",
+        "fun trainFeatures(target: FloatArray",
+        "checkpointReloadVerified = verified",
+        "OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)",
+    )) and all(token in training_test for token in (
+        "learner.trainFeatures(features, epochs = 4)",
+        "changedParametersSince(before) > 0",
+        "report.checkpointReloadVerified",
+        "report.lossAfter < report.lossBefore",
+    )),
     "research training proves parameter movement, optimizer steps, loss and checkpoint reload": all(token in source for token in (
         '"trainingStepsDelta"',
         '"optimizerUpdatesDelta"',
