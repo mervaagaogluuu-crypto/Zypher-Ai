@@ -84,11 +84,11 @@ object ResearchEngine {
 
     /**
      * Provider-neutral public-web discovery. The engine follows a persisted URL frontier,
-     * extracts ordinary links, and expands its own source graph. Prior catalog URLs are
-     * migration seeds only; there are no privileged providers, host lists, or topic lists.
+     * extracts ordinary links, and expands its own source graph. Search-provider adapters
+     * are discovered through OpenSearch descriptors; content destinations are not allowlisted.
      */
-    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Report {
-        val limit = maxPerProvider.coerceIn(1, 30)
+    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): Report {
+        val limit = maxPerProvider.coerceAtLeast(1)
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val stateFile = File(root, "discovery-state.json")
         val frontierFile = File(root, "discovery-frontier.json")
@@ -106,28 +106,28 @@ object ResearchEngine {
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
-                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research", shouldStop = shouldStop
+                filesDir, maxUrls = (limit.toLong() * 4L).coerceAtLeast(20L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = "research", shouldStop = shouldStop
             )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
         }
-        // Reuse previously discovered research records only after a fresh public search attempt has produced no entry points; never require manual seeds.
-        if (frontier.isEmpty() && catalogFile.isFile) runCatching {
-            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
-            for (i in 0 until previous.length()) {
-                normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
-            }
-        }
+        // Never replay the old catalog as a fake fresh search result; exhaust the persisted frontier, then query again.
         val visited = linkedSetOf<String>()
         val priorVisited = state.optJSONArray("visited") ?: JSONArray()
         for (i in 0 until priorVisited.length()) priorVisited.optString(i).takeIf { it.isNotBlank() }?.let { visited += it }
         var batch = frontier.filter { it !in visited }.take(limit)
         if (batch.isEmpty() && frontier.isNotEmpty()) {
-            // Revisit the graph after exhausting its current frontier to detect changed pages.
-            visited.clear()
-            batch = frontier.take(limit)
+            frontier.clear()
+            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
+                filesDir, maxUrls = (limit.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = "research", shouldStop = shouldStop
+            )
+            frontier.addAll(bootstrap.urls)
+            bootstrapSource = bootstrap.source
+            bootstrapPage = bootstrap.page
+            bootstrapError = bootstrap.error
+            batch = frontier.filter { it !in visited }.take(limit)
         }
         val candidates = mutableListOf<Candidate>()
         val pageOutcomes = JSONArray()
@@ -136,15 +136,23 @@ object ResearchEngine {
         if (bootstrapRequired) errors += bootstrapError.ifBlank { "Automatischer öffentlicher Webindex lieferte keine Startseiten." }
         var fetchedCount = 0
         var discoveredLinks = 0
+        var downloadedTextBytes = 0L
         for (address in batch) {
+            if (shouldStop()) break
             runCatching {
-                if (!PublicWebMediaCatalog.isAllowedByRobots(address)) {
+                if (!PublicWebMediaCatalog.isAllowedByRobots(address, shouldStop)) {
                     visited += address
                     pageOutcomes.put(JSONObject().put("url", address).put("outcome", "rejected")
                         .put("reason", "robots.txt verbietet den Abruf").put("timestampEpochMs", System.currentTimeMillis()))
                     return@runCatching
                 }
-                val html = get(address)
+                var pageDownloadedBytes = 0L
+                val html = get(address, shouldStop = shouldStop, onBytesRead = { count ->
+                    downloadedTextBytes += count
+                    pageDownloadedBytes += count
+                    onBytesRead(count)
+                })
+                PublicWebMediaCatalog.learnSearchProviders(filesDir, "research", html, address, shouldStop)
                 fetchedCount++
                 visited += address
                 val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
@@ -155,6 +163,7 @@ object ResearchEngine {
                     .find(html)?.groupValues?.get(1).orEmpty()
                 val visibleText = html.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("(?is)<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(100_000)
+                val visibleBytes = visibleText.toByteArray(StandardCharsets.UTF_8).size.toLong()
                 val relevant = title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)
                 if (relevant) {
                     candidates += Candidate(
@@ -175,29 +184,27 @@ object ResearchEngine {
                     .put("reason", if (relevant) "" else "Kein ausreichendes KI-Forschungssignal in Titel oder Seitentext")
                     .put("license", license).put("licenseStatus", licenseStatus(license))
                     .put("downloadedTextChars", visibleText.length)
-                    .put("downloadedTextBytes", visibleText.toByteArray(StandardCharsets.UTF_8).size)
+                    .put("downloadedTextBytes", pageDownloadedBytes)
+                    .put("visibleTextBytes", visibleBytes)
                     .put("timestampEpochMs", System.currentTimeMillis()))
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
                 }
             }.onFailure { failure ->
-                val message = safeError(failure)
-                errors += "$address: $message"
-                pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
-                    .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
-                // Authentication/authorization and other permanent client errors
-                // cannot be repaired by retrying the same public URL. Retire this
-                // frontier entry and continue discovering other public sources.
-                if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) {
-                    visited += address
+                if (!shouldStop() && failure !is InterruptedException) {
+                    val message = safeError(failure)
+                    errors += "$address: $message"
+                    pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
+                        .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
+                    if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) visited += address
                 }
             }
         }
-        val remaining = frontier.filter { it !in visited }.distinct().take(5000)
+        val remaining = frontier.filter { it !in visited }.distinct()
         val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
         val nextState = JSONObject()
             .put("schemaVersion", 2)
-            .put("visited", JSONArray().apply { visited.toList().takeLast(10000).forEach { put(it) } })
+            .put("visited", JSONArray().apply { visited.forEach { put(it) } })
             .put("lastFetched", fetchedCount)
             .put("lastDiscoveredLinks", discoveredLinks)
             .put("updatedAtEpochMs", System.currentTimeMillis())
@@ -234,6 +241,7 @@ object ResearchEngine {
             .put("visitedCount", visited.size)
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
+            .put("downloadedTextBytes", downloadedTextBytes)
             .put("pageOutcomes", pageOutcomes)
             .put("searchProfile", "ai_research")
             .put("relevanceFilter", "title_and_public_description_keyword_screen")
@@ -279,7 +287,7 @@ object ResearchEngine {
     private fun extractPublicLinks(base: String, document: String): Set<String> {
         val result = linkedSetOf<String>()
         val pattern = Regex("(?is)(?:href|src)\\s*=\\s*[\"']([^\"'#]+)[\"']")
-        for (match in pattern.findAll(document).take(500)) {
+        for (match in pattern.findAll(document)) {
             val resolved = runCatching { URL(URL(base), match.groupValues[1].trim()).toString() }.getOrNull() ?: continue
             normalizePublicUrl(resolved)?.let { result += it }
         }
@@ -341,7 +349,7 @@ object ResearchEngine {
         shouldStop: () -> Boolean,
         reportSubdirectory: String = "reports",
         runId: String = "",
-        onProgress: (String, Int) -> Unit
+        onProgress: (String, Int, Long) -> Unit
     ): JSONObject {
         require(durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L) {
             "Research-Laufzeit muss zwischen 5 Minuten und 6 Stunden liegen."
@@ -374,6 +382,7 @@ object ResearchEngine {
         val discoveryDiagnostics = JSONArray()
         var totalProviderCandidates = 0
         var totalKnownProviderCandidates = 0
+        var totalDownloadedTextBytes = 0L
         var interrupted = false
         var bootstrapRequired = false
         var status = "completed"
@@ -449,6 +458,7 @@ object ResearchEngine {
                 .put("cyclesCompleted", cycles)
                 .put("sourcesFound", candidates.size)
                 .put("sourcesReviewed", candidates.size)
+                .put("downloadedTextBytes", totalDownloadedTextBytes)
                 .put("sources", JSONArray().apply { candidates.forEach { candidate ->
                     val canArchive = candidate.licenseStatus == "APPROVED_FOR_REVIEW" && candidate.summary.length >= 200
                     put(candidate.toJson().put("processingStatus", if (canArchive) "knowledge_archived" else "review_required"))
@@ -512,7 +522,22 @@ object ResearchEngine {
                     break
                 }
                 cycles++
-                val result = runCatching { discover(filesDir, 25, shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline }) }
+                var lastBytesProgress = totalDownloadedTextBytes
+                val result = runCatching {
+                    discover(filesDir, 25,
+                        shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline },
+                        onBytesRead = { count ->
+                            totalDownloadedTextBytes += count
+                            if (totalDownloadedTextBytes - lastBytesProgress >= 64L * 1024L) {
+                                lastBytesProgress = totalDownloadedTextBytes
+                                val liveElapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+                                val livePercent = (liveElapsed * 100L / durationMs).toInt().coerceIn(0, 99)
+                                val liveRemaining = (durationMs - liveElapsed).coerceAtLeast(0L) / 1000L
+                                onProgress("Forschungszyklus ${cycles} · ${reviewed.size} Dateien geprüft · noch ${liveRemaining / 60} Min. ${liveRemaining % 60} Sek.",
+                                    livePercent, totalDownloadedTextBytes)
+                            }
+                        })
+                }
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
@@ -547,11 +572,15 @@ object ResearchEngine {
                         }
                     }
                     errors.addAll(report.errors)
-                }.onFailure { errors += safeError(it) }
+                }.onFailure { failure ->
+                    if (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline && failure !is InterruptedException) {
+                        errors += safeError(failure)
+                    }
+                }
                 val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
                 val percent = (elapsed * 100L / durationMs).toInt().coerceIn(0, 99)
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
-                onProgress("Forschungszyklus $cycles · ${reviewed.size} Dateien geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
+                onProgress("Forschungszyklus $cycles · ${reviewed.size} Dateien geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent, totalDownloadedTextBytes)
                 persist("running")
                 if (elapsed < durationMs && !shouldStop()) {
                     try {
@@ -577,18 +606,19 @@ object ResearchEngine {
             }
         } finally {
             persist(status)
-            onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100)
+            onProgress("Forschung $status · ${reviewed.size} Quellen · Bericht gespeichert", 100, totalDownloadedTextBytes)
         }
         return JSONObject(reportFile.readText(StandardCharsets.UTF_8))
     }
 
 
-    private fun get(address: String, allowNotFound: Boolean = false): String {
+    private fun get(address: String, allowNotFound: Boolean = false, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): String {
         val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
         val connection = PublicWebMediaCatalog.openPublicConnection(
             rawUrl = normalized,
             connectTimeoutMs = CONNECT_TIMEOUT_MS,
             readTimeoutMs = READ_TIMEOUT_MS,
+            shouldStop = shouldStop,
             requestHeaders = mapOf(
                 "Accept" to "text/html,application/xhtml+xml,application/xml,text/xml",
                 "Accept-Encoding" to "identity"
@@ -608,6 +638,7 @@ object ResearchEngine {
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
+                    if (shouldStop()) throw InterruptedException("Forschungsabruf wurde gestoppt.")
                     val count = input.read(buffer)
                     if (count < 0) break
                     if (output.size() + count > MAX_RESPONSE_BYTES) {
@@ -616,6 +647,7 @@ object ResearchEngine {
                         break
                     }
                     output.write(buffer, 0, count)
+                    onBytesRead(count.toLong())
                 }
             }
             return output.toString("UTF-8")

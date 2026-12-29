@@ -1,0 +1,118 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / "app/src/main/java/studio/zypher/rendernode"
+CATALOG = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+RESEARCH = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
+RESEARCH_SERVICE = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
+IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+
+checks = {
+    "no arbitrary per-run query-attempt ceiling": "while (!shouldStop())" in CATALOG
+        and "MAX_FRONTIER" not in CATALOG and "MAX_LINKS_PER_PAGE" not in CATALOG
+        and "frontier.size <" not in CATALOG and ".take(MAX_FRONTIER)" not in CATALOG
+        and "attempts = minOf" not in CATALOG and "queryPlans.size * engines.size" not in CATALOG,
+    "query queue and deduplication survive process restarts": all(x in CATALOG for x in (
+        '"pendingQueries"', '"seenQueries"', '"generatedQueryOrdinal"', '"queryCursor"',
+        'writeAtomic(stateFile, state.toString(2))')),
+    "queries expand from learned titles, summaries, metadata and phrase context": all(x in CATALOG for x in (
+        'val learned = linkedSetOf<String>()', 'item.optString("title")',
+        'item.optString("summary")', 'item.optString("creator")', 'item.optString("category")',
+        'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
+        and ".distinct().take(8)" not in CATALOG,
+    "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
+        "unwrapSearchRedirect(absolute, searchHost)", "private fun unwrapSearchRedirect(",
+        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")'))
+        and 'when (providerId)' not in CATALOG,
+    "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
+        and 'trimJsonArray(history, 300)' not in CATALOG,
+    "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
+        'application/opensearchdescription+xml', 'discoverOpenSearchProviders',
+        'template.contains("{searchTerms}"', 'learnSearchProviders')),
+    "search provider registry is persisted and extensible": all(x in CATALOG for x in (
+        'state.optJSONArray("searchProviders")', 'persistSearchProviders',
+        'SearchProvider(id, template, descriptor)')),
+    "independent search providers are discovered dynamically from a live directory": all(x in CATALOG for x in (
+        'SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"',
+        'discoverDirectorySearchProviders(state, providers, shouldStop)',
+        'optJSONObject("instances")', 'http.optInt("status_code", -1) != 200',
+        '"/search?q={searchTerms}"', 'SEARCH_PROVIDER_DIRECTORY_REFRESH_MS',
+        '"providerDirectoryAttemptedAtEpochMs"', '15L * 60L * 1000L')),
+
+    "temporary provider throttling does not end the run": all(x in CATALOG for x in (
+        "val retryAt = providers.minOfOrNull", "Thread.sleep(pause)", "rateLimited = true",
+        "continue")),
+    "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
+        and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
+    "image and video workers retry after temporary source throttling": all(x in IMAGE for x in (
+        "if (discovery.rateLimited)", "Thread.sleep(1_000L)"))
+        and all(x in VIDEO for x in ("discovery.rateLimited && candidates.isEmpty()", "Thread.sleep(1_000L)")),
+    "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
+        'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
+        'requirePublicHost(URI(normalized).host)')),
+    "no total media-candidate ceiling truncates a run": "if (found.size >= maxCandidates)" not in CATALOG
+        and "newCandidatesAdded >= maxCandidates" not in CATALOG
+        and "MAX_CLIPS_PER_RUN" not in VIDEO
+        and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO,
+    "video discovery does not truncate the durable catalog to the first 500 records": "excludedIds: Set<String>" in CATALOG
+        and "excludedMediaHashes: Set<String>" in CATALOG
+        and "distinctBy { it.mediaUrl }.take(500)" not in CATALOG,
+    "robots and network fetches receive the stop callback": all(x in CATALOG for x in (
+        'isAllowedByRobots(address: String, shouldStop:', 'fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop:',
+        'if (shouldStop()) throw InterruptedException', 'isAllowedByRobots(current, shouldStop)')),
+    "web response body reads are interruptible": 'if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")' in CATALOG,
+    "research fetches are interruptible and learn new providers": all(x in RESEARCH for x in (
+        'get(address, shouldStop = shouldStop)', 'learnSearchProviders(filesDir, "research"',
+        'if (shouldStop()) break')),
+    "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
+        'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
+        'discoverBootstrapUrls(filesDir, maxUrls')),
+    "research byte totals count actual response bytes, not stripped visible text": all(x in RESEARCH for x in (
+        'onBytesRead: (Long) -> Unit', 'onBytesRead(count.toLong())',
+        'pageDownloadedBytes += count', 'onBytesRead(count)', 'put("downloadedTextBytes", pageDownloadedBytes)',
+        'put("visibleTextBytes", visibleBytes)')),
+    "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
+        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit', 'maxUrls = (limit.toLong() * 4L).coerceAtLeast(20L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()')),
+    "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
+    "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
+        "PublicWebMediaCatalog.cancelActiveRequests()",)),
+    "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
+        'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
+        'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
+    "image download observes the run deadline": all(x in IMAGE for x in (
+        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
+        'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
+    "video learning has no fixed clip-count, empty-page or frontier-exhaustion cutoff": "MAX_CLIPS_PER_RUN" not in VIDEO
+        and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO
+        and  'emptyPages >= 5' not in VIDEO
+        and 'if (discovery.remainingFrontier == 0) {' not in VIDEO
+        and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
+    "dataset pagination has no fixed total page ceiling": 'while (next.isNotBlank() && !cancelled.get())' in VIDEO
+        and "pages++ < 20" not in VIDEO and "überschreitet 20 Seiten" not in VIDEO,
+
+    "image learning asks for another query batch after frontier exhaustion": 'discovery.remainingFrontier == 0) break' not in IMAGE
+        and 'candidates = emptyList()' in IMAGE,
+    "all three learning areas support the selected 5-minute to 6-hour deadline": all(x in IMAGE + VIDEO + RESEARCH for x in (
+        "5L * 60_000L", "6L * 60L * 60L * 1000L"))
+        and '"run_duration_ms", safeDuration' in (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+        and "durationSlider" in (JAVA / "MainActivity.kt").read_text(encoding="utf-8"),
+    "video connection opens honor cancellation and deadline": 'shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime }' in VIDEO,
+    "live progress never exposes source titles, hosts, URLs or raw errors": all(x not in VIDEO for x in (
+        'update("Video übersprungen", candidate.title',
+        'update("Videoquelle vorübergehend gedrosselt", candidate.title',
+        'update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle:',
+        'update("Webvideo wird heruntergeladen", "Quelle:',
+        'lastFailure, 10, "running"', 'failureMessage = error.message')),
+    "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
+        'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
+    "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
+        and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
+}
+
+failed = [name for name, ok in checks.items() if not ok]
+for name, ok in checks.items():
+    print(("PASS" if ok else "FAIL") + " · " + name)
+if failed:
+    raise SystemExit("Core 0.46 search hardening contract failed: " + "; ".join(failed))
+print(f"Core 0.46 search hardening contract PASS · {len(checks)} checks")

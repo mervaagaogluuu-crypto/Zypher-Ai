@@ -49,6 +49,7 @@ class ResearchRunService : Service() {
             }
             stopRequested.set(true)
             ResearchEngine.cancelActiveRequests()
+            PublicWebMediaCatalog.cancelActiveRequests()
             worker.shutdownNow()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("status", "stopping")
@@ -94,9 +95,9 @@ class ResearchRunService : Service() {
                         applicationContext, filesDir, duration, { stopRequested.get() },
                         if (nightly) "night-internal" else "reports",
                         runId = runId
-                    ) { message, progress ->
+                    ) { message, progress, downloadedBytes ->
                         val reviewedFiles = Regex("(\\d+) Dateien geprüft").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message)
+                        val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message).putLong("downloaded_bytes", downloadedBytes)
                         if (reviewedFiles != null) progressEditor.putInt("sources_reviewed", reviewedFiles)
                         progressEditor.apply()
                         if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
@@ -119,7 +120,7 @@ class ResearchRunService : Service() {
                 }.onFailure { error ->
                     persistFailure(error)
                     runPrefs.edit().putString("status", "failed_partial")
-                        .putString("message", error.message ?: error.javaClass.simpleName)
+                        .putString("message", "Forschung wurde durch einen internen Fehler beendet. Details stehen im Abschlussbericht.")
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
                 runPrefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()

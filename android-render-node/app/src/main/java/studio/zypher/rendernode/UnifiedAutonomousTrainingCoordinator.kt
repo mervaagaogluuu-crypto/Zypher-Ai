@@ -242,6 +242,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putBoolean("selected_video", wasVideo || startVideo)
             .putBoolean("selected_research", wasResearch || startResearch)
             .putBoolean("selected_images", wasImage || startImages)
+            .putLong("run_duration_ms", safeDuration)
             .putLong("deadline_epoch_ms", maxOf(unified.getLong("deadline_epoch_ms", 0L), now + safeDuration))
             .putString("status", "running")
             .putString("phase", "Manuell gestartete Lernbereiche laufen unabhängig")

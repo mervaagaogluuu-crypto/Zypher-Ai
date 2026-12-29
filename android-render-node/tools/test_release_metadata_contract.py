@@ -6,6 +6,7 @@ APP = ROOT / "app"
 MAIN = APP / "src" / "main" / "java" / "studio" / "zypher" / "rendernode" / "MainActivity.kt"
 GRADLE = (APP / "build.gradle.kts").read_text(encoding="utf-8")
 MAIN_SOURCE = MAIN.read_text(encoding="utf-8")
+VIDEO_SOURCE = (APP / "src" / "main" / "java" / "studio" / "zypher" / "rendernode" / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 WORKFLOW = (ROOT.parent / ".github" / "workflows" / "android-render-node.yml").read_text(encoding="utf-8")
 
 metadata = {}
@@ -23,6 +24,10 @@ assert "versionCode = zypherVersionCode" in GRADLE
 assert "versionName = zypherAppVersion" in GRADLE
 assert 'buildConfigField("String", "CORE_VERSION"' in GRADLE
 assert "BuildConfig.CORE_VERSION" in MAIN_SOURCE
+assert '"coreVersion", "0.06"' not in MAIN_SOURCE
+assert "Core 0.06" not in MAIN_SOURCE
+assert 'notification("Core ${BuildConfig.CORE_VERSION} wird vorbereitet"' in VIDEO_SOURCE
+assert "Core 0.29" not in VIDEO_SOURCE and "Core 0.16" not in VIDEO_SOURCE and "Core 0.26" not in VIDEO_SOURCE
 assert all(pattern in WORKFLOW for pattern in ["'feat/**'", "'feature/**'", "'fix/**'"])
 assert "test_release_metadata_contract.py" in WORKFLOW
 for retired_gate in ("test_core015_streaming_contract.py", "test_core019_web_catalog_contract.py", "test_core020_source_diagnostics_contract.py", "test_core021_model_proof_mobile_data_icon.py", "test_core026_ogg_full_scan_contract.py", "test_core027_native_theora_diagnostics.py", "test_core030_verified_learning_quality.py", "test_core031_video_format_report.py", "test_core037_independent_learning_validation.py", "test_core039_gpu_delegate_contract.py", "test_core039_night_run_contract.py", "test_learning_experiment_001.py", "test_learning_experiments_101_105.py", "test_core040_experiments_106_115.py"):

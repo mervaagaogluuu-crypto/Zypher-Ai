@@ -586,11 +586,13 @@ class MainActivity : Activity() {
                 finishedAt >= startedAt -> finishedAt - startedAt
                 else -> 0L
             }
-            val totalSeconds = elapsedMs / 1000L
-            val timerText = String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+            val timerText = formatElapsedTime(elapsedMs)
             views.status.text = "Status: " + stateLabel(state)
-            views.elapsed.text = "Laufzeit: $timerText / 05:00"
-            views.progress.progress = ((elapsedMs * 100L) / 300_000L).toInt().coerceIn(0, 100)
+            val requestedDurationMs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                .getLong("run_duration_ms", 5L * 60_000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
+            val targetText = formatElapsedTime(requestedDurationMs)
+            views.elapsed.text = "Laufzeit: $timerText / $targetText"
+            views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
             views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
@@ -1056,11 +1058,24 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
             }
-            val selectedMinutes = 5
+            var selectedMinutes = 5
             val durationLabel = TextView(this).apply {
-                text = "Feste Laufzeit: 5 Minuten"
+                text = "Laufzeit: 5 Minuten"
                 textSize = 15f
                 setPadding(0, dp(8), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 0
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = 5 + progress
+                        durationLabel.text = if (selectedMinutes < 60) "Laufzeit: $selectedMinutes Minuten"
+                            else "Laufzeit: ${selectedMinutes / 60} Std. ${selectedMinutes % 60} Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+                })
             }
             val wifiOption = android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
@@ -1078,6 +1093,7 @@ class MainActivity : Activity() {
                 check(wifiOption.id)
             }
             dialogContent.addView(durationLabel)
+            dialogContent.addView(durationSlider)
             dialogContent.addView(networkChoices)
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Lernlauf starten")
@@ -1273,7 +1289,7 @@ class MainActivity : Activity() {
         diagnosticsContent.addView(resultText)
         diagnosticsContent.addView(action("ERGEBNIS KOPIEREN") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Core 0.06", lastReport))
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher Core ${BuildConfig.CORE_VERSION}", lastReport))
             Toast.makeText(this, "Ergebnis kopiert", Toast.LENGTH_SHORT).show()
         })
         profileShareButton = action("ETDUMP-PROFILING TEILEN") { shareProfilingArtifact() }.apply { isEnabled = false }
@@ -1435,7 +1451,7 @@ class MainActivity : Activity() {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_TEXT, lastProfilingReport)
-                clipData = android.content.ClipData.newUri(contentResolver, "Zypher Core 0.06 ETDump", uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Zypher Core ${BuildConfig.CORE_VERSION} ETDump", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(send, "ETDump-Profiling teilen"))
@@ -1712,7 +1728,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Lese Core-0.06-Testvektoren …", 6)
         val metadata = context.assets.open(metadataName).bufferedReader().use { JSONObject(it.readText()) }
         val vectors = metadata.getJSONArray("testVectors")
-        require(vectors.length() == 5) { "Core 0.06 benötigt exakt fünf gemeinsame Testvektoren." }
+        require(vectors.length() == 5) { "Core ${BuildConfig.CORE_VERSION} benötigt exakt fünf gemeinsame Testvektoren." }
         checkSafety()
         onProgress("Kopiere CPU-Modell aus App-Assets …", 11)
         val cpuFile = assetFile(cpuModelName)
@@ -1808,7 +1824,7 @@ internal fun runCore006VulkanComparisonTest(
         onProgress("Test abgeschlossen.", 100)
         return JSONObject()
             .put("test", "zypher-core-006-cpu-vulkan-model-inference")
-            .put("appVersion", BuildConfig.VERSION_NAME).put("coreVersion", "0.06")
+            .put("appVersion", BuildConfig.VERSION_NAME).put("coreVersion", BuildConfig.CORE_VERSION)
             .put("modelArchitecture", metadata.optString("architecture"))
             .put("parameterCount", metadata.optInt("parameterCount"))
             .put("trained", metadata.optBoolean("trained"))
@@ -1852,7 +1868,7 @@ internal fun runCore006VulkanComparisonTest(
         JSONObject().put("test", "zypher-core-006-cpu-vulkan-model-inference")
             .put("status", "failed").put("cpuInferencePassed", false).put("vulkanInferencePassed", false)
             .put("gpuDelegateExecutionConfirmed", false).put("errorType", error.javaClass.simpleName)
-            .put("error", error.message ?: "Unknown Core 0.06 Vulkan inference error")
+            .put("error", error.message ?: "Unknown Core ${BuildConfig.CORE_VERSION} Vulkan inference error")
     }
 }
 
@@ -1992,7 +2008,7 @@ internal fun runCore006VulkanSoakTest(
         JSONObject()
             .put("test", "zypher-core-006-vulkan-soak")
             .put("appVersion", BuildConfig.VERSION_NAME)
-            .put("coreVersion", "0.06")
+            .put("coreVersion", BuildConfig.CORE_VERSION)
             .put("targetDurationMs", targetMs)
             .put("actualDurationMs", duration)
             .put("durationTargetReached", duration >= targetMs)
