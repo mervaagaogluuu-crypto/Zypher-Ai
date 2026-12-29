@@ -9,6 +9,7 @@ NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 RESEARCH = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
+RESEARCH_ENGINE = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 
 
 def require(source: str, tokens: tuple[str, ...], label: str) -> None:
@@ -159,9 +160,10 @@ def main() -> None:
         "durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
         "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs",
     ), "video runtime is clamped to 5 minutes through 6 hours")
-    require(RESEARCH, (
+    require(RESEARCH_ENGINE, (
         "durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L",
-    ), "research runtime is clamped to 5 minutes through 6 hours")
+        "val deadline = startedElapsed + durationMs",
+    ), "research engine enforces a 5-minute through 6-hour runtime and deadline")
     require(ACTIVITY, (
         "max = 355",
         "selectedMinutes = 5 + progress",
