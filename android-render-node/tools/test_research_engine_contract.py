@@ -92,7 +92,7 @@ checks = {
     "research feature learner is explicitly not represented as an LLM or video-generation training": all(token in source for token in (
         "not an LLM",
         "not language understanding",
-        "does not train the video diffusion model",
+        "trainiert nicht das Video-Diffusionsmodell",
     )),
     "partial reports are persisted for stop and interruption": '"stopped_partial"' in source and '"interrupted_partial"' in source and "finally" in source,
     "running report snapshots recover as partial after process restart": "recoverInterruptedReports" in source and "Android/Prozessunterbrechung erkannt" in source,
