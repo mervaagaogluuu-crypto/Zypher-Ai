@@ -120,8 +120,13 @@ checks = {
         and 'totalDownloadedBytes += imageBytes.coerceAtLeast(0L)' in image
         and '.put("downloadedBytes", totalDownloadedBytes)' in image
         and 'if (isResearch || isImage) report.optLong("downloadedBytes"' in activity,
-    "image report exposes search diagnostics and compact copy length stays bounded":
-        '.put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)' in activity
+    "image report exposes persisted search diagnostics and decoded Camo targets":
+        '.put("bootstrapQuery", bootstrapQuery)' in image
+        and '.put("bootstrapResultCount", bootstrapResultCount)' in image
+        and '.put("bootstrapHistoryCount", bootstrapHistory.length())' in image
+        and 'PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl)' in image
+        and '.put("suchanfrage", report.optString("bootstrapQuery", ""))' in activity
+        and '.put("camo_ziel_url", item.optString("decodedMediaUrl")' in activity
         and 'return encoded.take(2400)' in activity
         and 'imageDiagnostics.put("skip_arten", JSONObject())' in activity,
     "image changed-parameter report uses exact snapshot delta without changing live callback":
