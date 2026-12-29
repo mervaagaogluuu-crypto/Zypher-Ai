@@ -872,11 +872,18 @@ class OnDeviceVideoTrainingService : Service() {
                     failureDetails.put(JSONObject().put("source", "Public web").put("message", error))
                 }
             }
-            if (discovery.rateLimited) {
+            if (discovery.rateLimited && candidates.isEmpty()) {
                 sourceRateLimited = true
-                lastFailure = "Öffentliche Quelle drosselt Zypher; die gespeicherte Frontier bleibt für den nächsten Lauf erhalten."
-                update("Videoquelle vorübergehend gedrosselt", "Eine öffentliche Quelle ist vorübergehend nicht verfügbar. Zypher setzt die Suche später fort.", 10, "running")
-                break
+                lastFailure = "Öffentliche Quelle drosselt Zypher; die gespeicherte Frontier bleibt erhalten."
+                update("Videoquelle vorübergehend gedrosselt", "Zypher wartet und setzt die Suche innerhalb der gewählten Laufzeit fort.", 10, "running")
+                repeat(30) {
+                    if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) return@repeat
+                    try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return@repeat
+                    }
+                }
+                continue
             }
             if (discovery.bootstrapRequired) {
                 lastFailure = discovery.errors.firstOrNull() ?: "Automatische öffentliche Quellensuche lieferte derzeit keine Videokandidaten."
@@ -930,7 +937,14 @@ class OnDeviceVideoTrainingService : Service() {
                         sourceRateLimited = true
                         lastFailure = "HTTP 429/503 · Quelle hat Zypher gedrosselt; restliche Kandidaten dieser Seite werden ohne weitere Abrufe zurückgestellt."
                         recordCandidateOutcome(candidate, "deferred", lastFailure)
-                        update("Videoquelle vorübergehend gedrosselt", "Eine öffentliche Quelle ist vorübergehend nicht verfügbar. Zypher setzt die Suche später fort.", 10, "running")
+                        update("Videoquelle vorübergehend gedrosselt", "Zypher wartet und setzt die Suche innerhalb der gewählten Laufzeit fort.", 10, "running")
+                        repeat(30) {
+                            if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime) return@repeat
+                            try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@repeat
+                            }
+                        }
                         break
                     }
                     failed++
