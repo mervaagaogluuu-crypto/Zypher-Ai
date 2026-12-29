@@ -684,7 +684,14 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLifetimeLearningSteps() {
-        val totals = TrainingStepLedger.read(filesDir)
+        val persisted = TrainingStepLedger.read(filesDir)
+        // The image worker publishes the checkpoint's cumulative step count on every optimizer
+        // update. Prefer the larger live value while its current image is being trained.
+        val imageLiveSteps = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+            .getLong("live_training_steps", 0L).coerceAtLeast(0L)
+        val totals = persisted.copy(
+            image = persisted.image?.let { maxOf(it, imageLiveSteps) }
+        )
         val total = totals.total
         learningStepsView?.text = if (total != null) {
             "Lernschritte: " + String.format(Locale.GERMANY, "%,d", total)
