@@ -87,6 +87,9 @@ checks = {
         and  'emptyPages >= 5' not in VIDEO
         and 'if (discovery.remainingFrontier == 0) {' not in VIDEO
         and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
+    "dataset pagination has no fixed total page ceiling": 'while (next.isNotBlank() && !cancelled.get())' in VIDEO
+        and "pages++ < 20" not in VIDEO and "überschreitet 20 Seiten" not in VIDEO,
+
     "image learning asks for another query batch after frontier exhaustion": 'discovery.remainingFrontier == 0) break' not in IMAGE
         and 'candidates = emptyList()' in IMAGE,
     "all three learning areas support the selected 5-minute to 6-hour deadline": all(x in IMAGE + VIDEO + RESEARCH for x in (
