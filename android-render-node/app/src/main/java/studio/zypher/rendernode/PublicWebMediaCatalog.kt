@@ -47,7 +47,7 @@ internal object PublicWebMediaCatalog {
         val bootstrapPage: Int = -1
     )
 
-    internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "")
+    internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
 
     private data class PageMedia(
         val pageUrl: String,
@@ -116,8 +116,9 @@ internal object PublicWebMediaCatalog {
     }
 
     /**
-     * Bootstrap from a broad open-web index, not from a preferred content platform.
-     * URLs are fetched live by Zypher. A durable cursor spreads index pages across runs.
+     * Query-driven public-web discovery. Search engines are indexes only; every
+     * returned content URL is fetched later through the pinned, robots-aware crawler.
+     * Each worker owns its own query cursor, engine history and durable result cache.
      */
     @Synchronized
     fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research"): BootstrapResult {
@@ -126,82 +127,125 @@ internal object PublicWebMediaCatalog {
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
-        var offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
-        var source = state.optString("source", "")
-        var page = state.optInt("nextPage", 0).coerceAtLeast(0)
+        val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         var urls = (offset until cached.length()).mapNotNull { normalizePublicUrl(cached.optString(it)) }
+        var selectedQuery = state.optString("lastQuery", "")
+        var selectedEngine = state.optString("lastEngine", "")
+        var resultPage = state.optInt("queryCursor", 0).coerceAtLeast(0)
         var failure = ""
+        val queryPlans = when (searchProfile) {
+            "images" -> listOf(
+                "AI generated images gallery generative art examples",
+                "text to image AI generated artwork gallery",
+                "AI illustration generated image collection",
+                "generative image model sample outputs",
+                "AI animation keyframes generated art"
+            )
+            "videos" -> listOf(
+                "AI generated animation video examples",
+                "text to video generative AI demo videos",
+                "AI animated short film generated video",
+                "image to video AI animation examples",
+                "generative video model sample outputs"
+            )
+            else -> listOf(
+                "generative AI research papers model architecture",
+                "machine learning research papers generative models",
+                "AI algorithms technical reports datasets research",
+                "on-device machine learning inference research",
+                "neural network training optimization research"
+            )
+        }
+        val engines = listOf("DuckDuckGo", "Bing")
+        val history = state.optJSONArray("searchHistory") ?: JSONArray()
         if (urls.isEmpty()) {
-            val collections = try {
-                val raw = fetchText("https://index.commoncrawl.org/collinfo.json", checkRobots = false)
-                    ?: throw IOException("Open-web-Indexkatalog lieferte keine Antwort.")
-                val array = JSONArray(raw)
-                (0 until array.length()).mapNotNull { index ->
-                    val item = array.optJSONObject(index) ?: return@mapNotNull null
-                    val id = item.optString("id")
-                    val api = normalizePublicUrl(item.optString("cdx-api"))
-                    if (id.startsWith("CC-MAIN-") && api != null) id to api else null
-                }
-            } catch (error: Throwable) {
-                failure = "Open-web-Indexkatalog nicht erreichbar: " + (error.message ?: error.javaClass.simpleName).take(180)
-                emptyList()
-            }
-            if (collections.isNotEmpty()) {
-                var collectionIndex = state.optInt("collectionIndex", 0).coerceIn(0, collections.lastIndex)
-                var foundPage = -1
-                var selectedSource = ""
-                var selectedUrls = emptyList<String>()
-                for (attempt in 0 until minOf(collections.size, 3)) {
-                    val (id, api) = collections[collectionIndex]
-                    val requestedPage = if (state.optString("source") == id) page else 0
-                    val mimeFilter = when (searchProfile) { "images" -> "image/"; "videos" -> "video/"; else -> "text/html" }
-                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3A${java.net.URLEncoder.encode(mimeFilter, "UTF-8")}&filter=url%3A%5Ehttps%3A%2F%2F&fl=url&pageSize=1&page=$requestedPage"
-                    try {
-                        val body = fetchText(query, checkRobots = false).orEmpty()
-                        val found = body.lineSequence().mapNotNull { line ->
-                            runCatching { normalizePublicUrl(JSONObject(line).optString("url")) }.getOrNull()
-                        }.distinct().take(3000).toList()
-                        if (found.isNotEmpty()) {
-                            foundPage = requestedPage
-                            selectedSource = id
-                            selectedUrls = found
-                            page = requestedPage + 1
-                            break
-                        }
-                        failure = "$id Indexseite $requestedPage lieferte keine URLs für das Suchprofil $searchProfile."
-                    } catch (error: Throwable) {
-                        failure = "$id Indexabfrage fehlgeschlagen: " + (error.message ?: error.javaClass.simpleName).take(180)
-                        if (failure.contains("429") || failure.contains("503")) break
+            val attempts = minOf(queryPlans.size * engines.size, 10)
+            for (attempt in 0 until attempts) {
+                val cursor = (resultPage + attempt) % (queryPlans.size * engines.size)
+                val query = queryPlans[cursor / engines.size]
+                val engine = engines[cursor % engines.size]
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                val searchUrl = if (engine == "DuckDuckGo")
+                    "https://html.duckduckgo.com/html/?q=$encoded"
+                else "https://www.bing.com/search?q=$encoded&count=50"
+                try {
+                    val html = fetchText(searchUrl, checkRobots = true)
+                        ?: throw IOException("$engine lieferte keine HTML-Suchergebnisse.")
+                    val found = extractSearchResultUrls(html, engine)
+                    history.put(JSONObject()
+                        .put("query", query).put("engine", engine)
+                        .put("searchUrl", searchUrl).put("resultCount", found.size)
+                        .put("timestampEpochMs", System.currentTimeMillis())
+                        .put("status", if (found.isEmpty()) "empty" else "success"))
+                    if (found.isNotEmpty()) {
+                        selectedQuery = query
+                        selectedEngine = engine
+                        resultPage = (cursor + 1) % (queryPlans.size * engines.size)
+                        urls = found
+                        break
                     }
-                    collectionIndex = (collectionIndex + 1) % collections.size
-                    page = 0
-                }
-                if (selectedUrls.isNotEmpty()) {
-                    source = selectedSource
-                    offset = 0
-                    urls = selectedUrls
-                    val selectedIndex = collections.indexOfFirst { it.first == selectedSource }.coerceAtLeast(0)
-                    state.put("collectionIndex", selectedIndex).put("source", selectedSource)
-                        .put("lastPage", foundPage).put("nextPage", page)
-                        .put("cachedUrls", JSONArray().apply { selectedUrls.forEach { put(it) } })
-                        .put("cachedOffset", 0).put("updatedAtEpochMs", System.currentTimeMillis())
-                    writeAtomic(stateFile, state.toString(2))
-                } else {
-                    state.put("collectionIndex", collectionIndex)
-                        .put("source", "")
-                        .put("nextPage", 0)
-                        .put("cachedUrls", JSONArray())
-                        .put("cachedOffset", 0)
-                    writeAtomic(stateFile, state.toString(2))
+                    failure = "$engine fand keine verwertbaren öffentlichen HTTPS-Ergebnisse für: $query"
+                } catch (error: Throwable) {
+                    failure = "$engine · $query: " + (error.message ?: error.javaClass.simpleName).take(180)
+                    history.put(JSONObject()
+                        .put("query", query).put("engine", engine)
+                        .put("searchUrl", searchUrl).put("resultCount", 0)
+                        .put("timestampEpochMs", System.currentTimeMillis())
+                        .put("status", "error").put("error", failure))
+                    if (failure.contains("429") || failure.contains("503")) break
                 }
             }
         }
-        if (urls.isEmpty()) return BootstrapResult(emptyList(), source, -1, failure.ifBlank { "Der offene Webindex lieferte keine öffentlichen HTTPS-Startseiten." })
-        val take = urls.take(maxUrls.coerceIn(1, 500))
-        val updated = JSONObject(state.toString()).put("cachedOffset", offset + take.size)
-            .put("lastBatchCount", take.size).put("updatedAtEpochMs", System.currentTimeMillis())
+        if (urls.isEmpty()) {
+            state.put("queryCursor", resultPage)
+                .put("searchHistory", trimJsonArray(history, 200))
+                .put("lastError", failure)
+                .put("updatedAtEpochMs", System.currentTimeMillis())
+            writeAtomic(stateFile, state.toString(2))
+            return BootstrapResult(emptyList(), selectedEngine, -1,
+                failure.ifBlank { "Die öffentlichen Suchdienste lieferten keine verwertbaren Ergebnisse." },
+                selectedQuery, 0)
+        }
+        val take = urls.distinct().take(maxUrls.coerceIn(1, 500))
+        val updated = JSONObject(state.toString())
+            .put("lastQuery", selectedQuery).put("lastEngine", selectedEngine)
+            .put("queryCursor", resultPage)
+            .put("cachedUrls", JSONArray().apply { urls.forEach { put(it) } })
+            .put("cachedOffset", offset + take.size)
+            .put("lastResultCount", urls.size)
+            .put("searchHistory", trimJsonArray(history, 200))
+            .put("lastError", "").put("updatedAtEpochMs", System.currentTimeMillis())
         writeAtomic(stateFile, updated.toString(2))
-        return BootstrapResult(take, source, updated.optInt("lastPage", -1), "")
+        return BootstrapResult(take, selectedEngine, resultPage, "", selectedQuery, urls.size)
+    }
+
+    private fun extractSearchResultUrls(html: String, engine: String): List<String> {
+        val found = linkedSetOf<String>()
+        val pattern = Regex("""(?is)<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>""")
+        for (match in pattern.findAll(html).take(500)) {
+            var raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
+            if (raw.isBlank()) continue
+            raw = decodeHtml(raw)
+            if (engine == "DuckDuckGo" && raw.startsWith("//duckduckgo.com/l/?")) {
+                val target = runCatching { URI("https:$raw").rawQuery.orEmpty().split("&")
+                    .firstOrNull { it.startsWith("uddg=") }?.substringAfter("=")
+                    ?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty() }.getOrDefault("")
+                if (target.isNotBlank()) raw = target
+            }
+            val normalized = normalizePublicUrl(raw) ?: continue
+            val host = runCatching { URI(normalized).host.lowercase(Locale.ROOT) }.getOrDefault("")
+            if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
+                host == "bing.com" || host.endsWith(".bing.com") ||
+                host == "microsoft.com" || host.endsWith(".microsoft.com")) continue
+            found += normalized
+            if (found.size >= 300) break
+        }
+        return found.toList()
+    }
+
+    private fun trimJsonArray(source: JSONArray, maxItems: Int): JSONArray {
+        val start = (source.length() - maxItems).coerceAtLeast(0)
+        return JSONArray().apply { for (index in start until source.length()) put(source.opt(index)) }
     }
 
     /**
@@ -639,9 +683,8 @@ internal object PublicWebMediaCatalog {
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
         }
         if (frontier.isEmpty()) {
-            // Manual seeds are optional additions; the open index always contributes
-            // new public-web entry points when the durable frontier has been exhausted.
-            frontier.addAll(loadSeeds(filesDir))
+            // Each worker performs its own thematic public-web search when its
+            // durable frontier is exhausted. No user-entered seed list is required.
             val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
