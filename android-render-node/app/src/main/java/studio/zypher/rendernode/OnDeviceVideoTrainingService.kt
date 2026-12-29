@@ -921,6 +921,7 @@ class OnDeviceVideoTrainingService : Service() {
                         .put("processed_at", System.currentTimeMillis()).put("raw_video_saved", false).put("frames_saved", false))
                     prefs.edit().putString("web_catalog_records", records.toString()).apply()
                     trained++
+                    prefs.edit().putInt("autonomous_videos_trained", trained).apply()
                     recordCandidateOutcome(candidate, "trained", contentSha256 = contentSha256,
                         downloadedBytes = prefs.getLong("last_download_bytes", 0L))
                 } catch (error: Throwable) {
