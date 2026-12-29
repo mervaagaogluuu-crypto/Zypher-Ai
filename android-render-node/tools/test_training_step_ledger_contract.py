@@ -31,8 +31,11 @@ assert 'streaming-checkpoint.json' in ledger
 assert 'if (!imageFile.exists())' in ledger
 assert 'if (!researchFile.exists())' in ledger
 assert 'if (!videoFile.exists())' in ledger
+assert "maxOf(it, imageHistory)" in ledger
+assert "maxOf(it, researchHistory)" in ledger
+assert "maxOf(it, videoHistory)" in ledger
 
-# A missing model contributes zero; an unreadable existing model makes the total visibly unknown.
+# A missing model contributes zero; verified report history can recover counters, otherwise unreadable data stays unknown.
 assert "if (!file.exists()) return 0L" in ledger
 assert "val total: Long?" in ledger
 assert "image != null && research != null && video != null" in ledger
