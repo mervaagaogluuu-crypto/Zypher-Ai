@@ -493,6 +493,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("httpStatus", imageHttpStatus)
                             .put("downloadStatus", when { imageBytes > 0L -> "downloaded_but_not_usable"; error.message.orEmpty().contains("Badge-Weiterleitung", ignoreCase = true) -> "blocked_before_body"; else -> imageDownloadStatus })
                             .put("finalMediaUrl", imageFinalUrl)
+                            .put("decodedMediaUrl", PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl).orEmpty())
                             .put("mimeType", imageMime)
                             .put("httpMimeType", imageHttpMime)
                             .put("width", imageWidth)
