@@ -48,7 +48,7 @@ checks = {
         'pageDownloadedBytes += count', 'onBytesRead(count)', 'put("downloadedTextBytes", pageDownloadedBytes)',
         'put("visibleTextBytes", visibleBytes)')),
     "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
-        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit', 'maxUrls = (limit * 4).coerceIn(20, 120)')),
+        'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit', 'maxUrls = (limit.toLong() * 4L).coerceAtLeast(20L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()')),
     "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
