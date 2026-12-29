@@ -1,7 +1,6 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -235,8 +234,11 @@ internal object PublicWebMediaCatalog {
             val encoded = params["u"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
             if (!encoded.startsWith("a1") || encoded.length <= 2) return@runCatching raw
             val payload = encoded.substring(2)
+            // Bing uses unpadded Base64URL in its tracking parameter.
+            // java.util.Base64 handles the URL-safe alphabet and omitted padding
+            // consistently across Android API levels.
             val decoded = String(
-                Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                java.util.Base64.getUrlDecoder().decode(payload),
                 StandardCharsets.UTF_8
             ).trim()
             if (decoded.startsWith("https://", true)) decoded else raw
