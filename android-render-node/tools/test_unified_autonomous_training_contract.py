@@ -126,6 +126,11 @@ def main() -> None:
         "failureTypeCounts",
         "classifyImageSkip(error)",
         "imageDownloadStatus = if (status in 200..299) \"downloading\" else \"http_error\"",
+        "expectedMime = info.optString(\"mime\").orEmpty()",
+        "val effectiveMime = if (genericMime && sourceMime.startsWith(\"image/\")) sourceMime else mime",
+        "decodeImageWithPlatformFallback(temp)",
+        "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
+        "\"httpMimeType\", imageHttpMime,"
         "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
