@@ -42,6 +42,13 @@ assert 'runVideo = true, runResearch = false, runImages = false' in activity
 assert 'fun hasActiveUnifiedRun(): Boolean' in activity
 assert 'Bitte erst den laufenden Bereich abschließen oder abbrechen.' in activity
 assert 'Ein anderer Trainingsbereich läuft bereits.' in activity
+assert 'val videoFiles = fileCount(video, "autonomous_videos_trained", 0)' in activity
+assert 'val imageFiles = fileCount(image, "images_processed", 0)' in activity
+assert 'val researchFiles = fileCount(research, "sources_reviewed", 0)' in activity
+assert 'putInt("autonomous_videos_trained", 0)' in video_service
+assert 'putInt("autonomous_videos_trained", trained)' in video_service
+assert 'putInt("images_processed", processed)' in image_service
+assert 'putInt("sources_reviewed", reviewedFiles)' in research_service
 assert 'zuletzt gefunden:' not in research_engine
 assert 'last_source_title' not in research_service
 assert 'wird heruntergeladen:' not in image_service
