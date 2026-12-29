@@ -15,7 +15,7 @@ for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("ima
               'addTrainingTab("video", "Video lernen")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
-assert 'compactLearningReport(label, prefsName, report)' in activity
+assert 'compactLearningReport(label, prefsName, raw)' in activity
 assert 'addLearningDetailsButton(trainingTabPages["research"]!!' in activity
 assert 'addLearningDetailsButton(trainingTabPages["images"]!!' in activity
 assert 'addLearningDetailsButton(trainingTabPages["video"]!!' in activity
