@@ -42,8 +42,12 @@ internal object PublicWebMediaCatalog {
         val remainingFrontier: Int,
         val errors: List<String>,
         val bootstrapRequired: Boolean,
-        val rateLimited: Boolean
+        val rateLimited: Boolean,
+        val bootstrapSource: String = "",
+        val bootstrapPage: Int = -1
     )
+
+    internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "")
 
     private data class PageMedia(
         val pageUrl: String,
@@ -107,6 +111,86 @@ internal object PublicWebMediaCatalog {
         val file = File(filesDir, "zypher-sources/start-urls.txt")
         if (!file.isFile) return emptyList()
         return file.readLines(StandardCharsets.UTF_8).mapNotNull(::normalizePublicUrl).distinct().take(50)
+    }
+
+    /**
+     * Bootstrap from a broad open-web index, not from a preferred content platform.
+     * URLs are fetched live by Zypher. A durable cursor spreads index pages across runs.
+     */
+    @Synchronized
+    fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100): BootstrapResult {
+        val root = File(filesDir, "zypher-sources").apply { mkdirs() }
+        val stateFile = File(root, "public-web-bootstrap-state.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
+        var offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
+        var source = state.optString("source", "")
+        var page = state.optInt("nextPage", 0).coerceAtLeast(0)
+        var urls = (offset until cached.length()).mapNotNull { normalizePublicUrl(cached.optString(it)) }
+        var failure = ""
+        if (urls.isEmpty()) {
+            val collections = try {
+                val raw = fetchText("https://index.commoncrawl.org/collinfo.json", checkRobots = false)
+                    ?: throw IOException("Open-web-Indexkatalog lieferte keine Antwort.")
+                val array = JSONArray(raw)
+                (0 until array.length()).mapNotNull { index ->
+                    val item = array.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optString("id")
+                    val api = normalizePublicUrl(item.optString("cdx-api"))
+                    if (id.startsWith("CC-MAIN-") && api != null) id to api else null
+                }
+            } catch (error: Throwable) {
+                failure = "Open-web-Indexkatalog nicht erreichbar: " + (error.message ?: error.javaClass.simpleName).take(180)
+                emptyList()
+            }
+            if (collections.isNotEmpty()) {
+                var collectionIndex = state.optInt("collectionIndex", 0).coerceIn(0, collections.lastIndex)
+                var foundPage = -1
+                var selectedSource = ""
+                var selectedUrls = emptyList<String>()
+                for (attempt in 0 until minOf(collections.size, 3)) {
+                    val (id, api) = collections[collectionIndex]
+                    val requestedPage = if (state.optString("source") == id) page else 0
+                    val query = "$api?url=%2A%2F%2A&output=json&filter=status%3A200&filter=mime%3Atext%2Fhtml&fl=url&pageSize=1&page=$requestedPage"
+                    try {
+                        val body = fetchText(query, checkRobots = false).orEmpty()
+                        val found = body.lineSequence().mapNotNull { line ->
+                            runCatching { normalizePublicUrl(JSONObject(line).optString("url")) }.getOrNull()
+                        }.distinct().take(3000).toList()
+                        if (found.isNotEmpty()) {
+                            foundPage = requestedPage
+                            selectedSource = id
+                            selectedUrls = found
+                            page = requestedPage + 1
+                            break
+                        }
+                        failure = "$id Indexseite $requestedPage lieferte keine öffentlichen HTML-URLs."
+                    } catch (error: Throwable) {
+                        failure = "$id Indexabfrage fehlgeschlagen: " + (error.message ?: error.javaClass.simpleName).take(180)
+                        if (failure.contains("429") || failure.contains("503")) break
+                    }
+                    collectionIndex = (collectionIndex + 1) % collections.size
+                    page = 0
+                }
+                if (selectedUrls.isNotEmpty()) {
+                    source = selectedSource
+                    offset = 0
+                    urls = selectedUrls
+                    val selectedIndex = collections.indexOfFirst { it.first == selectedSource }.coerceAtLeast(0)
+                    state.put("collectionIndex", selectedIndex).put("source", selectedSource)
+                        .put("lastPage", foundPage).put("nextPage", page)
+                        .put("cachedUrls", JSONArray().apply { selectedUrls.forEach { put(it) } })
+                        .put("cachedOffset", 0).put("updatedAtEpochMs", System.currentTimeMillis())
+                    writeAtomic(stateFile, state.toString(2))
+                }
+            }
+        }
+        if (urls.isEmpty()) return BootstrapResult(emptyList(), source, -1, failure.ifBlank { "Der offene Webindex lieferte keine öffentlichen HTTPS-Startseiten." })
+        val take = urls.take(maxUrls.coerceIn(1, 500))
+        val updated = JSONObject(state.toString()).put("cachedOffset", offset + take.size)
+            .put("lastBatchCount", take.size).put("updatedAtEpochMs", System.currentTimeMillis())
+        writeAtomic(stateFile, updated.toString(2))
+        return BootstrapResult(take, source, updated.optInt("lastPage", -1), "")
     }
 
     /**
@@ -545,6 +629,11 @@ internal object PublicWebMediaCatalog {
             // than requiring a second, manually configured bootstrap list.
             if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
             if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
+            if (frontier.isEmpty()) {
+                val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
+                frontier.addAll(bootstrap.urls)
+                if (bootstrap.error.isNotBlank()) errors.add(bootstrap.error)
+            }
         }
         val visited = linkedSetOf<String>()
         runCatching {
@@ -949,7 +1038,7 @@ internal object PublicWebMediaCatalog {
                 if (code in setOf(429, 503)) throw IllegalStateException("HTTP $code · Quelle hat Zypher gedrosselt.")
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
                 val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
-                if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.startsWith("text/"))) return null
+                if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.contains("json") || mime.startsWith("text/"))) return null
                 if (connection.contentLengthLong > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
                 val output = ByteArrayOutputStream()
                 connection.inputStream.use { input ->

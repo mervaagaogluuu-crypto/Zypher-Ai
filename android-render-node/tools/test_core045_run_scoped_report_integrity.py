@@ -56,3 +56,11 @@ assert "videoReportMatchedRunId" in coordinator
 assert "imageCandidateOutcomes" in coordinator
 assert "discoveryBootstrapRequired" in coordinator
 assert "researchBootstrapRequired" in coordinator
+
+
+# Public discovery self-bootstraps from an open web index without user-managed URLs.
+assert "discoverBootstrapUrls(filesDir" in catalog
+assert "index.commoncrawl.org/collinfo.json" in catalog
+assert "url=%2A%2F%2A" in catalog
+assert "PublicWebMediaCatalog.discoverBootstrapUrls" in research
+assert "bootstrapSource" in research and "bootstrapPage" in research

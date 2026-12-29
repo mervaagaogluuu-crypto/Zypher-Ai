@@ -296,6 +296,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryFrontierRemaining", discovery.remainingFrontier)
                 .put("discoveryRateLimited", discovery.rateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
+                .put("bootstrapSource", discovery.bootstrapSource)
+                .put("bootstrapPage", discovery.bootstrapPage)
                 .put("candidatesFound", candidates.size)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)

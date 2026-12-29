@@ -98,7 +98,7 @@ object ResearchEngine {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
         }
-        // Bootstrap research from the same user-managed public HTTPS seed list as media learning.
+        // User-managed URLs remain optional overrides, never a prerequisite.
         if (frontier.isEmpty()) frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
         // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
         if (frontier.isEmpty() && catalogFile.isFile) runCatching {
@@ -106,6 +106,16 @@ object ResearchEngine {
             for (i in 0 until previous.length()) {
                 normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
             }
+        }
+        var bootstrapSource = ""
+        var bootstrapPage = -1
+        var bootstrapError = ""
+        if (frontier.isEmpty()) {
+            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20)
+            frontier.addAll(bootstrap.urls)
+            bootstrapSource = bootstrap.source
+            bootstrapPage = bootstrap.page
+            bootstrapError = bootstrap.error
         }
         val visited = linkedSetOf<String>()
         val priorVisited = state.optJSONArray("visited") ?: JSONArray()
@@ -119,7 +129,7 @@ object ResearchEngine {
         val candidates = mutableListOf<Candidate>()
         val errors = mutableListOf<String>()
         val bootstrapRequired = frontier.isEmpty()
-        if (bootstrapRequired) errors += "Keine Startquelle im lokalen Forschungsgraphen vorhanden. Provider-neutrales Crawling benötigt einen externen öffentlichen Einstiegspunkt; es werden keine Anbieter oder Themenlisten stillschweigend bevorzugt."
+        if (bootstrapRequired) errors += bootstrapError.ifBlank { "Automatischer öffentlicher Webindex lieferte keine Startseiten." }
         var fetchedCount = 0
         var discoveredLinks = 0
         for (address in batch) {
@@ -193,6 +203,9 @@ object ResearchEngine {
         val diagnostics = JSONObject()
             .put("discoveryMode", "provider_neutral_web_frontier")
             .put("bootstrapRequired", bootstrapRequired)
+            .put("bootstrapSource", bootstrapSource)
+            .put("bootstrapPage", bootstrapPage)
+            .put("bootstrapError", bootstrapError)
             .put("frontierSize", frontier.size)
             .put("fetchedCount", fetchedCount)
             .put("newLinksDiscovered", discoveredLinks)
