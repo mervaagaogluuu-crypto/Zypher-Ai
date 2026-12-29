@@ -295,6 +295,7 @@ internal object PublicWebMediaCatalog {
         var failure = ""
         fun save() {
             state.put("queryCursor", cursor).put("generatedQueryOrdinal", ordinal)
+                .put("lastQuery", lastQuery).put("lastEngine", lastProvider).put("lastError", failure)
                 .put("pendingQueries", JSONArray().apply { pending.forEach { put(it) } })
                 .put("seenQueries", JSONArray().apply { seen.forEach { put(it) } })
                 .put("searchHistory", history).put("providerCooldowns", cooldowns)
@@ -342,9 +343,15 @@ internal object PublicWebMediaCatalog {
                 discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
                 val queryResults = extractSearchResultUrls(html, searchUrl)
                 queryResults.forEach { urls += it }
-                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
-                    .put("timestampEpochMs", now).put("status", "success"))
-                failure = ""
+                if (queryResults.isEmpty()) {
+                    failure = "$providerId: Suchanbieter lieferte 0 extrahierbare Ergebnislinks."
+                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
+                        .put("timestampEpochMs", now).put("status", "empty").put("error", failure))
+                } else {
+                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
+                        .put("timestampEpochMs", now).put("status", "success"))
+                    failure = ""
+                }
             } catch (error: Throwable) {
                 if (error is InterruptedException || shouldStop()) { seen.remove(query); pending.addFirst(query); break }
                 failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)

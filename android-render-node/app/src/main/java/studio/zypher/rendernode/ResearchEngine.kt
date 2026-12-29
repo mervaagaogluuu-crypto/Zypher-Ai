@@ -33,6 +33,8 @@ private fun researchTextFeatures(title: String, summary: String): FloatArray {
     return FloatArray(vector.size) { index -> (vector[index] / maxValue).coerceIn(-1f, 1f) }
 }
 
+private class UnsupportedPublicDocumentTypeException(val mimeType: String) : IllegalStateException("Unsupported public document type: " + mimeType.ifBlank { "unknown" })
+
 object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
@@ -151,6 +153,7 @@ object ResearchEngine {
         val candidates = mutableListOf<Candidate>()
         val pageOutcomes = JSONArray()
         val errors = mutableListOf<String>()
+        var unsupportedContentTypeCount = 0
         // An exhausted frontier can still contain only URLs already visited in an earlier
         // cycle. Treat an empty fetch batch as a failed discovery attempt, not as success.
         val bootstrapRequired = batch.isEmpty()
@@ -218,11 +221,19 @@ object ResearchEngine {
                 }
             }.onFailure { failure ->
                 if (!shouldStop() && failure !is InterruptedException) {
-                    val message = safeError(failure)
-                    errors += "$address: $message"
-                    pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
-                        .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
-                    if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) visited += address
+                    if (failure is UnsupportedPublicDocumentTypeException) {
+                        unsupportedContentTypeCount++
+                        visited += address
+                        pageOutcomes.put(JSONObject().put("url", address).put("outcome", "skipped")
+                            .put("reason", "unsupported_content_type: ${failure.mimeType.ifBlank { "unknown" }}")
+                            .put("timestampEpochMs", System.currentTimeMillis()))
+                    } else {
+                        val message = safeError(failure)
+                        errors += "$address: $message"
+                        pageOutcomes.put(JSONObject().put("url", address).put("outcome", "failed")
+                            .put("reason", message.take(500)).put("timestampEpochMs", System.currentTimeMillis()))
+                        if (PublicWebMediaCatalog.isTerminalHttpFailure(message)) visited += address
+                    }
                 }
             }
         }
@@ -254,6 +265,9 @@ object ResearchEngine {
             .put("candidates", JSONArray().apply { merged.values.forEach { put(it) } })
             .put("lastScanErrors", JSONArray(errors))
         writeAtomic(catalogFile, catalog.toString(2).toByteArray(StandardCharsets.UTF_8))
+        val bootstrapState = loadResearchBootstrapState(filesDir)
+        val searchHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
+        val lastSearch = searchHistory.optJSONObject(searchHistory.length() - 1) ?: JSONObject()
         val diagnostics = JSONObject()
             .put("discoveryMode", "provider_neutral_web_frontier")
             .put("bootstrapRequired", bootstrapRequired)
@@ -268,11 +282,13 @@ object ResearchEngine {
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
             .put("fetchBatchSize", batch.size)
-            .put("bootstrapLastQuery", bootstrapQuery)
-            .put("bootstrapLastProvider", bootstrapSource)
+            .put("bootstrapLastQuery", bootstrapQuery.ifBlank { bootstrapState.optString("lastQuery", "") })
+            .put("bootstrapLastProvider", bootstrapSource.ifBlank { bootstrapState.optString("lastEngine", "") })
+            .put("lastSearch", JSONObject(lastSearch.toString()))
+            .put("unsupportedContentTypeCount", unsupportedContentTypeCount)
             .put("bootstrapResultCount", bootstrapResultCount)
             .put("bootstrapPageCursor", bootstrapPage)
-            .put("bootstrapError", bootstrapError)
+            .put("bootstrapError", bootstrapError.ifBlank { bootstrapState.optString("lastError", "") })
             .put("noProgressReason", noProgressReason)
             .put("downloadedTextBytes", downloadedTextBytes)
             .put("pageOutcomes", pageOutcomes)
@@ -281,6 +297,11 @@ object ResearchEngine {
             .put("frontierPath", frontierFile.absolutePath)
             .put("statePath", stateFile.absolutePath)
         return Report(unique, errors, catalogFile, diagnostics)
+    }
+
+    private fun loadResearchBootstrapState(filesDir: File): JSONObject {
+        val stateFile = File(filesDir, "zypher-sources/public-web-bootstrap-research-state.json")
+        return runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
     }
 
     private fun isAiRelevant(text: String): Boolean {
@@ -748,8 +769,8 @@ object ResearchEngine {
             if (status in 300..399) throw IllegalStateException("Redirect requires a separately validated discovery step")
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
             val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
-            require(mime.isBlank() || mime.contains("html") || mime.contains("xml") || mime.startsWith("text/")) {
-                "Unsupported public document type"
+            if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.startsWith("text/") || mime.contains("json"))) {
+                throw UnsupportedPublicDocumentTypeException(mime.substringBefore(';').trim())
             }
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
