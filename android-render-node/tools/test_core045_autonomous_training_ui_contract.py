@@ -63,7 +63,7 @@ for required in (
     'zypher_compact_report_v1',
     'compactLearningReport(label, prefsName, report)',
     '.setNeutralButton("Bericht kopieren")',
-    'ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport)',
+    'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", fullReport)',
     '.take(2400)',
 ):
     assert required in activity, required
