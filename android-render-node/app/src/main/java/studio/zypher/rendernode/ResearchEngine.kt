@@ -17,8 +17,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Provider-neutral public research discovery with a local abstract retrieval corpus.
- * It never downloads model weights or executes source code. All network responses are bounded.
+ * Provider-neutral public research discovery with a local abstract corpus and on-device feature learning.
+ * It never downloads third-party model weights or executes source code. All network responses are bounded.
  */
 private fun researchTextFeatures(title: String, summary: String): FloatArray {
     val vector = FloatArray(64)
@@ -350,9 +350,9 @@ object ResearchEngine {
     }
 
     /**
-     * Runs bounded, resumable metadata research on-device. This deliberately does not
-     * download model weights, archives, or execute third-party code. Technical signals
-     * are extracted from public descriptions/model metadata and are labelled preliminary.
+     * Runs bounded, resumable public research on-device and trains the existing local
+     * 64-feature learner from approved summaries. It never downloads third-party model
+     * weights or executes candidate code; metadata signals remain preliminary.
      * A durable report is written after every discovery cycle and on interruption.
      */
     fun runTimed(
@@ -645,8 +645,8 @@ object ResearchEngine {
                         } else {
                             reviewed.putIfAbsent(key, candidate)
                             knownSourceIds += key
-                            // Persist only clearly licensed, substantive abstracts as a local
-                            // retrieval corpus. This is knowledge archival, not model training.
+                            // Archive the approved source with provenance; the same eligible
+                            // summary is also passed to the existing local feature learner below.
                             if (candidate.licenseStatus == "APPROVED_FOR_REVIEW" &&
                                 candidate.summary.length >= 200) {
                                 val corpus = File(filesDir, "zypher-research/knowledge-corpus.jsonl")
