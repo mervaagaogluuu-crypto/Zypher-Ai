@@ -95,181 +95,200 @@ internal object PublicWebMediaCatalog {
      * returned content URL is fetched later through the pinned, robots-aware crawler.
      * Each worker owns its own query cursor, engine history and durable result cache.
      */
+    private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
+    private fun defaultSearchProviders() = listOf(
+        SearchProvider("ddg-html", "https://html.duckduckgo.com/html/?q={searchTerms}"),
+        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50")
+    )
+    private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
+        val result = linkedMapOf<String, SearchProvider>()
+        val saved = state.optJSONArray("searchProviders") ?: JSONArray()
+        for (i in 0 until saved.length()) {
+            val item = saved.optJSONObject(i) ?: continue
+            val template = item.optString("template")
+            val probe = template.replace("{searchTerms}", "zypher").replace("{count}", "10")
+                .replace("{startIndex}", "1").replace("{startPage}", "1")
+                .replace("{language}", "en").replace("{inputEncoding}", "UTF-8").replace("{outputEncoding}", "UTF-8")
+            if (template.contains("{searchTerms}") && normalizePublicUrl(probe) != null) {
+                val id = item.optString("id", "opensearch-$i")
+                result[id] = SearchProvider(id, template, item.optString("descriptorUrl"))
+            }
+        }
+        defaultSearchProviders().forEach { result.putIfAbsent(it.id, it) }
+        return result.values.toMutableList()
+    }
+    private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
+        state.put("searchProviders", JSONArray().apply {
+            providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
+        })
+    }
+    private fun discoverOpenSearchProviders(html: String, baseUrl: String, providers: MutableList<SearchProvider>, shouldStop: () -> Boolean) {
+        val known = providers.map { it.descriptorUrl }.toMutableSet()
+        for (match in Regex("(?is)<link\\b[^>]*>").findAll(html).take(100)) {
+            if (shouldStop()) return
+            val tag = match.value
+            fun attr(name: String) = Regex("(?is)\\b" + Regex.escape(name) + "\\s*=\\s*(['\"])(.*?)\\1").find(tag)?.groupValues?.getOrNull(2).orEmpty()
+            if (!attr("rel").split(Regex("\\s+")).contains("search") || !attr("type").contains("opensearchdescription+xml", true)) continue
+            val descriptor = runCatching { URI(baseUrl).resolve(decodeHtml(attr("href"))).toString() }.getOrNull()?.let(::normalizePublicUrl) ?: continue
+            if (!known.add(descriptor)) continue
+            val xml = runCatching { fetchText(descriptor, shouldStop = shouldStop) }.getOrNull() ?: continue
+            val urlTag = Regex("(?is)<Url\\b[^>]*>").findAll(xml).firstOrNull { it.value.contains("text/html", true) }?.value ?: continue
+            val template = Regex("(?is)\\btemplate\\s*=\\s*(['\"])(.*?)\\1").find(urlTag)?.groupValues?.getOrNull(2)?.let(::decodeHtml)?.trim().orEmpty()
+            if (!template.contains("{searchTerms}", true)) continue
+            val probe = template.replace(Regex("(?i)\\{searchTerms\\}"), "zypher")
+                .replace(Regex("(?i)\\{count\\}"), "10").replace(Regex("(?i)\\{startIndex\\}"), "1")
+                .replace(Regex("(?i)\\{startPage\\}"), "1").replace(Regex("(?i)\\{language\\}"), "en")
+                .replace(Regex("(?i)\\{inputEncoding\\}"), "UTF-8").replace(Regex("(?i)\\{outputEncoding\\}"), "UTF-8")
+            if (normalizePublicUrl(probe) != null) {
+                val id = "opensearch-" + sha256(descriptor).take(20)
+                if (providers.none { it.id == id || it.template == template }) providers += SearchProvider(id, template, descriptor)
+            }
+        }
+    }
+    private fun expandSearchTemplate(template: String, query: String): String {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val expanded = template.replace(Regex("(?i)\\{searchTerms\\}"), encoded)
+            .replace(Regex("(?i)\\{count\\}"), "50").replace(Regex("(?i)\\{startIndex\\}"), "1")
+            .replace(Regex("(?i)\\{startPage\\}"), "1").replace(Regex("(?i)\\{language\\}"), "en")
+            .replace(Regex("(?i)\\{inputEncoding\\}"), "UTF-8").replace(Regex("(?i)\\{outputEncoding\\}"), "UTF-8")
+        require(!Regex("\\{[^}]+}").containsMatchIn(expanded))
+        return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
+    }
+
     @Synchronized
-    fun discoverBootstrapUrls(
-        filesDir: File,
-        maxUrls: Int = 100,
-        searchProfile: String = "research",
-        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
-    ): BootstrapResult {
+    fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research",
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): BootstrapResult {
         require(searchProfile in setOf("research", "images", "videos"))
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
-        var urls = (offset until cached.length()).mapNotNull { normalizePublicUrl(cached.optString(it)) }
-        var selectedQuery = state.optString("lastQuery", "")
-        var selectedEngine = state.optString("lastEngine", "")
-        var resultPage = state.optLong("queryCursor", 0L).coerceAtLeast(0L)
-        var failure = ""
-
-        val seedQueries = when (searchProfile) {
-            "images" -> listOf(
-                "AI generated images gallery generative art examples",
-                "text to image AI generated artwork gallery",
-                "AI illustration generated image collection",
-                "generative image model sample outputs",
-                "AI animation keyframes generated art"
-            )
-            "videos" -> listOf(
-                "AI generated animation video examples",
-                "text to video generative AI demo videos",
-                "AI animated short film generated video",
-                "image to video AI animation examples",
-                "generative video model sample outputs"
-            )
-            else -> listOf(
-                "artificial intelligence research papers latest methods",
-                "generative AI research papers model architecture",
-                "machine learning research papers generative models",
-                "deep learning algorithms technical reports datasets",
-                "neural network architectures training optimization",
-                "transformer architecture attention research paper",
-                "diffusion models image generation research papers",
-                "text to image generative model research datasets",
-                "text to video generative model research papers",
-                "video diffusion temporal consistency motion modeling",
-                "image to video generation algorithms research",
-                "multimodal foundation models research papers",
-                "vision language models open research datasets",
-                "on-device machine learning inference optimization",
-                "mobile neural network quantization acceleration research",
-                "self supervised learning representation learning research",
-                "reinforcement learning algorithms research benchmarks",
-                "computer vision image understanding research datasets",
-                "3D neural rendering gaussian splatting research",
-                "audio visual generation machine learning research",
-                "open access artificial intelligence technical reports",
-                "AI model evaluation benchmark datasets research",
-                "neural network backpropagation optimizer research",
-                "generative model training stability loss functions"
-            )
-        }
-
-        // Grow the query pool from titles already discovered by this worker.
-        // These are content-derived topics, not a list of privileged websites.
-        val learnedQueries = linkedSetOf<String>()
-        val catalogNames = listOf("$searchProfile-catalog-v2.json", "research-catalog.json")
-        catalogNames.forEach { name ->
-            val file = File(if (name == "research-catalog.json") File(filesDir, "zypher-research") else root, name)
-            runCatching {
-                val json = if (name == "research-catalog.json") JSONObject(file.readText(StandardCharsets.UTF_8)).optJSONArray("candidates")
-                    else JSONArray(file.readText(StandardCharsets.UTF_8))
-                for (i in 0 until (json?.length() ?: 0)) {
-                    val item = json?.optJSONObject(i) ?: continue
-                    val title = item.optString("title").trim()
-                    if (title.length >= 12) learnedQueries += title.take(180)
-                }
-            }
-        }
-        val querySeeds = (seedQueries + learnedQueries).distinct()
-        val queryModifiers = listOf(
-            "examples", "dataset", "research", "technical report", "source code",
-            "benchmark", "tutorial", "implementation", "open access", "case study",
-            "recent developments", "method comparison", "public collection"
-        )
-        val engines = listOf("DuckDuckGo", "Bing")
+        val urls = linkedSetOf<String>()
+        (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
+        val providers = loadSearchProviders(state)
         val history = state.optJSONArray("searchHistory") ?: JSONArray()
-
-        // There is deliberately no per-run search-attempt ceiling. The cursor is
-        // durable and monotonically advances; the worker's stop/deadline callback,
-        // device/network safety and remote rate limits are the natural boundaries.
-        while (urls.isEmpty() && !shouldStop()) {
-            val queryOrdinal = resultPage / engines.size
-            val baseIndex = (queryOrdinal % querySeeds.size).toInt()
-            val generation = queryOrdinal / querySeeds.size
-            val modifier = queryModifiers[(generation % queryModifiers.size).toInt()]
-            val generationSuffix = if (generation < queryModifiers.size) "" else " related topic ${generation / queryModifiers.size}"
-            val query = "${querySeeds[baseIndex]} $modifier$generationSuffix"
-            val engine = engines[(resultPage % engines.size).toInt()]
-            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-            val searchUrl = if (engine == "DuckDuckGo")
-                "https://html.duckduckgo.com/html/?q=$encoded"
-            else "https://www.bing.com/search?q=$encoded&count=50"
-            try {
-                val html = fetchText(searchUrl, checkRobots = true)
-                    ?: throw IOException("$engine lieferte keine HTML-Suchergebnisse.")
-                val found = extractSearchResultUrls(html, engine)
-                history.put(JSONObject()
-                    .put("query", query).put("engine", engine)
-                    .put("searchUrl", searchUrl).put("resultCount", found.size)
-                    .put("timestampEpochMs", System.currentTimeMillis())
-                    .put("status", if (found.isEmpty()) "empty" else "success"))
-                resultPage++
-                if (found.isNotEmpty()) {
-                    selectedQuery = query
-                    selectedEngine = engine
-                    urls = found
-                } else {
-                    failure = "$engine fand keine verwertbaren öffentlichen HTTPS-Ergebnisse für: $query"
+        val seen = linkedSetOf<String>()
+        state.optJSONArray("seenQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { seen += it } }
+        val pending = ArrayDeque<String>()
+        state.optJSONArray("pendingQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { pending.addLast(it) } }
+        val seeds = when (searchProfile) {
+            "images" -> listOf("AI generated images generative art", "text to image generated artwork", "AI illustration collection", "generative image model outputs")
+            "videos" -> listOf("AI generated animation video", "text to video generative AI", "AI animated short films", "image to video motion")
+            else -> listOf("artificial intelligence research methods", "generative AI model architecture", "machine learning research datasets",
+                "deep learning algorithms", "neural network training optimization", "transformer attention research",
+                "diffusion models image generation", "text to image generative models", "text to video generative models",
+                "multimodal foundation models", "on-device machine learning optimization", "computer vision research datasets")
+        }
+        val learned = linkedSetOf<String>()
+        listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json")).forEach { file ->
+            if (!file.isFile) return@forEach
+            runCatching {
+                val a = if (file.name == "research-catalog.json") JSONObject(file.readText()).optJSONArray("candidates") ?: JSONArray() else JSONArray(file.readText())
+                for (i in 0 until a.length()) {
+                    val item = a.optJSONObject(i) ?: continue
+                    val title = item.optString("title").trim()
+                    val summary = item.optString("summary").trim()
+                    if (title.length >= 12) learned += title.take(180)
+                    val words = Regex("[\\p{L}][\\p{L}0-9-]{3,}").findAll("$title $summary".lowercase(Locale.ROOT))
+                        .map { it.value }.filter { it !in setOf("this","that","with","from","their","using","about","and","the","for","der","die","das","und","mit","von") }
+                        .distinct().take(8).toList()
+                    if (words.size >= 2) learned += words.joinToString(" ")
                 }
-            } catch (error: Throwable) {
-                if (error is InterruptedException || shouldStop()) break
-                failure = "$engine · $query: " + (error.message ?: error.javaClass.simpleName).take(180)
-                history.put(JSONObject()
-                    .put("query", query).put("engine", engine)
-                    .put("searchUrl", searchUrl).put("resultCount", 0)
-                    .put("timestampEpochMs", System.currentTimeMillis())
-                    .put("status", "error").put("error", failure))
-                resultPage++
-                // Respect provider throttling; never evade 429/503 by rotating identities.
-                if (failure.contains("429") || failure.contains("503")) break
             }
         }
-
-        if (urls.isEmpty()) {
-            state.put("queryCursor", resultPage)
-                .put("searchHistory", trimJsonArray(history, 200))
-                .put("lastError", if (shouldStop()) "Suche durch Laufzeitende oder Nutzerabbruch beendet." else failure)
-                .put("updatedAtEpochMs", System.currentTimeMillis())
-            writeAtomic(stateFile, state.toString(2))
-            return BootstrapResult(emptyList(), selectedEngine, -1,
-                failure.ifBlank { "Die Suche wurde beendet, bevor verwertbare öffentliche Ergebnisse vorlagen." },
-                selectedQuery, 0)
+        fun enqueue(raw: String) {
+            val q = raw.replace(Regex("\\s+"), " ").trim().take(220)
+            if (q.length >= 8 && q !in seen && q !in pending) pending.addLast(q)
         }
-        val take = urls.distinct().take(maxUrls.coerceIn(1, 500))
-        val updated = JSONObject(state.toString())
-            .put("lastQuery", selectedQuery).put("lastEngine", selectedEngine)
-            .put("queryCursor", resultPage)
-            .put("cachedUrls", JSONArray().apply { urls.forEach { put(it) } })
-            .put("cachedOffset", take.size)
-            .put("lastResultCount", urls.size)
-            .put("searchHistory", trimJsonArray(history, 200))
-            .put("lastError", "").put("updatedAtEpochMs", System.currentTimeMillis())
-        writeAtomic(stateFile, updated.toString(2))
-        return BootstrapResult(take, selectedEngine, resultPage.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "", selectedQuery, urls.size)
+        seeds.forEach(::enqueue)
+        learned.forEach { enqueue(it); enqueue("$it open access"); enqueue("$it dataset implementation") }
+        val modifiers = listOf("examples","dataset","technical report","source code","benchmark","tutorial","implementation","open access","case study","recent methods","method comparison","public collection")
+        var ordinal = state.optLong("generatedQueryOrdinal", 0L).coerceAtLeast(0L)
+        val cooldowns = state.optJSONObject("providerCooldowns") ?: JSONObject()
+        var cursor = state.optLong("queryCursor", 0L).coerceAtLeast(0L)
+        var lastQuery = state.optString("lastQuery", "")
+        var lastProvider = state.optString("lastEngine", "")
+        var failure = ""
+        fun save() {
+            state.put("queryCursor", cursor).put("generatedQueryOrdinal", ordinal)
+                .put("pendingQueries", JSONArray().apply { pending.forEach { put(it) } })
+                .put("seenQueries", JSONArray().apply { seen.forEach { put(it) } })
+                .put("searchHistory", trimJsonArray(history, 300)).put("providerCooldowns", cooldowns)
+                .put("updatedAtEpochMs", System.currentTimeMillis())
+            persistSearchProviders(state, providers)
+            writeAtomic(stateFile, state.toString(2))
+        }
+        val target = maxUrls.coerceIn(1, 500)
+        while (urls.size < target && !shouldStop()) {
+            if (pending.isEmpty()) {
+                val topics = learned.toList().ifEmpty { seeds }
+                val topic = topics[(ordinal % topics.size).toInt()]
+                val modifier = modifiers[(ordinal % modifiers.size).toInt()]
+                val generation = ordinal / modifiers.size
+                val suffix = if (generation == 0L) "" else " new approach $generation"
+                ordinal++
+                enqueue("$topic $modifier$suffix")
+            }
+            if (pending.isEmpty()) break
+            val now = System.currentTimeMillis()
+            val eligible = providers.filter { cooldowns.optLong(it.id, 0L) <= now }
+            if (eligible.isEmpty()) { failure = "Alle bekannten Suchanbieter sind vorübergehend gedrosselt."; break }
+            val query = pending.removeFirst()
+            if (!seen.add(query)) { save(); continue }
+            val provider = eligible[(cursor % eligible.size).toInt()]
+            val providerId = provider.id
+            lastQuery = query
+            lastProvider = providerId
+            try {
+                val searchUrl = expandSearchTemplate(provider.template, query)
+                val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
+                discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
+                extractSearchResultUrls(html, searchUrl, providerId).forEach { urls += it }
+                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", urls.size)
+                    .put("timestampEpochMs", now).put("status", "success"))
+                failure = ""
+            } catch (error: Throwable) {
+                if (error is InterruptedException || shouldStop()) { pending.addFirst(query); break }
+                failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
+                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
+                    .put("timestampEpochMs", now).put("status", "error").put("error", failure))
+                if (failure.contains("429") || failure.contains("503")) cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)
+            }
+            cursor++
+            save()
+        }
+        if (urls.isEmpty()) {
+            save()
+            state.put("lastError", if (shouldStop()) "Suche durch Laufzeitende oder Nutzerabbruch beendet." else failure)
+            writeAtomic(stateFile, state.toString(2))
+            return BootstrapResult(emptyList(), lastProvider, cursor.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                failure.ifBlank { "Keine öffentlichen Suchergebnisse verfügbar." }, lastQuery, 0)
+        }
+        val all = urls.distinct()
+        val take = all.take(target)
+        state.put("lastQuery", lastQuery).put("lastEngine", lastProvider)
+            .put("cachedUrls", JSONArray().apply { all.forEach { put(it) } }).put("cachedOffset", take.size)
+            .put("lastResultCount", all.size).put("lastError", "")
+        save()
+        return BootstrapResult(take, lastProvider, cursor.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "", lastQuery, all.size)
     }
 
-    private fun extractSearchResultUrls(html: String, engine: String): List<String> {
+    private fun extractSearchResultUrls(html: String, searchUrl: String, providerId: String): List<String> {
         val found = linkedSetOf<String>()
+        val searchHost = runCatching { URI(searchUrl).host.lowercase(Locale.ROOT) }.getOrDefault("")
         val pattern = Regex("""(?is)<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>""")
-        for (match in pattern.findAll(html).take(500)) {
+        for (match in pattern.findAll(html).take(1000)) {
             var raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
             if (raw.isBlank()) continue
             raw = decodeHtml(raw)
-            raw = when (engine) {
-                "DuckDuckGo" -> unwrapDuckDuckGoRedirect(raw)
-                "Bing" -> unwrapBingRedirect(raw)
-                else -> raw
-            }
-            val normalized = normalizePublicUrl(raw) ?: continue
+            raw = when (providerId) { "ddg-html" -> unwrapDuckDuckGoRedirect(raw); "bing-html" -> unwrapBingRedirect(raw); else -> raw }
+            val absolute = runCatching { URI(searchUrl).resolve(raw).toString() }.getOrNull() ?: continue
+            val normalized = normalizePublicUrl(absolute) ?: continue
             val host = runCatching { URI(normalized).host.lowercase(Locale.ROOT) }.getOrDefault("")
-            if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
-                host == "bing.com" || host.endsWith(".bing.com") ||
-                host == "microsoft.com" || host.endsWith(".microsoft.com")) continue
+            if (host == searchHost || host == "localhost" || host.endsWith(".localhost")) continue
             found += normalized
-            if (found.size >= 300) break
+            if (found.size >= 500) break
         }
         return found.toList()
     }
@@ -348,7 +367,7 @@ internal object PublicWebMediaCatalog {
         var retries = 0
         while (true) {
             if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
-            if (!isAllowedByRobots(current)) {
+            if (!isAllowedByRobots(current, shouldStop)) {
                 throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
             }
             val uri = URI(current)
@@ -386,7 +405,8 @@ internal object PublicWebMediaCatalog {
                 onConnection(null)
                 connection.disconnect()
                 retries++
-                try { Thread.sleep(waitMs) } catch (interrupted: InterruptedException) {
+                try { if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wurde gestoppt.")
+                    Thread.sleep(waitMs) } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw interrupted
                 }
@@ -603,7 +623,7 @@ internal object PublicWebMediaCatalog {
 
     fun discoverImages(filesDir: File, maxCandidates: Int = 500, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<JSONObject> {
         val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceIn(1, 1000), mediaKind = "image", shouldStop = shouldStop)
-        val candidates = crawl.items.filter { isAllowedByRobots(it.mediaUrl) }
+        val candidates = crawl.items.filter { !shouldStop() && isAllowedByRobots(it.mediaUrl, shouldStop) }
         return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage)
@@ -614,8 +634,8 @@ internal object PublicWebMediaCatalog {
             maxCandidates = 500, mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
-            if (!isAllowedByRobots(item.mediaUrl)) return@mapNotNull null
-            val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L))
+            if (shouldStop() || !isAllowedByRobots(item.mediaUrl, shouldStop)) return@mapNotNull null
+            val size = probeMediaSize(item.mediaUrl, maxFileBytes.coerceAtLeast(1L), shouldStop)
             if (size == null) {
                 sizeErrors += "Videogröße konnte nicht sicher geprüft werden: " + item.mediaUrl.take(180)
                 return@mapNotNull null
@@ -639,10 +659,10 @@ internal object PublicWebMediaCatalog {
             crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
-    private fun probeMediaSize(url: String, maxBytes: Long): Long? {
+    private fun probeMediaSize(url: String, maxBytes: Long, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Long? {
         var connection: HttpURLConnection? = null
         try {
-            connection = openPublicConnection(url, 8_000, 12_000, requestMethod = "HEAD")
+            connection = openPublicConnection(url, 8_000, 12_000, shouldStop = shouldStop, requestMethod = "HEAD")
             val code = connection.responseCode
             if (code in 200..299) {
                 val size = connection.contentLengthLong
@@ -659,7 +679,7 @@ internal object PublicWebMediaCatalog {
         }
         connection = null
         try {
-            connection = openPublicConnection(url, 8_000, 12_000, requestHeaders = mapOf("Range" to "bytes=0-0"))
+            connection = openPublicConnection(url, 8_000, 12_000, shouldStop = shouldStop, requestHeaders = mapOf("Range" to "bytes=0-0"))
             if (connection.responseCode !in setOf(200, 206)) return null
             val range = connection.getHeaderField("Content-Range").orEmpty()
             val total = Regex("(?i)^bytes\\s+0-0/(\\d+)$").find(range)?.groupValues?.getOrNull(1)?.toLongOrNull()
@@ -734,7 +754,7 @@ internal object PublicWebMediaCatalog {
         for (pageUrl in batch) {
             if (shouldStop()) break
             if (found.size >= maxCandidates) break
-            if (!isAllowedByRobots(pageUrl)) {
+            if (!isAllowedByRobots(pageUrl, shouldStop)) {
                 visited += pageUrl
                 continue
             }
@@ -748,7 +768,8 @@ internal object PublicWebMediaCatalog {
                     found.putIfAbsent(pageUrl, PageMedia(pageUrl, title, "", "", "", "", pageUrl, mime))
                     continue
                 }
-                val html = fetchText(pageUrl)
+                val html = fetchText(pageUrl, shouldStop = shouldStop)
+                discoverOpenSearchProviders(html, pageUrl, loadSearchProviders(JSONObject()), shouldStop)
                 if (html == null) {
                     visited += pageUrl
                     continue
@@ -1074,33 +1095,32 @@ internal object PublicWebMediaCatalog {
         return regex.matches(path)
     }
 
-    fun isAllowedByRobots(address: String): Boolean {
+    fun isAllowedByRobots(address: String, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Boolean {
+        if (shouldStop()) throw InterruptedException("Robots-Prüfung wurde gestoppt.")
         val uri = URI(address)
         val origin = URI(uri.scheme, null, uri.host, uri.port, null, null, null).toASCIIString()
-        val rules = robotsCache.computeIfAbsent(origin) {
-            try {
-                parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false).orEmpty())
-            } catch (error: Throwable) {
-                val status = Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
-                // RFC 9309: 4xx means unavailable; 5xx and network failures are unreachable.
+        val rules = robotsCache[origin] ?: run {
+            val loaded = try { parseRobotsRules(fetchText("$origin/robots.txt", checkRobots = false, shouldStop = shouldStop).orEmpty()) }
+            catch (error: Throwable) {
+                if (error is InterruptedException || shouldStop()) throw error
+                val status = Regex("HTTP (\\\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (status != null && status in 400..499 && status != 429) emptyList()
                 else listOf(RobotsRule(allow = false, pattern = "/", specificity = 1))
             }
+            robotsCache.putIfAbsent(origin, loaded) ?: loaded
         }
+        if (shouldStop()) throw InterruptedException("Robots-Prüfung wurde gestoppt.")
         val path = uri.rawPath.ifBlank { "/" } + (uri.rawQuery?.let { "?$it" } ?: "")
         val matching = rules.filter { robotsRuleMatches(it.pattern, path) }
         val best = matching.maxOfOrNull { it.specificity } ?: return true
         return matching.filter { it.specificity == best }.any { it.allow }
     }
-
-    private fun fetchText(rawUrl: String, checkRobots: Boolean = true): String? {
+    private fun fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): String? {
         var current = normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Nur öffentliche HTTPS-Seiten sind erlaubt.")
         var redirects = 0
-        var retries = 0
         while (true) {
-            if (checkRobots && !isAllowedByRobots(current)) {
-                throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
-            }
+            if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
+            if (checkRobots && !isAllowedByRobots(current, shouldStop)) throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
             val uri = URI(current)
             val connection = newPinnedConnection(current, 8_000, 12_000).apply {
                 instanceFollowRedirects = false
@@ -1111,23 +1131,16 @@ internal object PublicWebMediaCatalog {
             }
             activeConnections += connection
             try {
+                if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                 val code = connection.responseCode
                 if (code in setOf(301, 302, 303, 307, 308)) {
                     val location = connection.getHeaderField("Location")
                     if (location.isNullOrBlank() || redirects++ >= 5) throw IllegalStateException("Ungültige oder zu lange HTTP-Weiterleitung.")
-                    current = normalizePublicUrl(uri.resolve(location).toString())
-                        ?: throw IllegalStateException("Unsichere Weiterleitungsadresse wurde blockiert.")
+                    current = normalizePublicUrl(uri.resolve(location).toString()) ?: throw IllegalStateException("Unsichere Weiterleitungsadresse wurde blockiert.")
                     continue
                 }
-                if (code in setOf(429, 503) && retries < 3) {
-                    val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-                    val waitSeconds = (retryAfter ?: (2L shl retries)).coerceIn(2L, 30L)
-                    retries++
-                    Thread.sleep(waitSeconds * 1_000L)
-                    continue
-                }
-                if (code == 404 || code == 410) return null
                 if (code in setOf(429, 503)) throw IllegalStateException("HTTP $code · Quelle hat Zypher gedrosselt.")
+                if (code == 404 || code == 410) return null
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
                 val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
                 if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.contains("json") || mime.startsWith("text/"))) return null
@@ -1136,6 +1149,7 @@ internal object PublicWebMediaCatalog {
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(8192)
                     while (true) {
+                        if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (output.size() + count > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
