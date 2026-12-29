@@ -105,14 +105,22 @@ internal class OnDeviceImageTrainingEngine(
         if (!load()) initialize()
     }
 
-    fun train(bitmap: Bitmap, epochs: Int = 12): Report {
+    fun train(
+        bitmap: Bitmap,
+        epochs: Int = 12,
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int) -> Unit)? = null
+    ): Report {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
         require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
-        return trainFeatures(extractFeatures(bitmap), epochs)
+        return trainFeatures(extractFeatures(bitmap), epochs, onProgress)
     }
 
     /** Reuses the same existing 64-feature trainable model for non-image feature vectors. */
-    fun trainFeatures(target: FloatArray, epochs: Int = 4): Report {
+    fun trainFeatures(
+        target: FloatArray,
+        epochs: Int = 4,
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int) -> Unit)? = null
+    ): Report {
         require(target.size == FEATURES && target.all { it.isFinite() && it in -1f..1f }) {
             "Trainingsmerkmale müssen aus 64 endlichen Werten im Bereich [-1, 1] bestehen."
         }
@@ -147,6 +155,10 @@ internal class OnDeviceImageTrainingEngine(
             lastGradientL2 = sqrt(gradients.sumOf { it.toDouble() * it.toDouble() })
             trainingSteps++
             optimizerUpdates++
+            changed = 0
+            for (index in weights.indices) if (weights[index] != beforeWeights[index]) changed++
+            for (index in bias.indices) if (bias[index] != beforeBias[index]) changed++
+            onProgress?.invoke(trainingSteps, optimizerUpdates, changed)
         }
         val afterHash = modelHash()
         for (i in weights.indices) if (weights[i] != beforeWeights[i]) changed++
