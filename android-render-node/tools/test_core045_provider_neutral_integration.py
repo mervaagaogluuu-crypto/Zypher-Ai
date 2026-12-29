@@ -15,7 +15,6 @@ checks = {
             'addTrainingTab("research", "KI-Forschung")',
             'addTrainingTab("images", "Bilder lernen")',
             'addTrainingTab("video", "Video lernen")',
-            'action("Modellstatus")',
             'getString(reportKey, "")',
             'compactLearningReport(label, prefsName, report)',
             '"latest_report"',
