@@ -424,7 +424,6 @@ internal object UnifiedAutonomousTrainingCoordinator {
         val imageReportMatched = imageReportCandidate.optString("runId") == runId
         val researchReportMatched = researchReportCandidate.optString("runId") == runId
         val videoReportMatched = latestVideoReportCandidate.optString("run_id") == runId
-        val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
         val imageOutcomeCounts = JSONObject().apply {
             listOf("processed", "skipped", "failed", "not_attempted").forEach { outcome ->
                 var count = 0
