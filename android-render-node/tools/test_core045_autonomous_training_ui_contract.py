@@ -19,7 +19,8 @@ assert 'compactLearningReport(label, prefsName, report)' in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
-assert "durationSlider" in activity
+assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'val selectedMinutes = 5' in activity
 assert "Mobile Daten erlauben" in activity
 
 # Overnight automation is disabled and any legacy alarms are cancelled.
@@ -28,20 +29,6 @@ assert "alarms.cancel(pending)" in night
 assert "NightRunCoordinator.startManual(" in activity
 assert "AKTIVES LERNEN ÜBER NACHT" not in activity
 assert "00:00 bis 06:00" not in activity
-
-# Live run panel is visible on the Training page and has a real coordinator-backed abort action.
-for required in (
-    'LIVE-LAUFÜBERSICHT',
-    'trainingElapsedView = text("Laufzeit:',
-    'trainingProgressView = ProgressBar(',
-    'UnifiedAutonomousTrainingCoordinator.stop(this)',
-    'trainingStopButtonView?.visibility',
-    'Zuletzt gefundene Quellen:',
-    'Aktivität:',
-    'Temporär gelöscht:',
-    'Downloads: Video',
-):
-    assert required in activity, required
 
 # Live tabs intentionally expose only file count, downloaded size and temporary cleanup.
 assert 'Zuletzt gefundene Quellen:' not in activity
