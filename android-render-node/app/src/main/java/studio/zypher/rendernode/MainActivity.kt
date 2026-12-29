@@ -816,6 +816,7 @@ class MainActivity : Activity() {
             .append(" · abgelehnt: ").append(researchReport.optInt("sourcesRejected", researchPrefs.getInt("sources_rejected", 0)))
             .append(" · Wissenseinträge: ").append(researchReport.optLong("knowledgeRecordsSaved", 0L)).append("\n")
         appendDiscoveryLog(out, "research", "KI-Forschung")
+        appendEntries(out, array(researchReport, "pageOutcomes"), "Noch keine einzelnen Forschungsseiten protokolliert.")
         appendEntries(out, array(researchReport, "sources"), "Noch keine Forschungsquellen protokolliert.")
         val known = array(researchReport, "alreadyKnownSources")
         if (known.length() > 0) {
