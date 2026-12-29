@@ -16,6 +16,14 @@ checks = {
     "empty research searches are retried instead of permanently blocking the worker": '"bootstrapRequired", bootstrapRequired' in source and "Search again whenever the saved frontier is exhausted" in source and "discoverBootstrapUrls" in source and '"blocked_bootstrap_required"' not in source,
     "new pages expand discovery through extracted links": "extractPublicLinks" in source and "newLinksDiscovered" in source,
     "discovery diagnostics expose actual crawl progress": all(term in source for term in ('"frontierSize"', '"fetchedCount"', '"newLinksDiscovered"', '"remainingFrontier"')),
+    "empty or already-visited search batches are surfaced as errors with actionable diagnostics": all(term in source for term in (
+        'val bootstrapRequired = batch.isEmpty()',
+        '"fetchBatchSize"',
+        '"bootstrapResultCount"',
+        '"bootstrapLastProvider"',
+        '"noProgressReason"',
+        'Suchanbieter lieferten ausschließlich bereits besuchte URLs',
+    )),
     "source URLs require HTTPS and reject embedded credentials": 'uri.scheme.equals("https", true)' in source and "uri.rawUserInfo == null" in source,
     "network responses remain time-limited": "CONNECT_TIMEOUT_MS" in source and "READ_TIMEOUT_MS" in source,
     # ResearchEngine delegates network policy to PublicWebMediaCatalog. Validate the
