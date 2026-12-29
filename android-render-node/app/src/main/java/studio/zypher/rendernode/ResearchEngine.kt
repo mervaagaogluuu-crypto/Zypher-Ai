@@ -146,7 +146,11 @@ object ResearchEngine {
                         .put("reason", "robots.txt verbietet den Abruf").put("timestampEpochMs", System.currentTimeMillis()))
                     return@runCatching
                 }
-                val html = get(address, shouldStop = shouldStop)
+                var pageDownloadedBytes = 0L
+                val html = get(address, shouldStop = shouldStop, onBytesRead = { count ->
+                    downloadedTextBytes += count
+                    pageDownloadedBytes += count
+                })
                 PublicWebMediaCatalog.learnSearchProviders(filesDir, "research", html, address, shouldStop)
                 fetchedCount++
                 visited += address
@@ -159,7 +163,6 @@ object ResearchEngine {
                 val visibleText = html.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("(?is)<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(100_000)
                 val visibleBytes = visibleText.toByteArray(StandardCharsets.UTF_8).size.toLong()
-                downloadedTextBytes += visibleBytes
                 val relevant = title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)
                 if (relevant) {
                     candidates += Candidate(
@@ -180,7 +183,8 @@ object ResearchEngine {
                     .put("reason", if (relevant) "" else "Kein ausreichendes KI-Forschungssignal in Titel oder Seitentext")
                     .put("license", license).put("licenseStatus", licenseStatus(license))
                     .put("downloadedTextChars", visibleText.length)
-                    .put("downloadedTextBytes", visibleText.toByteArray(StandardCharsets.UTF_8).size)
+                    .put("downloadedTextBytes", pageDownloadedBytes)
+                    .put("visibleTextBytes", visibleBytes)
                     .put("timestampEpochMs", System.currentTimeMillis()))
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
@@ -593,7 +597,7 @@ object ResearchEngine {
     }
 
 
-    private fun get(address: String, allowNotFound: Boolean = false, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): String {
+    private fun get(address: String, allowNotFound: Boolean = false, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): String {
         val normalized = normalizePublicUrl(address) ?: throw IllegalArgumentException("Only public HTTPS URLs are accepted")
         val connection = PublicWebMediaCatalog.openPublicConnection(
             rawUrl = normalized,
@@ -628,6 +632,7 @@ object ResearchEngine {
                         break
                     }
                     output.write(buffer, 0, count)
+                    onBytesRead(count.toLong())
                 }
             }
             return output.toString("UTF-8")
