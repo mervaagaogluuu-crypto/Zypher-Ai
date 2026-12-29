@@ -1161,11 +1161,11 @@ class MainActivity : Activity() {
                     }
                     val scroll = ScrollView(this).apply { addView(reportView) }
                     AlertDialog.Builder(this)
-                        .setTitle("$"+"label · Kurzbericht")
+                        .setTitle(label + " · Kurzbericht")
                         .setView(scroll)
                         .setNeutralButton("Bericht kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher $"+"label Kurzbericht", compactReport))
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport))
                             Toast.makeText(this, "Kurzbericht kopiert.", Toast.LENGTH_SHORT).show()
                         }
                         .setNegativeButton("Neuen Lauf starten") { _, _ ->
