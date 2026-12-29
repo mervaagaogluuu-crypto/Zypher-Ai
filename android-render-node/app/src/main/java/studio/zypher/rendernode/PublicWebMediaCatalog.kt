@@ -124,11 +124,30 @@ internal object PublicWebMediaCatalog {
                 "generative video model sample outputs"
             )
             else -> listOf(
+                "artificial intelligence research papers latest methods",
                 "generative AI research papers model architecture",
                 "machine learning research papers generative models",
-                "AI algorithms technical reports datasets research",
-                "on-device machine learning inference research",
-                "neural network training optimization research"
+                "deep learning algorithms technical reports datasets",
+                "neural network architectures training optimization",
+                "transformer architecture attention research paper",
+                "diffusion models image generation research papers",
+                "text to image generative model research datasets",
+                "text to video generative model research papers",
+                "video diffusion temporal consistency motion modeling",
+                "image to video generation algorithms research",
+                "multimodal foundation models research papers",
+                "vision language models open research datasets",
+                "on-device machine learning inference optimization",
+                "mobile neural network quantization acceleration research",
+                "self supervised learning representation learning research",
+                "reinforcement learning algorithms research benchmarks",
+                "computer vision image understanding research datasets",
+                "3D neural rendering gaussian splatting research",
+                "audio visual generation machine learning research",
+                "open access artificial intelligence technical reports",
+                "AI model evaluation benchmark datasets research",
+                "neural network backpropagation optimizer research",
+                "generative model training stability loss functions"
             )
         }
         val engines = listOf("DuckDuckGo", "Bing")
