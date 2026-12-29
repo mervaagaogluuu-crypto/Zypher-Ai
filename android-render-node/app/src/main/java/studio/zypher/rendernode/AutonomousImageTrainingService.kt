@@ -175,6 +175,7 @@ internal class AutonomousImageTrainingService : Service() {
             var totalDiscoveryLinks = discovery.linksQueued
             var lastFrontierRemaining = discovery.remainingFrontier
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
+            val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
             var anyRateLimited = discovery.rateLimited
             while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
@@ -194,6 +195,7 @@ internal class AutonomousImageTrainingService : Service() {
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     allDiscoveryErrors.addAll(discovery.errors)
+                    allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     candidates = discovery.candidates
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
@@ -622,6 +624,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryRateLimited", anyRateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
+                .put("discoveryPolicySkips", JSONArray().apply { allDiscoveryPolicySkips.forEach { put(it) } })
+                .put("discoveryPolicySkipCount", allDiscoveryPolicySkips.size)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
