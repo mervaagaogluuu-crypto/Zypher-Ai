@@ -647,8 +647,7 @@ internal object PublicWebMediaCatalog {
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
-            if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
-            if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
+            // Image and video workers never borrow another worker's or research's frontier.
         }
         val visited = linkedSetOf<String>()
         runCatching {
