@@ -60,7 +60,7 @@ internal object AdaptiveResearchPlanner {
             .getOrElse { JSONObject().put("schemaVersion", 1).put("planningMode", "adaptive_evidence_gap_heuristic_v1") }
     }
 
-    fun update(filesDir: File, currentCandidates: List<ResearchEngine.Candidate>, cycle: Int): JSONObject {
+    fun update(filesDir: File, currentCandidates: List<ResearchEngine.Candidate>, cycle: Int, diagnostics: JSONObject = JSONObject()): JSONObject {
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val catalog = File(root, "research-catalog.json")
         val documents = linkedMapOf<String, String>()
@@ -74,30 +74,52 @@ internal object AdaptiveResearchPlanner {
         }
         currentCandidates.forEach { documents[it.id] = (it.title + " " + it.summary).lowercase(Locale.ROOT) }
         val allText = documents.values.joinToString(" ")
+        val averageCandidateQuality = if (currentCandidates.isEmpty()) 0.5 else currentCandidates.map { candidate ->
+            val summaryQuality = (candidate.summary.length.toDouble() / 1_200.0).coerceIn(0.0, 1.0)
+            val provenanceQuality = if (candidate.licenseStatus == "APPROVED_FOR_REVIEW") 1.0 else 0.35
+            val transportQuality = if (candidate.url.startsWith("https://", true)) 1.0 else 0.0
+            summaryQuality * 0.60 + provenanceQuality * 0.25 + transportQuality * 0.15
+        }.average().coerceIn(0.0, 1.0)
+        val pageOutcomes = diagnostics.optJSONArray("pageOutcomes") ?: JSONArray()
+        var failedPages = 0
+        var candidatePages = 0
+        for (index in 0 until pageOutcomes.length()) {
+            when (pageOutcomes.optJSONObject(index)?.optString("outcome")) {
+                "failed" -> failedPages++
+                "candidate_found" -> candidatePages++
+            }
+        }
+        val failureRate = if (pageOutcomes.length() == 0) 0.0 else failedPages.toDouble() / pageOutcomes.length().toDouble()
+        val discoveryStrategy = if (failureRate >= 0.35) "broad_open_access_surveys" else "implementation_and_benchmark_depth"
         val ranked = topics.map { topic ->
             val evidence = topic.terms.sumOf { term -> Regex(Regex.escape(term), RegexOption.IGNORE_CASE).findAll(allText).count() }
-            val coverage = if (documents.isEmpty()) 0.0 else (evidence.toDouble() / documents.size.toDouble()).coerceAtMost(1.0)
-            val gapScore = topic.weight / (1.0 + evidence.toDouble())
-            Triple(topic, evidence, coverage) to gapScore
-        }.sortedByDescending { it.second }
+            val supportingDocuments = documents.values.count { document -> topic.terms.any { document.contains(it, ignoreCase = true) } }
+            val coverage = if (documents.isEmpty()) 0.0 else supportingDocuments.toDouble() / documents.size.toDouble()
+            val evidenceStrength = supportingDocuments.toDouble() * (0.5 + averageCandidateQuality)
+            val gapScore = topic.weight / (1.0 + evidenceStrength)
+            Triple(topic, evidence, coverage) to Pair(gapScore, supportingDocuments)
+        }.sortedByDescending { it.second.first }
 
         val coverageJson = JSONArray().apply {
-            ranked.forEach { (entry, gapScore) ->
+            ranked.forEach { (entry, score) ->
                 val (topic, evidence, coverage) = entry
                 put(JSONObject().put("topic", topic.id).put("label", topic.label)
-                    .put("evidenceCount", evidence).put("coverageScore", coverage)
-                    .put("priorityWeight", topic.weight).put("gapScore", gapScore))
+                    .put("evidenceCount", evidence).put("supportingDocuments", score.second)
+                    .put("coverageScore", coverage).put("averageCandidateQuality", averageCandidateQuality)
+                    .put("priorityWeight", topic.weight).put("gapScore", score.first))
             }
         }
         val selectedTopics = ranked.map { it.first.first }
         val queries = linkedSetOf<String>()
+        val researchQuestions = JSONArray()
         selectedTopics.forEach { topic ->
+            researchQuestions.put("Welche aktuellen Methoden verbessern ${topic.label.lowercase(Locale.ROOT)} und wie werden sie belastbar evaluiert?")
             queries += "${topic.label} latest methods architecture"
             queries += "${topic.label} benchmark evaluation dataset"
-            queries += "${topic.label} open access implementation technical report"
+            queries += "${topic.label} ${discoveryStrategy.replace('_', ' ')} open access"
         }
 
-        val recentText = currentCandidates.takeLast(40).joinToString(" ") { it.title + " " + it.summary }
+        val recentText = currentCandidates.joinToString(" ") { it.title + " " + it.summary }
         val emergingTerms = Regex("[\\p{L}][\\p{L}0-9-]{4,}")
             .findAll(recentText.lowercase(Locale.ROOT))
             .map { it.value }
@@ -119,6 +141,13 @@ internal object AdaptiveResearchPlanner {
                     .put("reason", "Niedrige Evidenzabdeckung relativ zur Zypher-Priorität"))
             }
         }
+        val discoveryFeedback = JSONObject()
+            .put("pagesVisited", diagnostics.optInt("fetchedCount", 0))
+            .put("candidatePages", candidatePages)
+            .put("failedPages", failedPages)
+            .put("failureRate", failureRate)
+            .put("averageCandidateQuality", averageCandidateQuality)
+            .put("strategyForNextCycle", discoveryStrategy)
         val plan = JSONObject()
             .put("schemaVersion", 1)
             .put("planningMode", "adaptive_evidence_gap_heuristic_v1")
@@ -126,9 +155,11 @@ internal object AdaptiveResearchPlanner {
             .put("sourceDocumentsEvaluated", documents.size)
             .put("coverage", coverageJson)
             .put("knowledgeGaps", gaps)
+            .put("researchQuestions", researchQuestions)
             .put("emergingTerms", JSONArray(emergingTerms))
             .put("nextQueries", JSONArray(queries))
-            .put("selectionReason", "Die nächste Suchrunde priorisiert Themen mit hoher Produktrelevanz und geringer belegter Abdeckung.")
+            .put("discoveryFeedback", discoveryFeedback)
+            .put("selectionReason", "Die nächste Suchrunde priorisiert Themen mit hoher Produktrelevanz, geringer Evidenzabdeckung und der gemessenen Qualität der letzten Ergebnisse.")
             .put("limitations", "Transparente Metadaten-Heuristik; keine LLM-basierte semantische Verifikation und keine unabhängige Modellbewertung.")
             .put("updatedAtEpochMs", System.currentTimeMillis())
 
