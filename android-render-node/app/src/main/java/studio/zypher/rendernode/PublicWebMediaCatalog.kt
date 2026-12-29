@@ -198,11 +198,25 @@ internal object PublicWebMediaCatalog {
                     val item = a.optJSONObject(i) ?: continue
                     val title = item.optString("title").trim()
                     val summary = item.optString("summary").trim()
+                    val creator = item.optString("creator").trim()
+                    val category = item.optString("category").trim()
+                    val tags = item.optJSONArray("tags")?.let { values ->
+                        (0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotBlank) }
+                    }.orEmpty()
+                    val context = listOf(title, summary, creator, category).plus(tags).joinToString(" ")
                     if (title.length >= 12) learned += title.take(180)
-                    val words = Regex("[\\p{L}][\\p{L}0-9-]{3,}").findAll("$title $summary".lowercase(Locale.ROOT))
-                        .map { it.value }.filter { it !in setOf("this","that","with","from","their","using","about","and","the","for","der","die","das","und","mit","von") }
-                        .distinct().toList()
-                    if (words.size >= 2) learned += words.joinToString(" ")
+                    val stopWords = setOf("this","that","with","from","their","using","about","and","the","for","der","die","das","und","mit","von","into","over","under","have","has","are","was","were","been","will","can","not","you","your")
+                    val words = Regex("[\\p{L}][\\p{L}0-9-]{3,}").findAll(context.lowercase(Locale.ROOT))
+                        .map { it.value }.filter { it !in stopWords }.toList()
+                    if (words.size >= 2) learned += words.distinct().joinToString(" ")
+                    // Keep meaningful adjacent phrases as separate topics instead of
+                    // collapsing every document into one unordered bag of words.
+                    for (windowSize in 2..4) {
+                        for (start in 0..(words.size - windowSize)) {
+                            val phrase = words.subList(start, start + windowSize).joinToString(" ")
+                            if (phrase.length >= 8) learned += phrase
+                        }
+                    }
                 }
             }
         }
