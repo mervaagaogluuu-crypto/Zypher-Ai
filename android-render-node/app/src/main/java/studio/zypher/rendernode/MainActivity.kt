@@ -589,8 +589,12 @@ class MainActivity : Activity() {
             val totalSeconds = elapsedMs / 1000L
             val timerText = String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
             views.status.text = "Status: " + stateLabel(state)
-            views.elapsed.text = "Laufzeit: $timerText / 05:00"
-            views.progress.progress = ((elapsedMs * 100L) / 300_000L).toInt().coerceIn(0, 100)
+            val requestedDurationMs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                .getLong("run_duration_ms", 5L * 60_000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
+            val targetSeconds = requestedDurationMs / 1000L
+            val targetText = String.format(Locale.ROOT, "%02d:%02d", targetSeconds / 60L, targetSeconds % 60L)
+            views.elapsed.text = "Laufzeit: $timerText / $targetText"
+            views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
             views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
@@ -1056,11 +1060,24 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
             }
-            val selectedMinutes = 5
+            var selectedMinutes = 5
             val durationLabel = TextView(this).apply {
-                text = "Feste Laufzeit: 5 Minuten"
+                text = "Laufzeit: 5 Minuten"
                 textSize = 15f
                 setPadding(0, dp(8), 0, dp(4))
+            }
+            val durationSlider = android.widget.SeekBar(this).apply {
+                max = 355
+                progress = 0
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        selectedMinutes = 5 + progress
+                        durationLabel.text = if (selectedMinutes < 60) "Laufzeit: $selectedMinutes Minuten"
+                            else "Laufzeit: ${selectedMinutes / 60} Std. ${selectedMinutes % 60} Min."
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+                })
             }
             val wifiOption = android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
@@ -1078,6 +1095,7 @@ class MainActivity : Activity() {
                 check(wifiOption.id)
             }
             dialogContent.addView(durationLabel)
+            dialogContent.addView(durationSlider)
             dialogContent.addView(networkChoices)
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Lernlauf starten")
