@@ -602,10 +602,9 @@ class MainActivity : Activity() {
             prefs.getInt(key, fallback).coerceAtLeast(0)
         fun cleanupLine(prefs: android.content.SharedPreferences): String =
             "Temporär gelöscht: ${prefs.getInt("last_cleanup_files", 0)} Dateien · ${mb(prefs.getLong("last_cleanup_bytes", 0L))}"
-        val videoFiles = video.getInt("autonomous_catalog_candidates_found",
-            video.getInt("autonomous_videos_trained", 0) + video.getInt("autonomous_videos_skipped", 0) + video.getInt("autonomous_videos_failed", 0))
-        val imageFiles = fileCount(image, "images_candidates_found", image.getInt("images_processed", 0) + image.getInt("images_skipped", 0) + image.getInt("images_failed", 0))
-        val researchFiles = fileCount(research, "sources_found", 0)
+        val videoFiles = fileCount(video, "autonomous_videos_trained", 0)
+        val imageFiles = fileCount(image, "images_processed", 0)
+        val researchFiles = fileCount(research, "sources_reviewed", 0)
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
         val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
         val researchDetails = "Dateien: $researchFiles\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
