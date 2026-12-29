@@ -32,6 +32,8 @@ assert "image != null && research != null && video != null" in ledger
 assert 'title("Training")' in activity
 assert 'text("Lernschritte: werden geladen …"' in activity
 assert "refreshLifetimeLearningSteps()" in activity
+assert 'getLong("live_training_steps", 0L)' in activity
+assert "maxOf(it, imageLiveSteps)" in activity
 assert 'String.format(Locale.GERMANY, "%,d", total)' in activity
 assert '"Lernschritte: Datenprüfung"' in activity
 
