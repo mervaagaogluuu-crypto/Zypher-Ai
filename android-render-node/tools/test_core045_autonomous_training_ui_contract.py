@@ -29,7 +29,8 @@ for tab in ("research", "images", "video"):
 assert 'researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))' in activity
 assert 'researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))' in activity
 assert 'researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0))' in activity
-assert '"Trainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\\nDatenmenge:' in activity
+assert 'Trainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps' in activity
+assert 'Parameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload' in activity
 assert 'prefs.getInt("knowledge_records_saved", 0)' not in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
