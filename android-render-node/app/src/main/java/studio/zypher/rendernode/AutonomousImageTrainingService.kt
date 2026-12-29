@@ -302,6 +302,7 @@ internal class AutonomousImageTrainingService : Service() {
                         shouldStop = { cancelled.get() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
+                            imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
                             imageMime = mime
                             imageExpectedBytes = expected
                             imageFinalUrl = finalUrl
@@ -420,7 +421,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("downloadedBytes", imageBytes)
                             .put("downloadExpectedBytes", imageExpectedBytes)
                             .put("httpStatus", imageHttpStatus)
-                            .put("downloadStatus", if (imageBytes > 0L) "downloaded_but_not_usable" else "not_downloaded")
+                            .put("downloadStatus", if (imageBytes > 0L) "downloaded_but_not_usable" else imageDownloadStatus)
                             .put("finalMediaUrl", imageFinalUrl)
                             .put("mimeType", imageMime)
                             .put("width", imageWidth)
@@ -463,7 +464,9 @@ internal class AutonomousImageTrainingService : Service() {
                             .apply()
                     }
                     prefs.edit().putString("current_image_download_status", "cleanup_complete")
-                        .putInt("current_image_download_percent", 100).apply()
+                        .putInt("current_image_download_percent", 100)
+                        .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
+                        .apply()
                 }
                 publishProgress(index)
             }
