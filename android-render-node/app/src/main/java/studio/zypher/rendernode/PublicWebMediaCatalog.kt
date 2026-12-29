@@ -769,16 +769,16 @@ internal object PublicWebMediaCatalog {
                     continue
                 }
                 val html = fetchText(pageUrl, shouldStop = shouldStop)
+                if (html == null) {
+                    visited += pageUrl
+                    continue
+                }
                 val providerStateFile = File(root, "public-web-bootstrap-$kind-state.json")
                 val providerState = runCatching { JSONObject(providerStateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
                 val discoveredProviders = loadSearchProviders(providerState)
                 discoverOpenSearchProviders(html, pageUrl, discoveredProviders, shouldStop)
                 persistSearchProviders(providerState, discoveredProviders)
                 writeAtomic(providerStateFile, providerState.toString(2))
-                if (html == null) {
-                    visited += pageUrl
-                    continue
-                }
                 visited += pageUrl
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind)
