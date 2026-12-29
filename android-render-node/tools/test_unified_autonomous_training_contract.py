@@ -174,7 +174,7 @@ def main() -> None:
         'addTrainingTab("images", "Bilder lernen")',
         'addTrainingTab("video", "Video lernen")',
         'getString(reportKey, "")',
-        'compactLearningReport(label, prefsName, report)',
+        'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
         '"latest_report"',
         '"autonomous_training_latest_report"',
         "NightRunCoordinator.startManual",
