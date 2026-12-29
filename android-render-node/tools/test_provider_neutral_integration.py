@@ -115,6 +115,15 @@ checks = {
         and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
         and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
         and '"decorative_asset"' in image,
+    "robots policy denials are reported as policy skips, not technical discovery failures":
+        "val policySkips = mutableListOf<String>()" in catalog
+        and 'policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"' in catalog
+        and 'reason.contains("robots.txt", ignoreCase = true)' in catalog
+        and "val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }" in image
+        and "allDiscoveryPolicySkips.addAll(discovery.policySkips)" in image
+        and '.put("discoveryPolicySkips"' in image
+        and '.put("discoveryPolicySkipCount"' in image
+        and '.put("richtlinien_uebersprungen"' in activity,
     "image source details open the full per-source report instead of repeating the compact summary":
         'fun imageSourceDetails(raw: String): String' in activity
         and 'val reportPath = prefs.getString("latest_report_path", "")' in activity
