@@ -1,6 +1,7 @@
 package studio.zypher.rendernode
 
 import android.util.AtomicFile
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -29,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Provider-neutral public-web media discovery.
  *
- * Zypher bootstraps from an open web index when no optional user seeds or saved graph exist,
+ * Zypher bootstraps from query-driven public search indexes when no saved graph exists,
  * then follows ordinary public links and extracts openly declared media metadata.
  * Content platforms and topics are not privileged by the app.
  * License metadata is retained for provenance but never gates public media discovery.
@@ -136,7 +137,7 @@ internal object PublicWebMediaCatalog {
         if (urls.isEmpty()) {
             val attempts = minOf(queryPlans.size * engines.size, 10)
             for (attempt in 0 until attempts) {
-                val cursor = (resultPage + attempt) % (queryPlans.size * engines.size)
+                val cursor = resultPage % (queryPlans.size * engines.size)
                 val query = queryPlans[cursor / engines.size]
                 val engine = engines[cursor % engines.size]
                 val encoded = java.net.URLEncoder.encode(query, "UTF-8")
@@ -159,6 +160,7 @@ internal object PublicWebMediaCatalog {
                         urls = found
                         break
                     }
+                    resultPage = (cursor + 1) % (queryPlans.size * engines.size)
                     failure = "$engine fand keine verwertbaren öffentlichen HTTPS-Ergebnisse für: $query"
                 } catch (error: Throwable) {
                     failure = "$engine · $query: " + (error.message ?: error.javaClass.simpleName).take(180)
@@ -167,6 +169,7 @@ internal object PublicWebMediaCatalog {
                         .put("searchUrl", searchUrl).put("resultCount", 0)
                         .put("timestampEpochMs", System.currentTimeMillis())
                         .put("status", "error").put("error", failure))
+                    resultPage = (cursor + 1) % (queryPlans.size * engines.size)
                     if (failure.contains("429") || failure.contains("503")) break
                 }
             }
@@ -201,11 +204,10 @@ internal object PublicWebMediaCatalog {
             var raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
             if (raw.isBlank()) continue
             raw = decodeHtml(raw)
-            if (engine == "DuckDuckGo" && raw.startsWith("//duckduckgo.com/l/?")) {
-                val target = runCatching { URI("https:$raw").rawQuery.orEmpty().split("&")
-                    .firstOrNull { it.startsWith("uddg=") }?.substringAfter("=")
-                    ?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty() }.getOrDefault("")
-                if (target.isNotBlank()) raw = target
+            raw = when (engine) {
+                "DuckDuckGo" -> unwrapDuckDuckGoRedirect(raw)
+                "Bing" -> unwrapBingRedirect(raw)
+                else -> raw
             }
             val normalized = normalizePublicUrl(raw) ?: continue
             val host = runCatching { URI(normalized).host.lowercase(Locale.ROOT) }.getOrDefault("")
@@ -216,6 +218,41 @@ internal object PublicWebMediaCatalog {
             if (found.size >= 300) break
         }
         return found.toList()
+    }
+
+    /** Resolve public search-engine tracking URLs before applying the crawler URL policy. */
+    internal fun unwrapBingRedirect(raw: String): String {
+        return runCatching {
+            val uri = URI(raw)
+            val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+            if (host != "bing.com" && !host.endsWith(".bing.com")) return@runCatching raw
+            if (!uri.path.orEmpty().startsWith("/ck/a")) return@runCatching raw
+            val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
+                val key = part.substringBefore("=")
+                val value = part.substringAfter("=", "")
+                if (key.isBlank()) null else key to value
+            }.toMap()
+            val encoded = params["u"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
+            if (!encoded.startsWith("a1") || encoded.length <= 2) return@runCatching raw
+            val payload = encoded.substring(2)
+            val decoded = String(
+                Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                StandardCharsets.UTF_8
+            ).trim()
+            if (decoded.startsWith("https://", true)) decoded else raw
+        }.getOrDefault(raw)
+    }
+
+    internal fun unwrapDuckDuckGoRedirect(raw: String): String {
+        return runCatching {
+            val uri = if (raw.startsWith("//")) URI("https:$raw") else URI(raw)
+            val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+            if (host != "duckduckgo.com" && !host.endsWith(".duckduckgo.com")) return@runCatching raw
+            val target = uri.rawQuery.orEmpty().split("&")
+                .firstOrNull { it.startsWith("uddg=") }?.substringAfter("=")
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
+            target.ifBlank { raw }
+        }.getOrDefault(raw)
     }
 
     private fun trimJsonArray(source: JSONArray, maxItems: Int): JSONArray {
