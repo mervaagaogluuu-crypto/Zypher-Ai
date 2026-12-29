@@ -228,8 +228,9 @@ internal object PublicWebMediaCatalog {
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
         }
-        val target = maxUrls.coerceAtLeast(1)
-        while (urls.size < target && !shouldStop()) {
+        // The user-selected deadline or explicit stop is the only run-level bound.
+        // maxUrls remains in the signature for source compatibility; it is not a quota.
+        while (!shouldStop()) {
             if (pending.isEmpty()) {
                 val topics = learned.toList().ifEmpty { seeds }
                 val topic = topics[(ordinal % topics.size).toInt()]
