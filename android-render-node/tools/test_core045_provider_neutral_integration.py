@@ -22,7 +22,7 @@ checks = {
         and '"images" -> "image/"' in catalog
         and '"videos" -> "video/"' in catalog
         and 'searchProfile = kind' in catalog
-        and 'File(directory, "$kind-frontier.json")' in catalog
+        and 'File(root, "$kind-frontier.json")' in catalog
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
         and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
@@ -87,7 +87,7 @@ checks = {
     "image crawler bootstraps directly from its own image-only index profile":
         'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
         and '"images" -> "image/"' in catalog
-        and 'File(directory, "$kind-frontier.json")' in catalog,
+        and 'File(root, "$kind-frontier.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
