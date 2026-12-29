@@ -83,7 +83,8 @@ checks = {
         'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
     "image download drains the active file on runtime expiry and stops on manual cancellation": (
         'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })' in IMAGE
-        and 'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")' in IMAGE
+        and 'if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
+        and 'shouldStop = shouldStop' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'private fun downloadImage(' in IMAGE
         and 'while (true)' in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
         and 'elapsedRealtime() >= deadline' not in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
