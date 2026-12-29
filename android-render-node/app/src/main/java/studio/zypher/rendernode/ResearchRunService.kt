@@ -49,6 +49,7 @@ class ResearchRunService : Service() {
             }
             stopRequested.set(true)
             ResearchEngine.cancelActiveRequests()
+            PublicWebMediaCatalog.cancelActiveRequests()
             worker.shutdownNow()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("status", "stopping")
