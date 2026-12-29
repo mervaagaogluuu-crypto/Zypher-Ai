@@ -238,6 +238,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        prefs.edit().putInt("images_processed", processed).apply()
                     } finally {
                         bitmap.recycle()
                     }
