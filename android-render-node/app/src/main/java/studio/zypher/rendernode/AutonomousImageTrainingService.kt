@@ -343,11 +343,17 @@ internal class AutonomousImageTrainingService : Service() {
                     imageWidth = bounds.outWidth.coerceAtLeast(0)
                     imageHeight = bounds.outHeight.coerceAtLeast(0)
                     val decoderMime = bounds.outMimeType.orEmpty()
+                    var fallbackBitmap: Bitmap? = null
                     if (imageWidth <= 0 || imageHeight <= 0) {
-                        throw SkippedImageException(
-                            "Bildheader nicht dekodierbar; HTTP-MIME: ${imageMime.ifBlank { "unbekannt" }}, " +
-                                "Decoder-MIME: ${decoderMime.ifBlank { "unbekannt" }}, Bytes: $imageBytes."
-                        )
+                        fallbackBitmap = decodeImageWithPlatformFallback(temp)
+                        if (fallbackBitmap == null) {
+                            throw SkippedImageException(
+                                "Bildheader nicht dekodierbar; HTTP-MIME: ${imageHttpMime.ifBlank { "unbekannt" }}, " +
+                                    "Quell-MIME: ${imageMime.ifBlank { "unbekannt" }}, Decoder-MIME: ${decoderMime.ifBlank { "unbekannt" }}, Bytes: $imageBytes."
+                            )
+                        }
+                        imageWidth = fallbackBitmap.width
+                        imageHeight = fallbackBitmap.height
                     }
                     if (decoderMime.isNotBlank()) imageMime = decoderMime
                     val mediaSha256 = sha256(temp)
@@ -370,8 +376,8 @@ internal class AutonomousImageTrainingService : Service() {
                         publishProgress(index)
                         continue
                     }
-                    val bitmap = BitmapFactory.decodeFile(temp.absolutePath)
-                        ?: throw SkippedImageException("Bildformat wird vom Android-Bilddecoder nicht unterstützt oder ist beschädigt (HTTP-MIME: $imageMime).")
+                    val bitmap = fallbackBitmap ?: decodeImageWithPlatformFallback(temp)
+                        ?: throw SkippedImageException("Bildformat wird von BitmapFactory und Android ImageDecoder nicht unterstützt oder ist beschädigt (HTTP-MIME: ${imageHttpMime.ifBlank { "unbekannt" }}, Decoder-MIME: $imageMime).")
                     try {
                         val trainingReport = engine.train(bitmap, epochs = 4).toJson()
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
@@ -757,6 +763,15 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
+    private fun decodeImageWithPlatformFallback(file: File): Bitmap? {
+        BitmapFactory.decodeFile(file.absolutePath)?.let { return it }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }.getOrNull()
+    }
     private fun readText(url: String, maxBytes: Int): String {
         val connection = openPublicMediaConnection(url, 8_000, 12_000)
         try {
