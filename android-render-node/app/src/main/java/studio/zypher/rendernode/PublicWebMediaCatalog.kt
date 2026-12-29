@@ -999,7 +999,7 @@ internal object PublicWebMediaCatalog {
 
     private fun isDirectMediaUrl(url: String, kind: String): Boolean {
         val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff", "svg")
+        return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
