@@ -776,7 +776,9 @@ class OnDeviceVideoTrainingService : Service() {
         autonomousMaxVideoBytes = maxVideoBytes
         autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs
         val networkLabel = if (allowMobileData) "WLAN oder freigegebene mobile Daten" else "nur WLAN"
-        prefs.edit().putInt("autonomous_catalog_search_pages", 0).putInt("autonomous_catalog_candidates_found", 0).putInt("autonomous_download_attempts", 0).putLong("autonomous_partial_download_bytes", 0L).apply()
+        prefs.edit().putInt("autonomous_catalog_search_pages", 0).putInt("autonomous_catalog_candidates_found", 0)
+            .putInt("autonomous_download_attempts", 0).putInt("autonomous_videos_trained", 0)
+            .putLong("autonomous_partial_download_bytes", 0L).apply()
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
         // Core 0.26 permanently rejected Ogg files before the native Theora path was verified.
