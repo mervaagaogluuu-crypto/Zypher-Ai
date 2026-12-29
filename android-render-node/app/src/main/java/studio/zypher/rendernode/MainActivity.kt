@@ -1089,23 +1089,22 @@ class MainActivity : Activity() {
             val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
                 .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
                 .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
+            // Keep one actionable failed/skipped example in the compact report.
+            // Full per-image records remain in the private on-device JSON report.
             val imageSamples = JSONArray().apply {
-                for (item in imageOutcomeItems.take(2)) {
+                imageOutcomeItems.firstOrNull()?.let { item ->
                     put(JSONObject()
-                        .put("name", item.optString("title").take(70))
-                        .put("quelle", item.optString("sourcePage").take(110))
-                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(120))
-                        .put("auflösung", item.optString("resolution",
-                            if (item.optInt("width", 0) > 0 && item.optInt("height", 0) > 0)
-                                "${item.optInt("width")}x${item.optInt("height")}" else "unbekannt"))
-                        .put("format", item.optString("mimeType", "unbekannt"))
-                        .put("größe_bytes", item.optLong("downloadedBytes", 0L))
-                        .put("download_erwartet_bytes", item.optLong("downloadExpectedBytes", 0L))
+                        .put("name", item.optString("title").take(48))
+                        .put("quelle", item.optString("sourcePage").take(80))
+                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(100))
+                        .put("auflösung", item.optString("resolution", "unbekannt").take(20))
+                        .put("format", item.optString("mimeType", "unbekannt").take(32))
                         .put("http_status", item.optInt("httpStatus", 0))
-                        .put("download_status", item.optString("downloadStatus", ""))
                         .put("status", item.optString("outcome"))
-                        .put("fehlerart", item.optString("errorType").ifBlank { item.optString("skipCategory") })
-                        .put("fehler", item.optString("error").ifBlank { item.optString("reason") }.take(90)))
+                        .put("fehlerart", item.optString("errorType").ifBlank { item.optString("skipCategory") }.take(32))
+                        .put("fehlerklasse", item.optString("errorClass").take(64))
+                        .put("fehler", (item.optString("error").ifBlank { item.optString("reason") } +
+                            if (item.optString("causeChain").isNotBlank()) " | " + item.optString("causeChain") else "").take(260)))
                 }
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
@@ -1178,12 +1177,22 @@ class MainActivity : Activity() {
                 var encoded = compactPayload.toString()
                 val samples = imageDiagnostics?.optJSONArray("beispiele")
                 val discoveryErrors = imageDiagnostics?.optJSONArray("entdeckungsfehler")
-                while (encoded.length > 2400 && samples != null && samples.length() > 0) {
-                    samples.remove(samples.length() - 1)
-                    encoded = compactPayload.toString()
-                }
                 while (encoded.length > 2400 && discoveryErrors != null && discoveryErrors.length() > 0) {
                     discoveryErrors.remove(discoveryErrors.length() - 1)
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("skip_arten", JSONObject())
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("netzwerk", JSONObject()
+                        .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
+                        .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
+                        .put("activeCellular", network?.optBoolean("activeCellular", false) ?: false)
+                        .put("activeValidated", network?.optBoolean("activeValidated", false) ?: false)
+                        .put("allowed", network?.optBoolean("allowed", false) ?: false)
+                        .put("reason", network?.optString("reason", "").orEmpty()))
                     encoded = compactPayload.toString()
                 }
                 if (encoded.length > 2400 && imageDiagnostics != null) {
