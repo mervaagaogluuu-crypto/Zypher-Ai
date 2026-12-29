@@ -1,0 +1,143 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
+activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+coordinator = (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+night = (APP / "NightRunCoordinator.kt").read_text(encoding="utf-8")
+video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
+research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
+image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+
+# Training exposes exactly three independent learning tabs.
+for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
+              'addTrainingTab("video", "Video lernen")'):
+    assert label in activity
+assert 'getString(reportKey, "")' in activity
+assert 'addLearningDetailsButton(trainingTabPages["research"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["images"]!!' in activity
+assert 'addLearningDetailsButton(trainingTabPages["video"]!!' in activity
+assert 'action("Quellen- & Fehlerdetails")' in activity
+assert 'action("Abschlussbericht kopieren")' in activity
+assert 'fun addLearningReportCopyButton(' in activity
+assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in activity
+assert 'ClipData.newPlainText("Zypher " + label + " Abschlussbericht", compactReport)' in activity
+for tab in ("research", "images", "video"):
+    assert f'addLearningReportCopyButton(trainingTabPages["{tab}"]!!' in activity
+assert 'researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))' in activity
+assert 'researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))' in activity
+assert 'researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0))' in activity
+assert 'Trainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps' in activity
+assert 'Parameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload' in activity
+assert 'prefs.getInt("knowledge_records_saved", 0)' not in activity
+assert '"latest_report"' in activity
+assert '"autonomous_training_latest_report"' in activity
+assert "NightRunCoordinator.startManual(" in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
+assert 'var selectedMinutes = 5' in activity
+assert "Mobile Daten erlauben" in activity
+
+# Overnight automation is disabled and any legacy alarms are cancelled.
+assert "Automatische Nachtläufe sind deaktiviert." in coordinator
+assert "alarms.cancel(pending)" in night
+assert "NightRunCoordinator.startManual(" in activity
+assert "AKTIVES LERNEN ÜBER NACHT" not in activity
+assert "00:00 bis 06:00" not in activity
+
+# Live tabs intentionally expose only file count, downloaded size and temporary cleanup.
+assert 'Zuletzt gefundene Quellen:' not in activity
+assert 'Aktivität:' not in activity
+assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
+assert 'catch (failure: Throwable)' in activity
+assert 'text = "Laufzeit: 5 Minuten"' in activity
+assert 'runVideo = false, runResearch = true, runImages = false' in activity
+assert 'runVideo = false, runResearch = false, runImages = true' in activity
+assert 'runVideo = true, runResearch = false, runImages = false' in activity
+assert 'fun hasActiveUnifiedRun(): Boolean' in activity
+assert 'Bitte erst den laufenden Bereich abschließen oder abbrechen.' in activity
+assert 'Ein anderer Trainingsbereich läuft bereits.' in activity
+assert 'val videoFiles = fileCount(video, "autonomous_videos_trained", 0)' in activity
+assert 'val imageFiles = fileCount(image, "images_processed", 0)' in activity
+assert 'val researchFiles = fileCount(research, "sources_reviewed", 0)' in activity
+assert 'putInt("autonomous_videos_trained", 0)' in video_service
+assert 'putInt("autonomous_videos_trained", trained)' in video_service
+assert 'putInt("images_processed", processed)' in image_service
+assert 'putInt("sources_reviewed", reviewedFiles)' in research_service
+assert 'zuletzt gefunden:' not in research_engine
+assert 'last_source_title' not in research_service
+assert 'wird heruntergeladen:' not in image_service
+# All three workers use one bounded, copyable report schema.
+for required in (
+    'zypher_compact_report_v1',
+    'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
+    '.setNeutralButton("Bericht kopieren")',
+    'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
+    'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
+    'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)',
+    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)',
+    '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
+    '.take(2400)',
+):
+    assert required in activity, required
+
+# One global stop stops every selected worker, and finalization waits for terminal worker states.
+assert 'putBoolean("stop_requested", true)' in coordinator
+assert 'putString("status", "stopping")' in coordinator
+assert "tryFinalizeManual" in coordinator
+assert "cleanupReady" in coordinator
+assert "postDelayed" in coordinator
+assert "8_000L" in coordinator
+assert "context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))" in coordinator
+assert "context.stopService(Intent(context, ResearchRunService::class.java))" in coordinator
+# Image cancellation is cooperative: the active image must finish download/training/checkpointing.
+assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" not in coordinator
+assert "// The image worker drains its active download/training/checkpoint." in coordinator
+assert "reconcileOrphanedRun(context)" in coordinator
+assert "getRunningServices(Int.MAX_VALUE)" in coordinator
+assert "interrupted_partial" in coordinator
+assert "reconcileOrphanedRun(this)" in activity
+assert "ABBRUCH ERZWINGEN" not in activity
+assert "forceStopTrainingButton" not in activity
+assert "fun forceStop(context: Context)" not in coordinator
+assert 'if (runVideo) video.edit().putString("status", "stopped")' in coordinator
+assert 'if (runResearch) research.edit().putString("status", "stopped")' in coordinator
+assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinator
+assert "workerThread?.interrupt()" in video_service
+assert "worker.shutdownNow()" in research_service
+
+# Independent download allowances remain scoped per worker and duration.
+assert "durationBudgetBytes(safeDuration)" in coordinator
+assert '"downloaded_media_bytes_$worker"' in coordinator
+assert '"max_media_bytes_$worker"' in coordinator
+assert 'consumeMediaBytes(this, runId, "image", count.toLong())' in image_service
+assert 'consumeMediaBytes(this, unifiedRunId, "video", count.toLong())' in video_service
+
+# The old explanatory dashboard and combined report UI are absent.
+for removed in (
+    "QUELLEN & LERNVERLAUF ANZEIGEN",
+    "ALLE AKTIVEN LERNBEREICHE STOPPEN",
+    "ABSCHLUSSBERICHT ANZEIGEN · KOPIEREN",
+    "KI-FORSCHUNG STARTEN",
+    "VIDEOLERNEN STARTEN",
+    "BILDLERNEN STARTEN",
+    "MODELLDATEN ANZEIGEN",
+    "AUTONOMES LERNEN",
+    "DOWNLOADBUDGET:",
+):
+    assert removed not in activity, removed
+
+# Temporary cleanup remains scoped to disposable ingestion data, never checkpoints/weights.
+assert "cleanupLegacyVideoArtifacts()" in video_service
+assert 'putString("last_cleanup_status", "completed")' in video_service
+assert "cleanupImageTempFiles()" in image_service
+assert 'putString("last_cleanup_status", "completed")' in image_service
+
+# Historical experiment sources and reports remain archived.
+assert not (APP / "Core040AdvancedExperimentRunner.kt").exists()
+archive = ROOT / "docs/archive/CORE_040_EXPERIMENTS_106_115.md"
+assert archive.is_file()
+assert (ROOT / "docs/archive/Core040AdvancedExperimentRunner.kt.txt").is_file()
+
+print("Current independent training UI/stop/cleanup contract: PASS")
