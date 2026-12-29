@@ -108,8 +108,11 @@ internal object PublicWebMediaCatalog {
         shouldStop: () -> Boolean
     ) {
         val now = System.currentTimeMillis()
+        val lastAttempt = state.optLong("providerDirectoryAttemptedAtEpochMs", 0L)
         val lastChecked = state.optLong("providerDirectoryCheckedAtEpochMs", 0L)
-        if (now - lastChecked < SEARCH_PROVIDER_DIRECTORY_REFRESH_MS || shouldStop()) return
+        val retryWindow = if (lastChecked > 0L) SEARCH_PROVIDER_DIRECTORY_REFRESH_MS else 15L * 60L * 1000L
+        if (now - lastAttempt < retryWindow || shouldStop()) return
+        state.put("providerDirectoryAttemptedAtEpochMs", now)
         val body = runCatching { fetchText(SEARCH_PROVIDER_DIRECTORY_URL, shouldStop = shouldStop) }.getOrNull()
             ?: return
         val instances = runCatching { JSONObject(body).optJSONObject("instances") }.getOrNull() ?: return
