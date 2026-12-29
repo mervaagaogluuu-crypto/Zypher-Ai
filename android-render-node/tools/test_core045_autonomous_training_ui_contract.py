@@ -10,7 +10,7 @@ research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 
-# Training exposes only the three independent learning actions and model status.
+# Training exposes exactly three independent learning tabs.
 for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
               'addTrainingTab("video", "Video lernen")'):
     assert label in activity
