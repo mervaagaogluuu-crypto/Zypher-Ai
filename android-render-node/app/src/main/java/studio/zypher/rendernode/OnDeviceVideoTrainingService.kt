@@ -805,7 +805,6 @@ class OnDeviceVideoTrainingService : Service() {
         var trained = 0
         var skipped = 0
         var failed = 0
-        var emptyPages = 0
         var lastFailure = ""
         var sourceRateLimited = false
         var discoveryBootstrapSource = ""
@@ -884,13 +883,10 @@ class OnDeviceVideoTrainingService : Service() {
                 break
             }
             if (candidates.isEmpty()) {
-                emptyPages++
                 page++
                 prefs.edit().putInt("web_catalog_page", page).apply()
-                if (emptyPages >= 5) break
                 continue
             }
-            emptyPages = 0
             for (candidate in candidates) {
                 if (cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "video") <= 0L) break
@@ -1417,7 +1413,7 @@ class OnDeviceVideoTrainingService : Service() {
                     current = trackConnection(connection)
                 }
             },
-            shouldStop = { cancelled.get() },
+            shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime },
             requestHeaders = requestHeaders
         )
     }
