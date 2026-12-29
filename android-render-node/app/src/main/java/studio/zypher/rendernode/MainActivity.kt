@@ -1048,7 +1048,8 @@ class MainActivity : Activity() {
             val providerCycles = report.optJSONArray("providerDiagnostics") ?: JSONArray()
             val lastProviderCycle = providerCycles.optJSONObject(providerCycles.length() - 1) ?: JSONObject()
             val searchHistory = report.optJSONArray("searchHistory") ?: JSONArray()
-            val lastSearch = searchHistory.optJSONObject(searchHistory.length() - 1) ?: JSONObject()
+            val lastSearch = searchHistory.optJSONObject(searchHistory.length() - 1)
+                ?: lastProviderCycle.optJSONObject("lastSearch") ?: JSONObject()
             val lastResearchError = (0 until researchErrors.length())
                 .map { researchErrors.optString(it) }.lastOrNull { it.isNotBlank() }
                 .orEmpty().ifBlank { report.optString("last_failure", report.optString("last_error", "")) }
@@ -1058,8 +1059,9 @@ class MainActivity : Activity() {
                 .put("start_urls", lastProviderCycle.optInt("bootstrapResultCount", 0))
                 .put("seiten_abgerufen", lastProviderCycle.optInt("fetchedCount", 0))
                 .put("neue_links", lastProviderCycle.optInt("newLinksDiscovered", 0))
-                .put("bootstrap_fehler", lastProviderCycle.optString("bootstrapError", ""))
-                .put("grund", lastProviderCycle.optString("noProgressReason", ""))
+                .put("bootstrap_fehler", lastProviderCycle.optString("bootstrapError", "").ifBlank { lastSearch.optString("error", "") })
+                .put("grund", lastProviderCycle.optString("noProgressReason", "").ifBlank { lastProviderCycle.optString("bootstrapError", "") })
+                .put("unsupported_content_type", lastProviderCycle.optInt("unsupportedContentTypeCount", 0))
                 .put("letzte_suche", JSONObject()
                     .put("anbieter", lastSearch.optString("provider", ""))
                     .put("suchanfrage", lastSearch.optString("query", ""))
