@@ -73,7 +73,12 @@ for required in (
     'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
     '.setNeutralButton("Details kopieren")',
     'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
-    'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
+    'val reportPath = prefs.getString("latest_report_path", "").orEmpty()',
+    'imageSourceDetails(fullReport)',
+    'val details = if (prefsName == "zypher_autonomous_image_training") {',
+    'else compactLearningReport(label, prefsName, fullReport)',
+    'latest_report_path',
+
     'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
     '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)',
     '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
