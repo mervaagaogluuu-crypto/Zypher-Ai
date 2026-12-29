@@ -201,7 +201,7 @@ internal object PublicWebMediaCatalog {
                     if (title.length >= 12) learned += title.take(180)
                     val words = Regex("[\\p{L}][\\p{L}0-9-]{3,}").findAll("$title $summary".lowercase(Locale.ROOT))
                         .map { it.value }.filter { it !in setOf("this","that","with","from","their","using","about","and","the","for","der","die","das","und","mit","von") }
-                        .distinct().take(8).toList()
+                        .distinct().toList()
                     if (words.size >= 2) learned += words.joinToString(" ")
                 }
             }
