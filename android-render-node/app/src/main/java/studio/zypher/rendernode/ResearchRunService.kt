@@ -120,7 +120,7 @@ class ResearchRunService : Service() {
                 }.onFailure { error ->
                     persistFailure(error)
                     runPrefs.edit().putString("status", "failed_partial")
-                        .putString("message", error.message ?: error.javaClass.simpleName)
+                        .putString("message", "Forschung wurde durch einen internen Fehler beendet. Details stehen im Abschlussbericht.")
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }
                 runPrefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
