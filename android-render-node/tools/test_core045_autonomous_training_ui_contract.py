@@ -71,7 +71,7 @@ assert 'wird heruntergeladen:' not in image_service
 # All three workers use one bounded, copyable report schema.
 for required in (
     'zypher_compact_report_v1',
-    'compactLearningReport(label, prefsName, report)',
+    'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
     '.setNeutralButton("Bericht kopieren")',
     'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", fullReport)',
     '.take(2400)',
