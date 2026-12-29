@@ -869,6 +869,10 @@ internal object PublicWebMediaCatalog {
             for (index in 0 until saved.length()) {
                 val item = saved.optJSONObject(index) ?: continue
                 val media = fromJson(item) ?: continue
+                // Revalidate persisted candidates with the current image policy.
+                // Older catalogs may contain GitHub Camo-wrapped status badges
+                // that were cached before decorative-image filtering was added.
+                if (mediaKind == "image" && isDecorativeImageUrl(media.mediaUrl)) continue
                 found[media.mediaUrl] = media
             }
         }
