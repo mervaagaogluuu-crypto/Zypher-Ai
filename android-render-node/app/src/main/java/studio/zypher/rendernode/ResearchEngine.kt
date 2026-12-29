@@ -385,6 +385,7 @@ object ResearchEngine {
         var totalDownloadedTextBytes = 0L
         var interrupted = false
         var bootstrapRequired = false
+        var latestResearchPlan = AdaptiveResearchPlanner.load(filesDir)
         var status = "completed"
         require(reportSubdirectory in setOf("reports", "night-internal")) { "Invalid research report destination" }
         val reportDirectory = File(filesDir, "zypher-research/$reportSubdirectory").apply { mkdirs() }
@@ -465,6 +466,8 @@ object ResearchEngine {
                 } })
                 .put("pageOutcomes", pageOutcomes)
                 .put("searchHistory", loadResearchSearchHistory(filesDir))
+                .put("adaptiveResearchPlan", JSONObject(latestResearchPlan.toString()))
+                .put("researchPlanningMode", "adaptive_evidence_gap_heuristic_v1")
                 .put("alreadyKnownSources", JSONArray().apply { knownEncountered.values.forEach { put(JSONObject(it.toString()).put("processingStatus", "already_known")) } })
                 .put("sourcesAlreadyKnown", knownEncountered.size)
                 .put("providerDiagnostics", JSONArray(discoveryDiagnostics.toString()))
@@ -571,6 +574,7 @@ object ResearchEngine {
                             }
                         }
                     }
+                    latestResearchPlan = AdaptiveResearchPlanner.update(filesDir, reviewed.values.toList(), cycles)
                     errors.addAll(report.errors)
                 }.onFailure { failure ->
                     if (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline && failure !is InterruptedException) {
