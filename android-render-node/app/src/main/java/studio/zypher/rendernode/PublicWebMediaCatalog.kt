@@ -879,7 +879,7 @@ internal object PublicWebMediaCatalog {
         for (pageUrl in batch) {
             if (shouldStop()) break
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
-                if (errors.size < 100) errors += "$pageUrl: robots.txt verbietet den Seitenabruf"
+                if (mediaKind == "image" && errors.size < 100) errors += "$pageUrl: robots.txt verbietet den Seitenabruf"
                 visited += pageUrl
                 continue
             }
@@ -907,7 +907,7 @@ internal object PublicWebMediaCatalog {
                 visited += pageUrl
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop) { rejectedUrl, reason ->
-                    if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                    if (mediaKind == "image" && errors.size < 100) errors += "$rejectedUrl: $reason"
                 }
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
