@@ -41,6 +41,10 @@ checks = {
     "exhausted research frontier triggers a fresh search, not old catalog replay": all(x in RESEARCH for x in (
         'if (batch.isEmpty() && frontier.isNotEmpty())', 'frontier.clear()',
         'discoverBootstrapUrls(filesDir, maxUrls')),
+    "research byte totals count actual response bytes, not stripped visible text": all(x in RESEARCH for x in (
+        'onBytesRead: (Long) -> Unit', 'onBytesRead(count.toLong())',
+        'pageDownloadedBytes += count', 'put("downloadedTextBytes", pageDownloadedBytes)',
+        'put("visibleTextBytes", visibleBytes)')),
     "research byte totals are reported to the foreground service": all(x in RESEARCH for x in (
         'totalDownloadedTextBytes', 'downloadedTextBytes', 'onProgress: (String, Int, Long) -> Unit')),
     "research service publishes live byte totals": 'putLong("downloaded_bytes", downloadedBytes)' in RESEARCH_SERVICE,
