@@ -745,6 +745,35 @@ class MainActivity : Activity() {
                 if (reason.isNotBlank()) out.append("    Hinweis: ").append(reason.take(320)).append("\n")
             }
         }
+        fun appendDiscoveryLog(out: StringBuilder, profile: String, label: String) {
+            val stateFile = File(filesDir, "zypher-sources/public-web-bootstrap-$profile-state.json")
+            val state = if (stateFile.isFile) json(stateFile.readText(Charsets.UTF_8)) else JSONObject()
+            out.append("Suchverlauf · ").append(label).append("\\n")
+            val history = array(state, "searchHistory")
+            if (history.length() == 0) {
+                out.append("  Noch keine Suchanfragen gespeichert.\\n")
+            } else {
+                val start = (history.length() - 12).coerceAtLeast(0)
+                for (index in start until history.length()) {
+                    val item = history.optJSONObject(index) ?: continue
+                    out.append("  • ").append(item.optString("engine")).append(": ")
+                        .append(item.optString("query").take(220)).append("\\n")
+                        .append("    Treffer: ").append(item.optInt("resultCount"))
+                        .append(" · ").append(item.optString("status")).append("\\n")
+                    val error = item.optString("error")
+                    if (error.isNotBlank()) out.append("    Grund: ").append(error.take(240)).append("\\n")
+                }
+            }
+            val urls = array(state, "cachedUrls")
+            if (urls.length() > 0) {
+                out.append("Zuletzt gefundene Suchziele\\n")
+                for (index in 0 until minOf(urls.length(), 20)) {
+                    out.append("  • ").append(urls.optString(index).take(500)).append("\\n")
+                }
+            }
+            val lastError = state.optString("lastError")
+            if (lastError.isNotBlank()) out.append("Letzter Suchfehler: ").append(lastError.take(300)).append("\\n")
+        }
         val imageReport = json(imagePrefs.getString("latest_report", "{}"))
         val videoReport = json(videoPrefs.getString("autonomous_training_latest_report", "{}"))
         val researchReport = json(researchPrefs.getString("latest_report", "{}"))
