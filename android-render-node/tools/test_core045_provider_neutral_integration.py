@@ -39,6 +39,7 @@ checks = {
         and "when (providerId)" not in catalog
         and "unwrapBingRedirect" not in catalog
         and "unwrapDuckDuckGoRedirect" not in catalog,
+    "persisted bootstrap state records search history and query queues":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
         and '"lastQuery"' in catalog and '"lastEngine"' in catalog
