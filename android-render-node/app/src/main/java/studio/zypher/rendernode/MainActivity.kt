@@ -793,7 +793,7 @@ class MainActivity : Activity() {
             .append(imagePrefs.getString("last_cleanup_status", "nicht ermittelt"))
             .append(" · gelöscht: ").append(imagePrefs.getInt("last_cleanup_files", 0))
             .append(" · freigegeben: ").append(String.format(Locale.ROOT, "%.2f MB", imagePrefs.getLong("last_cleanup_bytes", 0L) / (1024.0 * 1024.0)))
-            .append(" · verbleibend: ").append(imagePrefs.getInt("last_cleanup_remaining_files", -1)).append("\\n")
+            .append(" · verbleibend: ").append(imagePrefs.getInt("last_cleanup_remaining_files", -1)).append("\n")
         out.append("\nVIDEOLERNEN\n")
             .append("Gefunden: ").append(videoReport.optInt("catalog_candidates_found", videoPrefs.getInt("autonomous_catalog_candidates_found", 0)))
             .append(" · gelernt: ").append(videoReport.optInt("videos_trained", videoPrefs.getInt("autonomous_videos_trained", 0)))
@@ -807,7 +807,7 @@ class MainActivity : Activity() {
             .append(videoReport.optString("temporary_cleanup_status", "nicht im Bericht"))
             .append(" · gelöscht: ").append(videoReport.optInt("temporary_files_deleted", 0))
             .append(" · freigegeben: ").append(String.format(Locale.ROOT, "%.2f MB", videoReport.optLong("temporary_bytes_freed", 0L) / (1024.0 * 1024.0)))
-            .append(" · verbleibend: ").append(videoReport.optInt("temporary_files_remaining", -1)).append("\\n")
+            .append(" · verbleibend: ").append(videoReport.optInt("temporary_files_remaining", -1)).append("\n")
         val videoRecords = runCatching { JSONArray(videoPrefs.getString("web_catalog_records", "[]") ?: "[]") }.getOrElse { JSONArray() }
         appendEntries(out, videoRecords, "Noch keine dauerhaft gespeicherten Video-Lernnachweise.")
         val videoFailures = array(videoReport, "failure_details")
