@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 object ResearchEngine {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 18_000
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
 
     fun cancelActiveRequests() {
@@ -609,6 +610,11 @@ object ResearchEngine {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
+                    if (output.size() + count > MAX_RESPONSE_BYTES) {
+                        val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)
+                        if (remaining > 0) output.write(buffer, 0, remaining)
+                        break
+                    }
                     output.write(buffer, 0, count)
                 }
             }
