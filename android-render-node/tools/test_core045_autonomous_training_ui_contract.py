@@ -73,7 +73,12 @@ for required in (
     'zypher_compact_report_v1',
     'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
     '.setNeutralButton("Bericht kopieren")',
-    'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", fullReport)',
+    'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
+    'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
+    'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)',
+    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)',
+    '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
 ):
     assert required in activity, required
