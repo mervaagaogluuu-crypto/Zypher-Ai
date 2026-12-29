@@ -100,13 +100,6 @@ object ResearchEngine {
         }
         // User-managed URLs remain optional overrides, never a prerequisite.
         if (frontier.isEmpty()) frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
-        // Migrate prior source URLs into the generic frontier once; no source gets a permanent adapter.
-        if (frontier.isEmpty() && catalogFile.isFile) runCatching {
-            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
-            for (i in 0 until previous.length()) {
-                normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
-            }
-        }
         var bootstrapSource = ""
         var bootstrapPage = -1
         var bootstrapError = ""
@@ -116,6 +109,13 @@ object ResearchEngine {
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
+        }
+        // Migrate the old catalog only as a fallback when automatic discovery is unavailable.
+        if (frontier.isEmpty() && catalogFile.isFile) runCatching {
+            val previous = JSONObject(catalogFile.readText(StandardCharsets.UTF_8)).optJSONArray("candidates") ?: JSONArray()
+            for (i in 0 until previous.length()) {
+                normalizePublicUrl(previous.optJSONObject(i)?.optString("url").orEmpty())?.let { frontier += it }
+            }
         }
         val visited = linkedSetOf<String>()
         val priorVisited = state.optJSONArray("visited") ?: JSONArray()

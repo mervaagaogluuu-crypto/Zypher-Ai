@@ -638,11 +638,8 @@ internal object PublicWebMediaCatalog {
         }
         if (frontier.isEmpty()) {
             frontier.addAll(loadSeeds(filesDir))
-            // A completed research run may already have discovered useful public
-            // HTTPS pages. Let image/video crawling continue from that graph rather
-            // than requiring a second, manually configured bootstrap list.
-            if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
-            if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
+            // The open index is the primary automatic bootstrap. Old local graphs are
+            // fallbacks only, so they cannot trap the crawler in a stale catalog forever.
             if (frontier.isEmpty()) {
                 val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
                 frontier.addAll(bootstrap.urls)
@@ -650,6 +647,8 @@ internal object PublicWebMediaCatalog {
                 bootstrapPage = bootstrap.page
                 bootstrapError = bootstrap.error
             }
+            if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
+            if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
         }
         val visited = linkedSetOf<String>()
         runCatching {
