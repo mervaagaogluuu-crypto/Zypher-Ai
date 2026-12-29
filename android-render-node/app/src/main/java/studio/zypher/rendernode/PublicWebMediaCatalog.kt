@@ -772,7 +772,7 @@ internal object PublicWebMediaCatalog {
         var rateLimited = false
         var newCandidatesAdded = 0
         for (pageUrl in batch) {
-            if (shouldStop() || newCandidatesAdded >= maxCandidates) break
+            if (shouldStop()) break
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
                 visited += pageUrl
                 continue
@@ -803,7 +803,6 @@ internal object PublicWebMediaCatalog {
                 val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop)
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
-                    if (newCandidatesAdded >= maxCandidates) break
                 }
                 for (link in extractLinks(pageUrl, html)) {
                     if (link !in visited && frontier.add(link)) linksQueued++
