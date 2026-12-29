@@ -922,7 +922,7 @@ internal object PublicWebMediaCatalog {
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
-    private fun extractMedia(pageUrl: String, html: String, kind: String): List<PageMedia> {
+    private fun extractMedia(pageUrl: String, html: String, kind: String, shouldStop: () -> Boolean): List<PageMedia> {
         val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
