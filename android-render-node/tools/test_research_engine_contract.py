@@ -71,3 +71,10 @@ for name, passed in checks.items():
 if failed:
     raise SystemExit("Research Engine contract failed: " + "; ".join(failed))
 print(f"Zypher Research Engine metadata contract PASS · {len(checks)} checks")
+
+
+assert 'val pageOutcomes = JSONArray()' in source
+assert 'put("outcome", if (relevant) "candidate_found" else "skipped")' in source
+assert 'put("outcome", "rejected")' in source
+assert 'put("outcome", "failed")' in source
+assert 'put("pageOutcomes", pageOutcomes)' in source
