@@ -1077,17 +1077,6 @@ class MainActivity : Activity() {
                 try {
                     val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                     val raw = prefs.getString(reportKey, "").orEmpty()
-                    val state = prefs.getString("status", "unbekannt") ?: "unbekannt"
-                    val fullReport = if (raw.isBlank()) {
-                        JSONObject()
-                            .put("bereich", label)
-                            .put("status", state)
-                            .put("letzter_fehler", prefs.getString("last_error", "") ?: "")
-                            .put("hinweis", "Für diesen Lauf liegt noch kein gespeicherter Abschlussbericht vor.")
-                            .toString(2)
-                    } else {
-                        runCatching { JSONObject(raw).toString(2) }.getOrElse { raw }
-                    }
                     // The UI and clipboard share the same bounded diagnostic payload.
                     // Full source records remain in the private on-device report/catalog.
                     val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
