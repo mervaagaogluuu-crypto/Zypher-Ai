@@ -84,8 +84,6 @@ internal object PublicWebMediaCatalog {
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
     private const val MAX_PAGE_BYTES = 1_500_000
-    private const val MAX_FRONTIER = 5_000
-    private const val MAX_LINKS_PER_PAGE = 500
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
@@ -230,7 +228,7 @@ internal object PublicWebMediaCatalog {
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
         }
-        val target = maxUrls.coerceIn(1, 500)
+        val target = maxUrls.coerceAtLeast(1)
         while (urls.size < target && !shouldStop()) {
             if (pending.isEmpty()) {
                 val topics = learned.toList().ifEmpty { seeds }
@@ -744,7 +742,7 @@ internal object PublicWebMediaCatalog {
         if (frontier.isEmpty()) {
             // Each worker performs its own thematic public-web search when its
             // durable frontier is exhausted. No user-entered seed list is required.
-            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind, shouldStop = shouldStop)
+            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
@@ -808,7 +806,7 @@ internal object PublicWebMediaCatalog {
                     if (newCandidatesAdded >= maxCandidates) break
                 }
                 for (link in extractLinks(pageUrl, html)) {
-                    if (link !in visited && frontier.size < MAX_FRONTIER && frontier.add(link)) linksQueued++
+                    if (link !in visited && frontier.add(link)) linksQueued++
                 }
             } catch (error: Throwable) {
                 val message = (error.message ?: error.javaClass.simpleName).take(240)
@@ -824,9 +822,9 @@ internal object PublicWebMediaCatalog {
                 }
             }
         }
-        val remaining = frontier.filter { it !in visited }.distinct().take(MAX_FRONTIER)
+        val remaining = frontier.filter { it !in visited }.distinct()
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
-        writeAtomic(stateFile, JSONArray().apply { visited.toList().takeLast(10_000).forEach { put(it) } }.toString())
+        writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
             errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage)
@@ -876,7 +874,7 @@ internal object PublicWebMediaCatalog {
                 val value = meta(html, key)
                 if (value.isNotBlank()) mediaUrls += value to null
             }
-            for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html).take(MAX_LINKS_PER_PAGE)) {
+            for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html)) {
                 val href = attribute(tag.value, "href")
                 if (href.substringBefore('?').substringAfterLast('.').lowercase(Locale.ROOT) in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v")) {
                     mediaUrls += href to null
@@ -1032,7 +1030,7 @@ internal object PublicWebMediaCatalog {
 
     private fun extractLinks(base: String, html: String): Set<String> {
         val links = linkedSetOf<String>()
-        for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html).take(MAX_LINKS_PER_PAGE)) {
+        for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html)) {
             val href = attribute(tag.value, "href")
             if (href.isBlank()) continue
             resolve(base, href)?.let { links += it }
