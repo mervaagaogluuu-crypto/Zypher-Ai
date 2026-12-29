@@ -806,6 +806,8 @@ class OnDeviceVideoTrainingService : Service() {
         var emptyPages = 0
         var lastFailure = ""
         var sourceRateLimited = false
+        var discoveryBootstrapSource = ""
+        var discoveryBootstrapPage = -1
         val failureDetails = JSONArray()
         update("Autonomes Lernen gestartet", "Laufzeit: " + (boundedDurationMs / 60000L) + " Minuten · Einzelvideo-Limit bis ${maxVideoBytes / (1024L * 1024L)} MB · " + networkLabel + " · keine feste Videoanzahl.", 1, "running")
         while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime) {
@@ -826,6 +828,8 @@ class OnDeviceVideoTrainingService : Service() {
                 throw error
             }
             val candidates = discovery.candidates
+            if (discovery.bootstrapSource.isNotBlank()) discoveryBootstrapSource = discovery.bootstrapSource
+            if (discovery.bootstrapPage >= 0) discoveryBootstrapPage = discovery.bootstrapPage
             prefs.edit().putInt("autonomous_catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0) + discovery.pagesVisited)
                 .putInt("autonomous_catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0) + candidates.size)
                 .putInt("autonomous_catalog_links_queued", prefs.getInt("autonomous_catalog_links_queued", 0) + discovery.linksQueued)
@@ -842,7 +846,7 @@ class OnDeviceVideoTrainingService : Service() {
                 break
             }
             if (discovery.bootstrapRequired) {
-                lastFailure = "Keine öffentlichen Startquellen hinterlegt. Unter Training zuerst öffentliche HTTPS-Startseiten hinzufügen."
+                lastFailure = discovery.errors.firstOrNull() ?: "Automatische öffentliche Quellensuche lieferte derzeit keine Videokandidaten."
                 prefs.edit().putString("last_error", lastFailure).putLong("last_error_at", System.currentTimeMillis()).apply()
                 break
             }
@@ -992,6 +996,8 @@ class OnDeviceVideoTrainingService : Service() {
             .put("source_rate_limited", sourceRateLimited)
             .put("catalog_search_pages", prefs.getInt("autonomous_catalog_search_pages", 0))
             .put("catalog_candidates_found", prefs.getInt("autonomous_catalog_candidates_found", 0))
+            .put("bootstrap_source", discoveryBootstrapSource)
+            .put("bootstrap_page", discoveryBootstrapPage)
             .put("download_attempts", prefs.getInt("autonomous_download_attempts", 0))
             .put("partial_download_bytes", prefs.getLong("autonomous_partial_download_bytes", 0L))
             .put("videos_trained", trained)

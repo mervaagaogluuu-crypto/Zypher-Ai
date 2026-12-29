@@ -29,9 +29,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Provider-neutral public-web media discovery.
  *
- * The user supplies arbitrary public HTTPS search/catalog pages as bootstrap URLs.
- * Zypher follows ordinary links, extracts openly declared media metadata and keeps
- * a durable frontier. No provider, topic, or platform is privileged by the app.
+ * Zypher bootstraps from an open web index when no optional user seeds or saved graph exist,
+ * then follows ordinary public links and extracts openly declared media metadata.
+ * Content platforms and topics are not privileged by the app.
  * License metadata is retained for provenance but never gates public media discovery.
  */
 internal object PublicWebMediaCatalog {
@@ -183,6 +183,13 @@ internal object PublicWebMediaCatalog {
                         .put("lastPage", foundPage).put("nextPage", page)
                         .put("cachedUrls", JSONArray().apply { selectedUrls.forEach { put(it) } })
                         .put("cachedOffset", 0).put("updatedAtEpochMs", System.currentTimeMillis())
+                    writeAtomic(stateFile, state.toString(2))
+                } else {
+                    state.put("collectionIndex", collectionIndex)
+                        .put("source", "")
+                        .put("nextPage", 0)
+                        .put("cachedUrls", JSONArray())
+                        .put("cachedOffset", 0)
                     writeAtomic(stateFile, state.toString(2))
                 }
             }
