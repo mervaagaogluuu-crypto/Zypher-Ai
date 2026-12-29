@@ -25,6 +25,13 @@ checks = {
         and 'listOf("DuckDuckGo", "Bing")' in catalog
         and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
         and "extractSearchResultUrls(html, engine)" in catalog,
+    "Bing tracking redirects are unwrapped before public URL validation":
+        "unwrapBingRedirect(raw)" in catalog
+        and "Base64.URL_SAFE" in catalog
+        and "decoded.startsWith(\"https://\", true)" in catalog,
+    "search cursor advances after empty and failed queries":
+        "resultPage = (cursor + 1) % (queryPlans.size * engines.size)" in catalog
+        and catalog.count("resultPage = (cursor + 1) % (queryPlans.size * engines.size)") >= 3,
     "search queries and result counts persist independently per worker":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
