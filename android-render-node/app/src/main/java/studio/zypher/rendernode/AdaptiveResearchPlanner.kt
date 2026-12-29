@@ -89,7 +89,7 @@ internal object AdaptiveResearchPlanner {
                     .put("priorityWeight", topic.weight).put("gapScore", gapScore))
             }
         }
-        val selectedTopics = ranked.take(4).map { it.first.first }
+        val selectedTopics = ranked.map { it.first.first }
         val queries = linkedSetOf<String>()
         selectedTopics.forEach { topic ->
             queries += "${topic.label} latest methods architecture"
@@ -105,7 +105,6 @@ internal object AdaptiveResearchPlanner {
             .groupingBy { it }.eachCount()
             .entries.filter { it.value >= 2 }
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .take(4)
             .map { it.key }
         emergingTerms.forEach { term ->
             queries += "$term mechanism architecture evaluation"
