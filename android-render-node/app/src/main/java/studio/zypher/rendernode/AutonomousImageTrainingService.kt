@@ -80,7 +80,7 @@ internal class AutonomousImageTrainingService : Service() {
             active = true
             cancelled.set(false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID).orEmpty()
-            val duration = intent.getLongExtra(EXTRA_DURATION_MS, 60L * 60L * 1000L).coerceIn(60_000L, 6L * 60L * 60L * 1000L)
+            val duration = intent.getLongExtra(EXTRA_DURATION_MS, 60L * 60L * 1000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
             val allowMobile = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
             thread = Thread({ runWorker(startId, runId, duration, allowMobile) }, "ZypherAutonomousImageLearning").also { it.start() }
         }
