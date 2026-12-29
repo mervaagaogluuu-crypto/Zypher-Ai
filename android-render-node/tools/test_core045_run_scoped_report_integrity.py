@@ -75,7 +75,7 @@ assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
 assert '"images" -> listOf(' in catalog
 assert '"videos" -> listOf(' in catalog
-assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind, shouldStop = shouldStop)' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
 assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
 assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
