@@ -25,7 +25,7 @@ checks = {
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
     "bootstrap discovery runs open-ended until results, stop/deadline, or remote throttling":
-        "while (urls.size < target && !shouldStop())" in catalog
+        "while (!shouldStop())" in catalog
         and "pendingQueries" in catalog and "seenQueries" in catalog
         and "generatedQueryOrdinal" in catalog and "queryCursor" in catalog
         and "persistSearchProviders(state, providers)" in catalog,
@@ -114,7 +114,7 @@ checks = {
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind, shouldStop = shouldStop)' in catalog
+        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
         and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
     "robots parser honors user-agent groups and Allow precedence":
