@@ -41,7 +41,7 @@ def main():
     # holdout evidence is emitted by the video worker's run-scoped report
     # and shown through that worker's own JSON report dialog.
     for token in (
-        'addLearningButton("Videolernen"',
+        'addTrainingTab("video", "Video lernen")',
         '"autonomous_training_latest_report"',
         'getString(reportKey, "")',
         "compactLearningReport(label, prefsName, report)",
