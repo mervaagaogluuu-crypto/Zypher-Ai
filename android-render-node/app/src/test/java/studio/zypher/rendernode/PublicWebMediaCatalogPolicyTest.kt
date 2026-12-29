@@ -316,6 +316,9 @@ class PublicWebMediaCatalogPolicyTest {
 
         assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(badge))
         assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(camo))
+        assertEquals(badge, PublicWebMediaCatalog.decodedCamoTargetUrl(camo))
+        assertEquals(realImage, PublicWebMediaCatalog.decodedCamoTargetUrl(camoRealImage))
+        assertNull(PublicWebMediaCatalog.decodedCamoTargetUrl(realImage))
         assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(camoRealImage))
         assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/image.jpg"))
     }
