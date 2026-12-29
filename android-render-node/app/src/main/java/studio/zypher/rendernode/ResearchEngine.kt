@@ -106,7 +106,7 @@ object ResearchEngine {
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
-                filesDir, maxUrls = (limit * 4).coerceIn(20, 120), searchProfile = "research", shouldStop = shouldStop
+                filesDir, maxUrls = (limit.toLong() * 4L).coerceAtLeast(20L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = "research", shouldStop = shouldStop
             )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
@@ -121,7 +121,7 @@ object ResearchEngine {
         if (batch.isEmpty() && frontier.isNotEmpty()) {
             frontier.clear()
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
-                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research", shouldStop = shouldStop
+                filesDir, maxUrls = (limit.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = "research", shouldStop = shouldStop
             )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
