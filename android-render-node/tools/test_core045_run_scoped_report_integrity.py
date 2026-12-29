@@ -67,3 +67,14 @@ assert "PublicWebMediaCatalog.discoverBootstrapUrls" in research
 assert "bootstrapSource" in research and "bootstrapPage" in research
 
 assert "filter=url%3A%5Ehttps%3A%2F%2F" in catalog
+
+# Each worker has its own discovery profile, cursor and media-type filter.
+assert 'searchProfile: String = "research"' in catalog
+assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
+assert '"images" -> "image/"' in catalog
+assert '"videos" -> "video/"' in catalog
+assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
+assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
+assert 'searchProfile = "research"' in research
+assert 'isAiRelevant(title + " " + description)' in research
+assert '.put("searchProfile", "ai_research")' in research
