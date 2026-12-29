@@ -87,7 +87,7 @@ object ResearchEngine {
      * extracts ordinary links, and expands its own source graph. Search-provider adapters
      * are discovered through OpenSearch descriptors; content destinations are not allowlisted.
      */
-    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Report {
+    fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val stateFile = File(root, "discovery-state.json")
@@ -106,7 +106,7 @@ object ResearchEngine {
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(
-                filesDir, maxUrls = (limit * 20).coerceIn(50, 500), searchProfile = "research", shouldStop = shouldStop
+                filesDir, maxUrls = (limit * 4).coerceIn(20, 120), searchProfile = "research", shouldStop = shouldStop
             )
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
@@ -150,6 +150,7 @@ object ResearchEngine {
                 val html = get(address, shouldStop = shouldStop, onBytesRead = { count ->
                     downloadedTextBytes += count
                     pageDownloadedBytes += count
+                    onBytesRead(count)
                 })
                 PublicWebMediaCatalog.learnSearchProviders(filesDir, "research", html, address, shouldStop)
                 fetchedCount++
@@ -521,10 +522,24 @@ object ResearchEngine {
                     break
                 }
                 cycles++
-                val result = runCatching { discover(filesDir, 25, shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline }) }
+                var lastBytesProgress = totalDownloadedTextBytes
+                val result = runCatching {
+                    discover(filesDir, 25,
+                        shouldStop = { shouldStop() || android.os.SystemClock.elapsedRealtime() >= deadline },
+                        onBytesRead = { count ->
+                            totalDownloadedTextBytes += count
+                            if (totalDownloadedTextBytes - lastBytesProgress >= 64L * 1024L) {
+                                lastBytesProgress = totalDownloadedTextBytes
+                                val liveElapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+                                val livePercent = (liveElapsed * 100L / durationMs).toInt().coerceIn(0, 99)
+                                val liveRemaining = (durationMs - liveElapsed).coerceAtLeast(0L) / 1000L
+                                onProgress("Forschungszyklus ${cycles} · ${reviewed.size} Dateien geprüft · noch ${liveRemaining / 60} Min. ${liveRemaining % 60} Sek.",
+                                    livePercent, totalDownloadedTextBytes)
+                            }
+                        })
+                }
                 result.onSuccess { report ->
                     totalProviderCandidates += report.candidates.size
-                    totalDownloadedTextBytes += report.diagnostics.optLong("downloadedTextBytes", 0L)
                     discoveryDiagnostics.put(JSONObject(report.diagnostics.toString()).put("cycle", cycles).put("atEpochMs", System.currentTimeMillis()))
                     bootstrapRequired = report.diagnostics.optBoolean("bootstrapRequired", false)
                     if (bootstrapRequired) errors.addAll(report.errors)
