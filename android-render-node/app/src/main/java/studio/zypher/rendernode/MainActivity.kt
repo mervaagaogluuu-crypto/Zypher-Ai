@@ -1012,6 +1012,20 @@ class MainActivity : Activity() {
                 else -> report.optInt("catalog_candidates_found", prefs.getInt("autonomous_videos_trained", 0) + prefs.getInt("autonomous_videos_skipped", 0))
             }
             val researchTraining = report.optJSONObject("researchTraining") ?: JSONObject()
+            val researchSources = report.optJSONArray("sources") ?: JSONArray()
+            var researchLicenseReview = 0
+            var researchSummaryTooShort = 0
+            var researchTrainingEligible = 0
+            if (isResearch) {
+                for (index in 0 until researchSources.length()) {
+                    val source = researchSources.optJSONObject(index) ?: continue
+                    val licenseApproved = source.optString("licenseStatus") == "APPROVED_FOR_REVIEW"
+                    val summaryLongEnough = source.optString("summary").length >= 200
+                    if (!licenseApproved) researchLicenseReview++
+                    if (!summaryLongEnough) researchSummaryTooShort++
+                    if (licenseApproved && summaryLongEnough) researchTrainingEligible++
+                }
+            }
             val learned = when {
                 isResearch -> researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))
                 isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
@@ -1037,6 +1051,9 @@ class MainActivity : Activity() {
                 .put("lauf_id", report.optString("runId", report.optString("run_id", prefs.getString("run_id", "") ?: "")))
                 .put("laufzeit_sekunden", elapsed)
                 .put("quellen_gefunden", found)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)
+                .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped)
                 .put("fehler", failed)
@@ -1071,10 +1088,9 @@ class MainActivity : Activity() {
                     } else {
                         runCatching { JSONObject(raw).toString(2) }.getOrElse { raw }
                     }
-                    val compact = if (raw.isBlank()) "" else compactLearningReport(label, prefsName, raw)
-                    val details = (if (compact.isBlank()) "" else compact + "\n\nVOLLSTÄNDIGE QUELLEN- UND FEHLERDATEN\n") +
-                        fullReport.take(24000) +
-                        if (fullReport.length > 24000) "\n\n[Bericht gekürzt; der vollständige Bericht bleibt lokal gespeichert.]" else ""
+                    // The UI and clipboard share the same bounded diagnostic payload.
+                    // Full source records remain in the private on-device report/catalog.
+                    val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
                     val reportView = TextView(this).apply {
                         text = details
                         textSize = 12f
@@ -1088,8 +1104,8 @@ class MainActivity : Activity() {
                         .setView(scroll)
                         .setNeutralButton("Bericht kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", fullReport))
-                            Toast.makeText(this, "Vollständiger Bericht kopiert.", Toast.LENGTH_SHORT).show()
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details))
+                            Toast.makeText(this, "Kompakte Diagnose kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
                         }
                         .setPositiveButton("Schließen", null)
                         .show()
