@@ -1071,6 +1071,26 @@ class MainActivity : Activity() {
             val lastResearchError = (0 until researchErrors.length())
                 .map { researchErrors.optString(it) }.lastOrNull { it.isNotBlank() }
                 .orEmpty().ifBlank { report.optString("last_failure", report.optString("last_error", "")) }
+            val imageItems = report.optJSONArray("items") ?: JSONArray()
+            val imageSamples = JSONArray().apply {
+                for (index in 0 until minOf(imageItems.length(), 3)) {
+                    val item = imageItems.optJSONObject(index) ?: continue
+                    put(JSONObject()
+                        .put("name", item.optString("title").take(70))
+                        .put("quelle", item.optString("sourcePage").take(150))
+                        .put("bild_url", item.optString("mediaUrl").take(180))
+                        .put("auflösung", item.optString("resolution",
+                            if (item.optInt("width", 0) > 0 && item.optInt("height", 0) > 0)
+                                "${item.optInt("width")}x${item.optInt("height")}" else "unbekannt"))
+                        .put("format", item.optString("mimeType", "unbekannt"))
+                        .put("größe_bytes", item.optLong("downloadedBytes", 0L))
+                        .put("status", item.optString("outcome"))
+                        .put("fehlerart", item.optString("errorType"))
+                        .put("fehler", item.optString("error").take(140)))
+                }
+            }
+            val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
+                ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
             val searchDiagnostics = JSONObject()
                 .put("anbieter", lastProviderCycle.optString("bootstrapLastProvider", lastProviderCycle.optString("bootstrapSource", "")))
                 .put("suchanfrage", lastProviderCycle.optString("bootstrapLastQuery", ""))
@@ -1112,6 +1132,18 @@ class MainActivity : Activity() {
                 .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else false)
                 .put("letzter_fehler", lastResearchError.ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
                 .put("suchdiagnose", if (isResearch) searchDiagnostics else JSONObject.NULL)
+                .put("bilddiagnose", if (isImage) JSONObject()
+                    .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
+                    .put("netzwerk", imageNetworkDiagnostics)
+                    .put("entdeckungsfehler", report.optJSONArray("discoveryErrors") ?: JSONArray())
+                    .put("quellen_gesamt", imageItems.length())
+                    .put("beispiele", imageSamples)
+                    .put("trainingsschritte", report.optLong("trainingSteps", 0L))
+                    .put("optimizer_updates", report.optLong("optimizerUpdates", 0L))
+                    .put("parameter_anzahl", report.optInt("parameterCount", 0))
+                    .put("parameter_geaendert_max_pro_bild", report.optInt("changedParametersMaxPerImage", 0))
+                    .put("checkpoint_reload_verifiziert", report.optBoolean("checkpointReloadVerified", false))
+                    else JSONObject.NULL)
                 .toString(2).take(2400)
         }
 
