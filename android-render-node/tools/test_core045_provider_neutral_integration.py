@@ -128,8 +128,9 @@ checks = {
         "PublicWebMediaCatalog.openPublicConnection" in video,
     "research page reads enforce the bounded on-device response limit":
         "MAX_RESPONSE_BYTES = 2 * 1024 * 1024" in research
-        and "contentLengthLong > MAX_RESPONSE_BYTES" in research
-        and "output.size() + count > MAX_RESPONSE_BYTES" in research,
+        and "ByteArrayOutputStream()" in research
+        and "output.size() + count > MAX_RESPONSE_BYTES" in research
+        and "val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)" in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
         and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
