@@ -10,8 +10,12 @@ research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 
 checks = {
-    "training screen exposes source history instead of manual seed configuration":
+    "training screen exposes search queries and source history without manual seeds":
         "QUELLEN & LERNVERLAUF ANZEIGEN" in activity
+        and "appendDiscoveryLog(out, \"images\"" in activity
+        and "appendDiscoveryLog(out, \"videos\"" in activity
+        and "appendDiscoveryLog(out, \"research\"" in activity
+        and '"searchHistory"' in activity and '"cachedUrls"' in activity
         and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
