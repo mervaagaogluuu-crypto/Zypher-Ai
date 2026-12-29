@@ -75,6 +75,8 @@ assert '"images" -> "image/"' in catalog
 assert '"videos" -> "video/"' in catalog
 assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500), searchProfile = kind)' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
+assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
+assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
 assert 'searchProfile = "research"' in research
 assert 'isAiRelevant(title + " " + description)' in research
 assert '.put("searchProfile", "ai_research")' in research
