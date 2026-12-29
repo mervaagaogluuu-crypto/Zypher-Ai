@@ -180,7 +180,7 @@ def main() -> None:
         "NightRunCoordinator.startManual",
         'Laufzeit: 5 Minuten',
         'var selectedMinutes = 5',
-        'views.elapsed.text = "Laufzeit: $timerText / 05:00"',
+        'views.elapsed.text = "Laufzeit: $timerText / $targetText"',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",
