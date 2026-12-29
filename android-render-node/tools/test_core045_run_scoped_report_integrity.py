@@ -82,3 +82,20 @@ assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
 assert 'searchProfile = "research"' in research
 assert 'isAiRelevant(title + " " + description' in research
 assert '.put("searchProfile", "ai_research")' in research
+
+
+# Video reports include every discovered candidate's terminal or deferred outcome.
+assert "candidate_outcomes" in video
+assert "candidate_outcomes_recorded" in video
+assert "recordCandidateOutcome(candidate, \"trained\"" in video
+assert "recordCandidateOutcome(candidate, \"skipped\"" in video
+assert 'put("outcome", "not_attempted")' in video
+assert "temporary_cleanup_status" in video
+assert 'array(videoReport, "candidate_outcomes")' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+
+# Research reports include per-page fetch, relevance, robots and failure outcomes.
+assert 'put("pageOutcomes", pageOutcomes)' in research
+assert 'put("outcome", if (relevant) "candidate_found" else "skipped")' in research
+assert 'put("outcome", "rejected")' in research
+assert 'put("outcome", "failed")' in research
+assert 'put("pageOutcomes", pageOutcomes)' in research_service
