@@ -248,7 +248,7 @@ internal object PublicWebMediaCatalog {
             .put("searchHistory", trimJsonArray(history, 200))
             .put("lastError", "").put("updatedAtEpochMs", System.currentTimeMillis())
         writeAtomic(stateFile, updated.toString(2))
-        return BootstrapResult(take, selectedEngine, resultPage.toInt(), "", selectedQuery, urls.size)
+        return BootstrapResult(take, selectedEngine, resultPage.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "", selectedQuery, urls.size)
     }
 
     private fun extractSearchResultUrls(html: String, engine: String): List<String> {
