@@ -326,6 +326,11 @@ class PublicWebMediaCatalogPolicyTest {
         ))
         assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.svg"))
         assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.webp"))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://github.githubassets.com/images/modules/site/icons/footer/linkedin.svg"
+        ))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.svg"))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.webp"))
     }
 
 }
