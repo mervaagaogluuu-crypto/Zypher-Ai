@@ -631,6 +631,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
                 .put("discoveryPolicySkips", JSONArray().apply { allDiscoveryPolicySkips.forEach { put(it) } })
                 .put("discoveryPolicySkipCount", allDiscoveryPolicySkips.size)
+                .put("policySkipCount", allDiscoveryPolicySkips.size + skipReasonCounts.optInt("robots_disallowed", 0))
+                .put("bootstrapSearchHistory", bootstrapHistory)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
