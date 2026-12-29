@@ -249,7 +249,7 @@ internal object PublicWebMediaCatalog {
                     .put("timestampEpochMs", now).put("status", "success"))
                 failure = ""
             } catch (error: Throwable) {
-                if (error is InterruptedException || shouldStop()) { pending.addFirst(query); break }
+                if (error is InterruptedException || shouldStop()) { seen.remove(query); pending.addFirst(query); break }
                 failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
                 history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
                     .put("timestampEpochMs", now).put("status", "error").put("error", failure))
@@ -769,7 +769,12 @@ internal object PublicWebMediaCatalog {
                     continue
                 }
                 val html = fetchText(pageUrl, shouldStop = shouldStop)
-                discoverOpenSearchProviders(html, pageUrl, loadSearchProviders(JSONObject()), shouldStop)
+                val providerStateFile = File(root, "public-web-bootstrap-$kind-state.json")
+                val providerState = runCatching { JSONObject(providerStateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+                val discoveredProviders = loadSearchProviders(providerState)
+                discoverOpenSearchProviders(html, pageUrl, discoveredProviders, shouldStop)
+                persistSearchProviders(providerState, discoveredProviders)
+                writeAtomic(providerStateFile, providerState.toString(2))
                 if (html == null) {
                     visited += pageUrl
                     continue
