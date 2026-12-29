@@ -145,6 +145,17 @@ internal object PublicWebMediaCatalog {
             }
         }
     }
+    internal fun learnSearchProviders(filesDir: File, profile: String, html: String, baseUrl: String, shouldStop: () -> Boolean) {
+        if (profile !in setOf("research", "images", "videos") || shouldStop()) return
+        val root = File(filesDir, "zypher-sources").apply { mkdirs() }
+        val stateFile = File(root, "public-web-bootstrap-$profile-state.json")
+        val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        val providers = loadSearchProviders(state)
+        discoverOpenSearchProviders(html, baseUrl, providers, shouldStop)
+        persistSearchProviders(state, providers)
+        writeAtomic(stateFile, state.toString(2))
+    }
+
     private fun expandSearchTemplate(template: String, query: String): String {
         val encoded = java.net.URLEncoder.encode(query, "UTF-8")
         val expanded = template.replace(Regex("(?i)\\{searchTerms\\}"), encoded)
