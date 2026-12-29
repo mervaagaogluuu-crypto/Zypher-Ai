@@ -289,6 +289,7 @@ object ResearchEngine {
         durationMs: Long,
         shouldStop: () -> Boolean,
         reportSubdirectory: String = "reports",
+        runId: String = "",
         onProgress: (String, Int) -> Unit
     ): JSONObject {
         require(durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L) {
@@ -381,6 +382,7 @@ object ResearchEngine {
             }
             val report = JSONObject()
                 .put("schemaVersion", 3)
+                .put("runId", runId)
                 .put("engine", "Zypher Research Engine")
                 .put("runStartedAtEpochMs", startedWall)
                 .put("runEndedAtEpochMs", if (finalStatus == "running") JSONObject.NULL else System.currentTimeMillis())
