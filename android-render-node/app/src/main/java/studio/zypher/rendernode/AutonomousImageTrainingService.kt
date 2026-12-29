@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -300,6 +302,7 @@ internal class AutonomousImageTrainingService : Service() {
                     var lastProgressAt = 0L
                     val download = downloadImage(
                         imageUrl, temp, runId, perFileLimit,
+                        expectedMime = info.optString("mime").orEmpty(),
                         shouldStop = { cancelled.get() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
@@ -668,13 +671,13 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun downloadImage(
-        url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean,
+        url: String, target: File, runId: String, maxImageBytes: Long, expectedMime: String = "", shouldStop: () -> Boolean,
         onResponse: (Int, String, Long, String) -> Unit = { _, _, _, _ -> },
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): ImageDownloadResult {
         var retry = 0
         while (true) {
-            try { return downloadImageAttempt(url, target, runId, maxImageBytes, shouldStop, onResponse, onProgress) }
+            try { return downloadImageAttempt(url, target, runId, maxImageBytes, expectedMime, shouldStop, onResponse, onProgress) }
             catch (error: HttpImageException) {
                 val retryable = error.status == 408 || error.status == 429 || error.status in 500..599
                 if (!retryable || retry >= 2 || shouldStop()) throw error
@@ -690,7 +693,7 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun downloadImageAttempt(
-        url: String, target: File, runId: String, maxImageBytes: Long, shouldStop: () -> Boolean,
+        url: String, target: File, runId: String, maxImageBytes: Long, expectedMime: String, shouldStop: () -> Boolean,
         onResponse: (Int, String, Long, String) -> Unit, onProgress: (Long, Long) -> Unit
     ): ImageDownloadResult {
         val connection = openPublicMediaConnection(url, 8_000, 12_000, shouldStop)
