@@ -768,9 +768,9 @@ internal object PublicWebMediaCatalog {
         var linksQueued = 0
         var pagesVisited = 0
         var rateLimited = false
+        var newCandidatesAdded = 0
         for (pageUrl in batch) {
-            if (shouldStop()) break
-            if (found.size >= maxCandidates) break
+            if (shouldStop() || newCandidatesAdded >= maxCandidates) break
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
                 visited += pageUrl
                 continue
@@ -782,7 +782,7 @@ internal object PublicWebMediaCatalog {
                     pagesVisited++
                     val mime = if (mediaKind == "image") "image/unknown" else "video/unknown"
                     val title = pageUrl.substringAfterLast('/').substringBefore('?').ifBlank { if (mediaKind == "image") "Public image" else "Public video" }
-                    found.putIfAbsent(pageUrl, PageMedia(pageUrl, title, "", "", "", "", pageUrl, mime))
+                    if (found.putIfAbsent(pageUrl, PageMedia(pageUrl, title, "", "", "", "", pageUrl, mime)) == null) newCandidatesAdded++
                     continue
                 }
                 val html = fetchText(pageUrl, shouldStop = shouldStop)
@@ -800,8 +800,8 @@ internal object PublicWebMediaCatalog {
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind)
                 for (item in pageItems) {
-                    found.putIfAbsent(item.mediaUrl, item)
-                    if (found.size >= maxCandidates) break
+                    if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
+                    if (newCandidatesAdded >= maxCandidates) break
                 }
                 for (link in extractLinks(pageUrl, html)) {
                     if (link !in visited && frontier.size < MAX_FRONTIER && frontier.add(link)) linksQueued++
