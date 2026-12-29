@@ -171,6 +171,7 @@ object ResearchEngine {
                     .put("reason", if (relevant) "" else "Kein ausreichendes KI-Forschungssignal in Titel oder Seitentext")
                     .put("license", license).put("licenseStatus", licenseStatus(license))
                     .put("downloadedTextChars", visibleText.length)
+                    .put("downloadedTextBytes", visibleText.toByteArray(StandardCharsets.UTF_8).size)
                     .put("timestampEpochMs", System.currentTimeMillis()))
                 extractPublicLinks(address, html).forEach { link ->
                     if (link !in visited && frontier.add(link)) discoveredLinks++
