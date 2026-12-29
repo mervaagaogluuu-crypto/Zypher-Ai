@@ -990,28 +990,59 @@ class MainActivity : Activity() {
         trainingContent.addView(title("Training"))
         val onDeviceCard = card()
 
-        // Live run panel, refreshed from the three worker preference stores.
-        trainingStatusView = text("Kein aktiver Lernlauf", 14f, 0xFFD0D8E2.toInt())
-        trainingElapsedView = text("Laufzeit: --:--:--", 13f)
-        trainingProgressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        trainingDetailView = text("Nach dem Start erscheinen hier Phase, Quellen und aktuelle Aktivität.", 12f).apply { autoLinkMask = android.text.util.Linkify.WEB_URLS }
-        trainingStorageView = text("Downloads und temporäre Bereinigung werden hier angezeigt.", 12f)
-        trainingStopButtonView = action("Lauf abbrechen") {
-            val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-            if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
-                UnifiedAutonomousTrainingCoordinator.stop(this)
-                startTrainingStatusPolling()
-                refreshOnDeviceStatus()
-                Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_LONG).show()
+        // Three isolated training tabs. Each tab owns its timer, progress and three requested counters.
+        val trainingTabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        val trainingTabHost = FrameLayout(this)
+        val trainingTabPages = linkedMapOf<String, LinearLayout>()
+        val tabButtons = linkedMapOf<String, Button>()
+        fun addTrainingTab(key: String, title: String, prefsName: String) {
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (trainingTabPages.isEmpty()) View.VISIBLE else View.GONE
             }
-        }.apply { visibility = View.GONE }
-        onDeviceCard.addView(text("LIVE-LAUFÜBERSICHT", 16f, 0xFFF4F7FB.toInt()))
-        onDeviceCard.addView(trainingStatusView)
-        onDeviceCard.addView(trainingElapsedView)
-        onDeviceCard.addView(trainingProgressView)
-        onDeviceCard.addView(trainingDetailView)
-        onDeviceCard.addView(trainingStorageView)
-        onDeviceCard.addView(trainingStopButtonView)
+            val panel = card()
+            panel.addView(text(title, 18f, 0xFFF4F7FB.toInt()))
+            val stateView = text("Status: Noch nicht gestartet", 14f)
+            val elapsedView = text("Laufzeit: 00:00 / 05:00", 14f)
+            val progressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+            val statsView = text("Dateien: 0\nDatenmenge: 0,0 MB\nTemporär gelöscht: 0 Dateien · 0,0 MB", 13f)
+            panel.addView(stateView)
+            panel.addView(elapsedView)
+            panel.addView(progressView)
+            panel.addView(statsView)
+            val stopButton = action("Lauf abbrechen") {
+                val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
+                    UnifiedAutonomousTrainingCoordinator.stop(this)
+                    startTrainingStatusPolling()
+                    refreshOnDeviceStatus()
+                    Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
+                }
+            }.apply { visibility = View.GONE }
+            panel.addView(stopButton)
+            page.addView(panel)
+            trainingTabPages[key] = page
+            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView)
+            trainingTabHost.addView(page, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            val tab = action(title) {
+                trainingTabPages.forEach { (tabKey, tabPage) -> tabPage.visibility = if (tabKey == key) View.VISIBLE else View.GONE }
+                tabButtons.forEach { (tabKey, tabButton) ->
+                    tabButton.alpha = if (tabKey == key) 1.0f else 0.62f
+                }
+            }.apply { alpha = if (trainingTabPages.size == 1) 1.0f else 0.62f }
+            tabButtons[key] = tab
+            trainingTabs.addView(tab, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        addTrainingTab("research", "KI-Forschung", "zypher_research_runs")
+        addTrainingTab("images", "Bilder lernen", "zypher_autonomous_image_training")
+        addTrainingTab("video", "Video lernen", "zypher_ondevice_training")
+        trainingContent.addView(trainingTabs)
+        trainingContent.addView(trainingTabHost)
 
         fun compactLearningReport(label: String, prefsName: String, raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -1069,25 +1100,11 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(8), dp(24), 0)
             }
-            var selectedMinutes = 60
+            val selectedMinutes = 5
             val durationLabel = TextView(this).apply {
-                text = "Laufzeit: 1 Std. 0 Min."
+                text = "Feste Laufzeit: 5 Minuten"
                 textSize = 15f
                 setPadding(0, dp(8), 0, dp(4))
-            }
-            val durationSlider = android.widget.SeekBar(this).apply {
-                max = 355
-                progress = 55
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                        selectedMinutes = progress + 5
-                        val hours = selectedMinutes / 60
-                        val minutes = selectedMinutes % 60
-                        durationLabel.text = "Laufzeit: " + (if (hours > 0) "$hours Std. " else "") + "$minutes Min."
-                    }
-                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                })
             }
             val wifiOption = android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
@@ -1105,7 +1122,6 @@ class MainActivity : Activity() {
                 check(wifiOption.id)
             }
             dialogContent.addView(durationLabel)
-            dialogContent.addView(durationSlider)
             dialogContent.addView(networkChoices)
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Lernlauf starten")
@@ -1134,6 +1150,7 @@ class MainActivity : Activity() {
         }
 
         fun addLearningButton(
+            container: LinearLayout,
             label: String,
             prefsName: String,
             reportKey: String,
@@ -1141,7 +1158,7 @@ class MainActivity : Activity() {
             runResearch: Boolean,
             runImages: Boolean
         ) {
-            onDeviceCard.addView(action(label) {
+            container.addView(action("Lauf starten") {
                 val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                 val state = prefs.getString("status", "idle") ?: "idle"
                 val active = state in setOf("starting", "running", "cancelling", "stopping")
@@ -1179,13 +1196,14 @@ class MainActivity : Activity() {
             })
         }
 
-        addLearningButton("KI-Forschung", "zypher_research_runs", "latest_report",
+        addLearningButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
-        addLearningButton("Bildlernen", "zypher_autonomous_image_training", "latest_report",
+        addLearningButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report",
             runVideo = false, runResearch = false, runImages = true)
-        addLearningButton("Videolernen", "zypher_ondevice_training", "autonomous_training_latest_report",
+        addLearningButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report",
             runVideo = true, runResearch = false, runImages = false)
 
+        val onDeviceCard = card()
         onDeviceCard.addView(action("Modellstatus") {
             val checkpointFile = File(filesDir, "zypher-training/streaming-checkpoint.json")
             val weightsFile = File(filesDir, "zypher-training/streaming-temporal-model-v001.bin")
