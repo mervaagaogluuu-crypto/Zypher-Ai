@@ -269,6 +269,12 @@ jobs:
           cd android-render-node/tools
           python -m py_compile test_core045_provider_neutral_integration.py
           python test_core045_provider_neutral_integration.py
+      - name: Validate Core 0.46 unbounded search, provider discovery and cancellation
+        run: |
+          set -euo pipefail
+          cd android-render-node/tools
+          python -m py_compile test_core046_search_hardening_contract.py
+          python test_core046_search_hardening_contract.py
       - name: Validate independent Zypher video quality cohorts
         uses: ./.github/actions/cached-python-test
         with:
