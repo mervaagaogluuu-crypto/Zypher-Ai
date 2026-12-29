@@ -94,7 +94,13 @@ def main() -> None:
         "cleanupImageTempFiles()",
         "requestedStopRunId != currentRunId",
         "generationReady",
-        "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
+        "networkDiagnostics(allowMobile)",
+        "activeVpn",
+        "underlyingCellular",
+        "allowMobile && cellular",
+        "putBoolean(\"allow_mobile_data\", allowMobile)",
+        "run_temp_bytes_freed",
+        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
@@ -159,7 +165,10 @@ def main() -> None:
     ), "night/manual coordinator integration")
     require(IMAGE, (
         "coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
-    ), "image runtime is clamped to 5 minutes through 6 hours")
+        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
+        "Graceful stop: once this image download starts",
+        "networkDiagnostics(allowMobile)",
+    ), "image runtime and graceful manual stop")
     require(VIDEO, (
         "durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
         "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs",
