@@ -124,7 +124,8 @@ checks = {
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
     "media URLs are checked against the media host robots policy":
-        "isAllowedByRobots(it.mediaUrl, shouldStop)" in catalog,
+        "isAllowedByRobots(item.mediaUrl, shouldStop)" in catalog
+        and "isAllowedByRobots(mediaUrl, shouldStop)" in catalog,
     "image ingestion no longer restricts public sources to Wikimedia":
         "PublicWebMediaCatalog.openPublicConnection" in image
         and "finalHost != \"wikimedia.org\"" not in image
