@@ -27,7 +27,7 @@ checks = {
         and "extractSearchResultUrls(html, engine)" in catalog,
     "Bing tracking redirects are unwrapped before public URL validation":
         "unwrapBingRedirect(raw)" in catalog
-        and "Base64.URL_SAFE" in catalog
+        and "java.util.Base64.getUrlDecoder().decode(payload)" in catalog
         and "decoded.startsWith(\"https://\", true)" in catalog,
     "search cursor advances after empty and failed queries":
         "resultPage = (cursor + 1) % (queryPlans.size * engines.size)" in catalog
