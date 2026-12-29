@@ -1019,8 +1019,8 @@ class MainActivity : Activity() {
             val isResearch = prefsName == "zypher_research_runs"
             val isImage = prefsName == "zypher_autonomous_image_training"
             val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-            val start = prefs.getLong("run_started_elapsed_ms", prefs.getLong("started_at_elapsed_ms", 0L))
-            val finish = prefs.getLong("run_finished_elapsed_ms", prefs.getLong("finished_at_elapsed_ms", 0L))
+            val start = prefs.getLong("run_started_elapsed_ms", prefs.getLong("started_at_elapsed_ms", unified.getLong("started_at_elapsed_ms", 0L)))
+            val finish = prefs.getLong("run_finished_elapsed_ms", prefs.getLong("finished_at_elapsed_ms", unified.getLong("finished_at_elapsed_ms", 0L)))
             val active = prefs.getString("status", "") in setOf("starting", "running", "cancelling", "stopping")
             val elapsed = if (start > 0L) ((if (active) SystemClock.elapsedRealtime() else finish) - start).coerceAtLeast(0L) / 1000L else 0L
             val found = when {
