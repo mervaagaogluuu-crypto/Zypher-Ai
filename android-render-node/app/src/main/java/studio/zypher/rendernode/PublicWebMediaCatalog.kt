@@ -255,8 +255,9 @@ internal object PublicWebMediaCatalog {
                 val searchUrl = expandSearchTemplate(provider.template, query)
                 val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
                 discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
-                extractSearchResultUrls(html, searchUrl, providerId).forEach { urls += it }
-                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", found.size)
+                val queryResults = extractSearchResultUrls(html, searchUrl, providerId)
+                queryResults.forEach { urls += it }
+                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
                     .put("timestampEpochMs", now).put("status", "success"))
                 failure = ""
             } catch (error: Throwable) {
