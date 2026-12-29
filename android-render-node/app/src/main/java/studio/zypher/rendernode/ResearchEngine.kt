@@ -268,7 +268,6 @@ object ResearchEngine {
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
             .put("fetchBatchSize", batch.size)
-            .put("bootstrapResultCount", if (bootstrapRequired) frontier.size else 0)
             .put("bootstrapLastQuery", bootstrapQuery)
             .put("bootstrapLastProvider", bootstrapSource)
             .put("bootstrapResultCount", bootstrapResultCount)
