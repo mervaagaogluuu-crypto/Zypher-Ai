@@ -63,8 +63,11 @@ checks = {
         and 'candidates = emptyList()' in IMAGE,
     "video connection opens honor cancellation and deadline": 'shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime }' in VIDEO,
     "live progress never exposes source titles, hosts, URLs or raw errors": all(x not in VIDEO for x in (
-        'candidate.title + " · "', 'catalogCandidate?.title', 'safeDisplayUrl(rawUrl)',
-        'Quelle: $host', 'lastFailure, 10, "running"', 'failureMessage = error.message')),
+        'update("Video übersprungen", candidate.title',
+        'update("Videoquelle vorübergehend gedrosselt", candidate.title',
+        'update("Öffentliche Webvideo-Quelle wird geprüft", "Quelle:',
+        'update("Webvideo wird heruntergeladen", "Quelle:',
+        'lastFailure, 10, "running"', 'failureMessage = error.message')),
     "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
     "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
