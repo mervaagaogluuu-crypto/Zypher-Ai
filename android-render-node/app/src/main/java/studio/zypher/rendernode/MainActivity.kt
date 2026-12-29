@@ -626,7 +626,21 @@ class MainActivity : Activity() {
         val imageCheckpointReload = if (imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
         val imageTempFilesDeleted = image.getInt("run_temp_files_deleted", image.getInt("last_cleanup_files", 0))
         val imageTempBytesFreed = image.getLong("run_temp_bytes_freed", image.getLong("last_cleanup_bytes", 0L))
-        val imageDetails = "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
+        val currentImageStatus = image.getString("current_image_download_status", "idle").orEmpty()
+        val currentImageTitle = image.getString("current_image_title", "").orEmpty().take(72)
+        val currentImagePercent = image.getInt("current_image_download_percent", -1)
+        val currentImageBytes = image.getLong("current_image_downloaded_bytes", 0L)
+        val currentImageExpectedBytes = image.getLong("current_image_expected_bytes", 0L)
+        val currentImageLine = when (currentImageStatus) {
+            "downloading" -> if (currentImagePercent >= 0)
+                "Aktuelles Bild: $currentImageTitle · Download $currentImagePercent % (${mb(currentImageBytes)} / ${mb(currentImageExpectedBytes)})"
+                else "Aktuelles Bild: $currentImageTitle · ${mb(currentImageBytes)} geladen (Dateigröße unbekannt)"
+            "analyzing" -> "Aktuelles Bild: $currentImageTitle · wird analysiert und gelernt"
+            "cleanup_complete" -> "Aktuelles Bild: $currentImageTitle · verarbeitet, temporäre Datei bereinigt"
+            else -> ""
+        }
+        val imageDetails = (if (currentImageLine.isNotBlank()) currentImageLine + "\n" else "") +
+            "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
             "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps\n" +
             "Parameter geändert: $imageChangedParameters / $imageParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
             "Datenmenge: ${mb(imageBytes)}\n" +
