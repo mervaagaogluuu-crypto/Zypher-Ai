@@ -36,6 +36,12 @@ assert 'Aktivität:' not in activity
 assert 'autoLinkMask = android.text.util.Linkify.WEB_URLS' not in activity[activity.index('val statsView ='):activity.index('val stopButton =')]
 assert 'catch (failure: Throwable)' in activity
 assert 'Feste Laufzeit: 5 Minuten' in activity
+assert 'runVideo = false, runResearch = true, runImages = false' in activity
+assert 'runVideo = false, runResearch = false, runImages = true' in activity
+assert 'runVideo = true, runResearch = false, runImages = false' in activity
+assert 'zuletzt gefunden:' not in research_engine
+assert 'last_source_title' not in research_service
+assert 'wird heruntergeladen:' not in image_service
 # All three workers use one bounded, copyable report schema.
 for required in (
     'zypher_compact_report_v1',
