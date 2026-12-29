@@ -515,50 +515,6 @@ class MainActivity : Activity() {
             val runVideo = unified.getBoolean("selected_video", true)
             val runResearch = unified.getBoolean("selected_research", true)
             val runImages = unified.getBoolean("selected_images", true)
-            val videoProgress = trainingPrefs.getInt("progress", 0).coerceIn(0, 100)
-            val imageProgress = imagePrefs.getInt("progress", 0).coerceIn(0, 100)
-            val researchProgress = researchPrefs.getInt("progress", 0).coerceIn(0, 100)
-            val selectedProgress = listOfNotNull(
-                videoProgress.takeIf { runVideo },
-                researchProgress.takeIf { runResearch },
-                imageProgress.takeIf { runImages }
-            )
-            val measuredProgress = selectedProgress.average().toInt().coerceIn(0, 100)
-            trainingProgressView?.progress = if (unifiedState in setOf("stopped", "interrupted_partial")) 0 else measuredProgress
-            val videoUsedMb = unified.getLong("downloaded_media_bytes_video", 0L) / (1024L * 1024L)
-            val phase = unified.getString("phase", "Arbeitsprozesse werden koordiniert").orEmpty()
-            val workerProgress = listOfNotNull(
-                "Video $videoProgress %".takeIf { runVideo },
-                "KI-Forschung $researchProgress %".takeIf { runResearch },
-                "Bild $imageProgress %".takeIf { runImages }
-            ).joinToString(" · ")
-            val videoSources = trainingPrefs.getInt("autonomous_videos_trained", 0)
-            val videoSkipped = trainingPrefs.getInt("autonomous_videos_skipped", 0)
-            val imageSources = imagePrefs.getInt("images_processed", 0)
-            val imageSkipped = imagePrefs.getInt("images_skipped", 0)
-            val researchSources = researchPrefs.getInt("sources_found", 0)
-            val lastSource = trainingPrefs.getString("last_source_title", "").orEmpty().ifBlank {
-                imagePrefs.getString("last_source_title", "").orEmpty()
-            }
-            val sourceSummary = "Quellen: Video $videoSources (+$videoSkipped übersprungen) · Bilder $imageSources (+$imageSkipped übersprungen) · Forschung $researchSources"
-            val sourceNames = listOf(trainingPrefs.getString("last_source_title", "").orEmpty(), imagePrefs.getString("last_source_title", "").orEmpty(), researchPrefs.getString("last_source_title", "").orEmpty()).filter { it.isNotBlank() }.distinct().take(3)
-            val activityLines = listOf("Video: " + trainingPrefs.getString("message", "").orEmpty(), "Bild: " + imagePrefs.getString("message", "").orEmpty(), "Forschung: " + researchPrefs.getString("message", "").orEmpty()).filter { it.substringAfter(": ").isNotBlank() }.take(3)
-            val sourceLine = if (sourceNames.isNotEmpty()) "\nZuletzt gefundene Quellen: " + sourceNames.joinToString(" · ") else ""
-            val activityLine = if (activityLines.isNotEmpty()) "\nAktivität: " + activityLines.joinToString(" | ").take(900) else ""
-            trainingDetailView?.text = if (unifiedState == "stopped") {
-                "Gestoppt · Checkpoints und gelernte Gewichte bleiben erhalten.\n$sourceSummary$sourceLine"
-            } else "$phase · $workerProgress\n$sourceSummary$sourceLine$activityLine"
-            val imageUsedMb = unified.getLong("downloaded_media_bytes_image", 0L) / (1024L * 1024L)
-            val researchUsedMb = researchPrefs.getLong("downloaded_bytes", 0L) / (1024L * 1024L)
-            val cleanedBytes = trainingPrefs.getLong("last_cleanup_bytes", 0L) + imagePrefs.getLong("last_cleanup_bytes", 0L)
-            val cleanedFiles = trainingPrefs.getInt("last_cleanup_files", 0) + imagePrefs.getInt("last_cleanup_files", 0)
-            val videoCleanup = trainingPrefs.getString("last_cleanup_status", "offen")
-            val imageCleanup = imagePrefs.getString("last_cleanup_status", "offen")
-            val videoRemaining = trainingPrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
-            val imageRemaining = imagePrefs.getInt("last_cleanup_remaining_files", -1).takeIf { it >= 0 }?.toString() ?: "nicht ermittelt"
-            val videoCleanupError = trainingPrefs.getString("last_cleanup_error", "").orEmpty()
-            val imageCleanupError = imagePrefs.getString("last_cleanup_error", "").orEmpty()
-            trainingStorageView?.text = "Downloads: Video $videoUsedMb MB · Bild $imageUsedMb MB · Forschung $researchUsedMb MB\nTemporär gelöscht: $cleanedFiles Dateien · " + (cleanedBytes / (1024L * 1024L)) + " MB freigegeben\nVerbleibend: Video $videoRemaining · Bild $imageRemaining Dateien\nBereinigung: Video $videoCleanup / Bild $imageCleanup\nFehler: " + (videoCleanupError + " " + imageCleanupError).trim().ifBlank { "keine" }
             val allStates = listOf(trainingPrefs.getString("status", "idle"), imagePrefs.getString("status", "idle"), researchPrefs.getString("status", "idle"))
             val activeStates = setOf("starting", "running", "cancelling", "stopping")
             val cleanupReady = (!runVideo || trainingPrefs.getString("last_cleanup_status", "") == "completed") &&
@@ -1123,11 +1079,17 @@ class MainActivity : Activity() {
                 .create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val error = NightRunCoordinator.startManual(
-                        this, selectedMinutes.toLong() * 60_000L,
-                        networkChoices.checkedRadioButtonId == mobileOption.id,
-                        runVideo = runVideo, runResearch = runResearch, runImages = runImages
-                    )
+                    val startResult = runCatching {
+                        NightRunCoordinator.startManual(
+                            this, selectedMinutes.toLong() * 60_000L,
+                            networkChoices.checkedRadioButtonId == mobileOption.id,
+                            runVideo = runVideo, runResearch = runResearch, runImages = runImages
+                        )
+                    }
+                    val error = startResult.getOrElse { failure ->
+                        Toast.makeText(this, "Start fehlgeschlagen: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                     if (error == null) {
                         startTrainingStatusPolling()
                         refreshOnDeviceStatus()
