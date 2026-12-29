@@ -99,7 +99,7 @@ class ResearchRunService : Service() {
                         val reviewedFiles = Regex("(\\d+) Dateien geprüft").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                         val progressEditor = runPrefs.edit().putInt("progress", progress).putString("message", message).putLong("downloaded_bytes", downloadedBytes)
                         if (reviewedFiles != null) progressEditor.putInt("sources_reviewed", reviewedFiles)
-                        val trainingProgress = Regex("KI-Forschung trainiert: (\\\\d+) Beispiele · (\\\\d+) Trainingsschritte · (\\\\d+) Parameter verändert").find(message)
+                        val trainingProgress = Regex("KI-Forschung trainiert: (\\d+) Beispiele · (\\d+) Trainingsschritte · (\\d+) Parameter verändert").find(message)
                         if (trainingProgress != null) {
                             progressEditor
                                 .putInt("training_examples_created", trainingProgress.groupValues[1].toIntOrNull() ?: 0)
