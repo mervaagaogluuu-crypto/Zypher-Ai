@@ -51,7 +51,7 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,",
         "shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline }",
         "while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline",
         "attemptedUrls",
@@ -152,6 +152,21 @@ def main() -> None:
         "UnifiedAutonomousTrainingCoordinator.start(",
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
+    require(IMAGE, (
+        "coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+    ), "image runtime is clamped to 5 minutes through 6 hours")
+    require(VIDEO, (
+        "durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+        "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs",
+    ), "video runtime is clamped to 5 minutes through 6 hours")
+    require(RESEARCH, (
+        "durationMs in 5L * 60_000L..6L * 60L * 60L * 1000L",
+    ), "research runtime is clamped to 5 minutes through 6 hours")
+    require(ACTIVITY, (
+        "max = 355",
+        "selectedMinutes = 5 + progress",
+        "Laufzeit: 5 Minuten",
+    ), "duration selector exposes 5 minutes through 6 hours")
     require(ACTIVITY, (
         'addTrainingTab("research", "KI-Forschung")',
         'addTrainingTab("images", "Bilder lernen")',
@@ -161,7 +176,7 @@ def main() -> None:
         '"latest_report"',
         '"autonomous_training_latest_report"',
         "NightRunCoordinator.startManual",
-        'Feste Laufzeit: 5 Minuten',
+        'Laufzeit: 5 Minuten',
         'val selectedMinutes = 5',
         'views.elapsed.text = "Laufzeit: $timerText / 05:00"',
     ), "minimal independent training page and separate worker reports")
