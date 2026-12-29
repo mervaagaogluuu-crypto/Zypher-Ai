@@ -551,7 +551,7 @@ object ResearchEngine {
                 val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
                 val percent = (elapsed * 100L / durationMs).toInt().coerceIn(0, 99)
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
-                onProgress("Forschungszyklus $cycles · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
+                onProgress("Forschungszyklus $cycles · ${reviewed.size} Dateien geprüft · noch ${remaining / 60} Min. ${remaining % 60} Sek.", percent)
                 persist("running")
                 if (elapsed < durationMs && !shouldStop()) {
                     try {
