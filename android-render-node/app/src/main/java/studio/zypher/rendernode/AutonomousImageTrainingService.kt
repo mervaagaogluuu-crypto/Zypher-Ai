@@ -61,6 +61,7 @@ internal class AutonomousImageTrainingService : Service() {
                 return START_NOT_STICKY
             }
             cancelled.set(true)
+            PublicWebMediaCatalog.cancelActiveRequests()
             activeConnection?.disconnect()
             thread?.interrupt()
             prefs.edit().putString("status", "stopping").apply()
