@@ -22,6 +22,15 @@ assert "checkpoint.delete()" not in ledger
 assert "initialize()" not in ledger
 assert "save(" not in ledger
 assert "optimizerUpdates" not in ledger
+assert "maxImageReportSteps" in ledger
+assert "sumResearchReportDeltas" in ledger
+assert "readVideoReportSteps" in ledger
+assert 'zypher-training/image-learning-reports' in ledger
+assert 'zypher-research/$folder' in ledger
+assert 'streaming-checkpoint.json' in ledger
+assert 'if (!imageFile.exists())' in ledger
+assert 'if (!researchFile.exists())' in ledger
+assert 'if (!videoFile.exists())' in ledger
 
 # A missing model contributes zero; an unreadable existing model makes the total visibly unknown.
 assert "if (!file.exists()) return 0L" in ledger
