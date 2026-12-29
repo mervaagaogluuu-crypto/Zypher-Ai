@@ -147,7 +147,9 @@ object ResearchEngine {
                     .find(html)?.groupValues?.get(1).orEmpty().take(12_000)
                 val license = Regex("(?is)<meta[^>]+name=[\"']license[\"'][^>]+content=[\"']([^\"']*)[\"']")
                     .find(html)?.groupValues?.get(1).orEmpty()
-                if (title.isNotBlank() && isAiRelevant(title + " " + description)) candidates += Candidate(
+                val visibleText = html.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
+                    .replace(Regex("(?is)<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(100_000)
+                if (title.isNotBlank() && isAiRelevant(title + " " + description + " " + visibleText)) candidates += Candidate(
                     provider = "web",
                     id = address,
                     title = title.take(400),
@@ -229,7 +231,7 @@ object ResearchEngine {
             "robot learning", "robotics", "diffusion model", "transformer architecture",
             "multimodal model", "speech recognition", "text-to-image", "text to video",
             "künstliche intelligenz", "maschinelles lernen", "tiefes lernen", "neuronales netz",
-            "sprachmodell", "generative modelle", "computer视觉", "bildverarbeitung", "robotik"
+            "sprachmodell", "generative modelle", "bildverarbeitung", "robotik"
         )
         return signals.any { normalized.contains(it) }
     }
