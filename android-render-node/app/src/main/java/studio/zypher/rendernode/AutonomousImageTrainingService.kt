@@ -491,7 +491,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("downloadedBytes", imageBytes)
                             .put("downloadExpectedBytes", imageExpectedBytes)
                             .put("httpStatus", imageHttpStatus)
-                            .put("downloadStatus", if (imageBytes > 0L) "downloaded_but_not_usable" else imageDownloadStatus)
+                            .put("downloadStatus", when { imageBytes > 0L -> "downloaded_but_not_usable"; error.message.orEmpty().contains("Badge-Weiterleitung", ignoreCase = true) -> "blocked_before_body"; else -> imageDownloadStatus })
                             .put("finalMediaUrl", imageFinalUrl)
                             .put("mimeType", imageMime)
                             .put("httpMimeType", imageHttpMime)
@@ -803,6 +803,11 @@ internal class AutonomousImageTrainingService : Service() {
             val mime = connection.contentType.orEmpty().substringBefore(';').lowercase(Locale.ROOT)
             val declared = connection.contentLengthLong
             onResponse(code, mime, declared, finalUrl)
+            // Redirects are resolved by the pinned public-HTTPS client. Re-check the final target
+            // before opening its body: a normal repository image URL can redirect to a Camo badge.
+            if (PublicWebMediaCatalog.isDecorativeImageUrl(finalUrl)) {
+                throw SkippedImageException("Dekorative Badge-Weiterleitung erkannt; Bildabruf vor dem Download blockiert.")
+            }
             if (code in setOf(401, 403, 404, 410, 451)) {
                 throw SkippedImageException("Quelle ist öffentlich nicht abrufbar (HTTP $code).")
             }
@@ -958,6 +963,7 @@ internal class AutonomousImageTrainingService : Service() {
             message.contains("robots.txt") -> "robots_disallowed"
             message.contains("http 401") || message.contains("http 403") || message.contains("http 404") ||
                 message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
+            message.contains("badge-weiterleitung") || message.contains("dekorative bildquelle") -> "decorative_image"
             message.contains("bereits bekannt") -> "duplicate"
             message.contains("überschreitet") || message.contains("datei-limit") -> "size_limit"
             message.contains("svg") || message.contains("tiff") || message.contains("icon") -> "unsupported_format"
