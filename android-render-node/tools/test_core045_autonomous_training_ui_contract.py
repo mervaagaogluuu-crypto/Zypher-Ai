@@ -14,7 +14,7 @@ for label in ('addLearningButton("KI-Forschung"', 'addLearningButton("Bildlernen
               'addLearningButton("Videolernen"', 'action("Modellstatus")'):
     assert label in activity
 assert 'getString(reportKey, "")' in activity
-assert 'JSONObject(report).toString(2)' in activity
+assert 'compactLearningReport(label, prefsName, report)' in activity
 assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
