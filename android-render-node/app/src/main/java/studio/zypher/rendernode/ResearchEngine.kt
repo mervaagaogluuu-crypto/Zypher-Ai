@@ -84,8 +84,8 @@ object ResearchEngine {
 
     /**
      * Provider-neutral public-web discovery. The engine follows a persisted URL frontier,
-     * extracts ordinary links, and expands its own source graph. Prior catalog URLs are
-     * migration seeds only; there are no privileged providers, host lists, or topic lists.
+     * extracts ordinary links, and expands its own source graph. Search-provider adapters
+     * are discovered through OpenSearch descriptors; content destinations are not allowlisted.
      */
     fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Report {
         val limit = maxPerProvider.coerceIn(1, 30)
@@ -553,7 +553,11 @@ object ResearchEngine {
                         }
                     }
                     errors.addAll(report.errors)
-                }.onFailure { errors += safeError(it) }
+                }.onFailure { failure ->
+                    if (!shouldStop() && android.os.SystemClock.elapsedRealtime() < deadline && failure !is InterruptedException) {
+                        errors += safeError(failure)
+                    }
+                }
                 val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
                 val percent = (elapsed * 100L / durationMs).toInt().coerceIn(0, 99)
                 val remaining = (durationMs - elapsed).coerceAtLeast(0L) / 1000L
