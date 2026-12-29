@@ -104,7 +104,7 @@ object ResearchEngine {
         var bootstrapError = ""
         if (frontier.isEmpty()) {
             frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
-            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20)
+            val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20, searchProfile = "research")
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
@@ -147,7 +147,7 @@ object ResearchEngine {
                     .find(html)?.groupValues?.get(1).orEmpty().take(12_000)
                 val license = Regex("(?is)<meta[^>]+name=[\"']license[\"'][^>]+content=[\"']([^\"']*)[\"']")
                     .find(html)?.groupValues?.get(1).orEmpty()
-                if (title.isNotBlank()) candidates += Candidate(
+                if (title.isNotBlank() && isAiRelevant(title + " " + description)) candidates += Candidate(
                     provider = "web",
                     id = address,
                     title = title.take(400),
@@ -213,9 +213,25 @@ object ResearchEngine {
             .put("visitedCount", visited.size)
             .put("candidateCountBeforeDeduplication", candidates.size)
             .put("candidateCountAfterDeduplication", unique.size)
+            .put("searchProfile", "ai_research")
+            .put("relevanceFilter", "title_and_public_description_keyword_screen")
             .put("frontierPath", frontierFile.absolutePath)
             .put("statePath", stateFile.absolutePath)
         return Report(unique, errors, catalogFile, diagnostics)
+    }
+
+    private fun isAiRelevant(text: String): Boolean {
+        val normalized = text.lowercase(Locale.ROOT)
+        val signals = listOf(
+            "artificial intelligence", "machine learning", "deep learning", "neural network",
+            "large language model", "language model", "generative ai", "generative model",
+            "computer vision", "reinforcement learning", "natural language processing",
+            "robot learning", "robotics", "diffusion model", "transformer architecture",
+            "multimodal model", "speech recognition", "text-to-image", "text to video",
+            "künstliche intelligenz", "maschinelles lernen", "tiefes lernen", "neuronales netz",
+            "sprachmodell", "generative modelle", "computer视觉", "bildverarbeitung", "robotik"
+        )
+        return signals.any { normalized.contains(it) }
     }
 
     private fun writeAtomic(file: File, bytes: ByteArray) {
