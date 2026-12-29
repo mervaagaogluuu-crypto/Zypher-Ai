@@ -67,7 +67,7 @@ class PublicWebMediaCatalogPolicyTest {
         val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString(destination.toByteArray(Charsets.UTF_8))
         val tracking = "https://www.bing.com/ck/a?u=a1$encoded"
-        assertEquals(tracking, PublicWebMediaCatalog.unwrapBingRedirect(tracking))
+        assertEquals(destination, PublicWebMediaCatalog.unwrapSearchRedirect(tracking, "www.bing.com"))
     }
 
     @Test
