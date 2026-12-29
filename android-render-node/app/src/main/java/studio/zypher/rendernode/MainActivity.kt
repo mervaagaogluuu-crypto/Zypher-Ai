@@ -329,6 +329,7 @@ class MainActivity : Activity() {
     )
     private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
+    private var learningStepsView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
         override fun run() {
@@ -468,6 +469,7 @@ class MainActivity : Activity() {
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
         refreshWorkerDashboards(trainingPrefs, imagePrefs, researchPrefs)
+        refreshLifetimeLearningSteps()
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
         val titleText = if (isUnifiedRun) {
@@ -679,6 +681,22 @@ class MainActivity : Activity() {
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
+    }
+
+    private fun refreshLifetimeLearningSteps() {
+        val totals = TrainingStepLedger.read(filesDir)
+        val total = totals.total
+        learningStepsView?.text = if (total != null) {
+            "Lernschritte: " + String.format(Locale.GERMANY, "%,d", total)
+        } else {
+            "Lernschritte: Datenprüfung"
+        }
+        learningStepsView?.contentDescription = buildString {
+            append("Gesamte Lernschritte aus den drei Modell-Checkpoints. ")
+            append("Bilder: ").append(totals.image ?: "nicht lesbar").append(", ")
+            append("KI-Forschung: ").append(totals.research ?: "nicht lesbar").append(", ")
+            append("Video: ").append(totals.video ?: "nicht lesbar")
+        }
     }
 
     private fun formatElapsedTime(elapsedMs: Long): String {
@@ -1002,7 +1020,20 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Training"))
+        val trainingHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val trainingHeading = title("Training").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        learningStepsView = text("Lernschritte: werden geladen …", 13f, 0xFFB8C6D8.toInt()).apply {
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(2), 0)
+        }
+        trainingHeader.addView(trainingHeading)
+        trainingHeader.addView(learningStepsView)
+        trainingContent.addView(trainingHeader)
 
         // Three isolated training tabs. Each tab owns its timer, progress and three requested counters.
         val trainingTabs = LinearLayout(this).apply {
