@@ -24,19 +24,18 @@ checks = {
         and "ÖFFENTLICHE STARTQUELLEN VERWALTEN" not in activity
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
-    "bootstrap discovery uses separate thematic query plans and multiple public search engines":
-        '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
-        and '"generative AI research papers model architecture"' in catalog
-        and 'listOf("DuckDuckGo", "Bing")' in catalog
-        and "html.duckduckgo.com/html/" in catalog and "www.bing.com/search" in catalog
-        and "extractSearchResultUrls(html, engine)" in catalog,
-    "Bing tracking redirects are unwrapped before public URL validation":
+    "bootstrap discovery runs open-ended until results, stop/deadline, or remote throttling":
+        "while (urls.isEmpty() && !shouldStop())" in catalog
+        and "There is deliberately no per-run search-attempt ceiling." in catalog
+        and "resultPage++" in catalog,
+    "search queries expand from worker-discovered content titles":
+        "val learnedQueries = linkedSetOf<String>()" in catalog
+        and "val querySeeds = (seedQueries + learnedQueries).distinct()" in catalog
+        and "queryModifiers" in catalog and "related topic" in catalog,
+    "search index redirects are unwrapped before public URL validation":
         "unwrapBingRedirect(raw)" in catalog
         and "java.util.Base64.getUrlDecoder().decode(payload)" in catalog
         and "decoded.startsWith(\"https://\", true)" in catalog,
-    "search cursor advances after empty and failed queries":
-        "resultPage = (cursor + 1) % (queryPlans.size * engines.size)" in catalog
-        and catalog.count("resultPage = (cursor + 1) % (queryPlans.size * engines.size)") >= 3,
     "search queries and result counts persist independently per worker":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
@@ -53,10 +52,10 @@ checks = {
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
         and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
-        "PublicWebMediaCatalog.discoverImages(filesDir" in image
+        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { cancelled.get()" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
     "video learning uses the provider-neutral persisted crawler":
-        "PublicWebMediaCatalog.discoverVideos(filesDir" in video
+        "PublicWebMediaCatalog.discoverVideos(filesDir" in video and "shouldStop = { cancelled.get()" in video
         and "WebVideoCatalog.discover(10, page, maxVideoBytes)" not in video,
     "video learning records crawler rate limits and bootstrap requirements":
         "discovery.rateLimited" in video and "discovery.bootstrapRequired" in video,
