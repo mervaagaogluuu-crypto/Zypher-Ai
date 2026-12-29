@@ -29,11 +29,9 @@ checks = {
         "start-urls.txt" not in catalog and "loadSeeds(filesDir)" not in catalog
         and "saveSeeds(filesDir" not in catalog
         and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
-    "image and video discovery use independent media-specific open-index profiles":
+    "image and video discovery use independent thematic query profiles":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
-        and 'val mimeFilter = when (searchProfile)' in catalog
-        and '"images" -> "image/"' in catalog
-        and '"videos" -> "video/"' in catalog
+        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'searchProfile = kind' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
