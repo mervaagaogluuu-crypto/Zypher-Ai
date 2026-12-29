@@ -365,49 +365,6 @@ internal object PublicWebMediaCatalog {
         }.getOrDefault(raw)
     }
 
-    /** Resolve public search-engine tracking URLs before applying the crawler URL policy. */
-    internal fun unwrapBingRedirect(raw: String): String {
-        return runCatching {
-            val uri = URI(raw)
-            val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-            if (host != "bing.com" && !host.endsWith(".bing.com")) return@runCatching raw
-            if (!uri.path.orEmpty().startsWith("/ck/a")) return@runCatching raw
-            val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
-                val key = part.substringBefore("=")
-                val value = part.substringAfter("=", "")
-                if (key.isBlank()) null else key to value
-            }.toMap()
-            val encoded = params["u"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
-            if (!encoded.startsWith("a1") || encoded.length <= 2) return@runCatching raw
-            val payload = encoded.substring(2)
-            // Bing uses unpadded Base64URL in its tracking parameter.
-            // java.util.Base64 handles the URL-safe alphabet and omitted padding
-            // consistently across Android API levels.
-            val decoded = String(
-                java.util.Base64.getUrlDecoder().decode(payload),
-                StandardCharsets.UTF_8
-            ).trim()
-            if (decoded.startsWith("https://", true)) decoded else raw
-        }.getOrDefault(raw)
-    }
-
-    internal fun unwrapDuckDuckGoRedirect(raw: String): String {
-        return runCatching {
-            val uri = if (raw.startsWith("//")) URI("https:$raw") else URI(raw)
-            val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-            if (host != "duckduckgo.com" && !host.endsWith(".duckduckgo.com")) return@runCatching raw
-            val target = uri.rawQuery.orEmpty().split("&")
-                .firstOrNull { it.startsWith("uddg=") }?.substringAfter("=")
-                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
-            target.ifBlank { raw }
-        }.getOrDefault(raw)
-    }
-
-    private fun trimJsonArray(source: JSONArray, maxItems: Int): JSONArray {
-        val start = (source.length() - maxItems).coerceAtLeast(0)
-        return JSONArray().apply { for (index in start until source.length()) put(source.opt(index)) }
-    }
-
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { runCatching { it.disconnect() } }
         activeConnections.clear()
