@@ -586,13 +586,11 @@ class MainActivity : Activity() {
                 finishedAt >= startedAt -> finishedAt - startedAt
                 else -> 0L
             }
-            val totalSeconds = elapsedMs / 1000L
-            val timerText = String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+            val timerText = formatElapsedTime(elapsedMs)
             views.status.text = "Status: " + stateLabel(state)
             val requestedDurationMs = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
                 .getLong("run_duration_ms", 5L * 60_000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
-            val targetSeconds = requestedDurationMs / 1000L
-            val targetText = String.format(Locale.ROOT, "%02d:%02d", targetSeconds / 60L, targetSeconds % 60L)
+            val targetText = formatElapsedTime(requestedDurationMs)
             views.elapsed.text = "Laufzeit: $timerText / $targetText"
             views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
