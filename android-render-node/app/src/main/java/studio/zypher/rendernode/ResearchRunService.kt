@@ -103,8 +103,15 @@ class ResearchRunService : Service() {
                 result.onSuccess { report ->
                     runPrefs.edit().putString("status", report.optString("status"))
                         .putInt("progress", 100)
+                        .putInt("sources_found", report.optInt("sourcesFound", 0))
+                        .putInt("sources_reviewed", report.optInt("sourcesReviewed", 0))
+                        .putInt("sources_rejected", report.optInt("sourcesRejected", 0))
+                        .putInt("sources_already_known", report.optInt("sourcesAlreadyKnown", 0))
+                        .putInt("sources_requiring_license_review", report.optInt("sourcesRequiringLicenseReview", 0))
+                        .putLong("knowledge_records_saved", report.optLong("knowledgeRecordsSaved", 0L))
                         .putString("message", "Forschung ${report.optString("status")} · ${report.optInt("sourcesFound")} Quellen · Bericht gespeichert.")
                         .putString("latest_report_path", report.optJSONObject("persistence")?.optString("reportPath") ?: "")
+                        .putString("latest_report", report.toString())
                         .putLong("finished_at", System.currentTimeMillis()).apply()
                 }.onFailure { error ->
                     persistFailure(error)
