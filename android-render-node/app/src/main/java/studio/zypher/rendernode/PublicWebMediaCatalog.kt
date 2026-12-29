@@ -338,7 +338,9 @@ internal object PublicWebMediaCatalog {
         return runCatching {
             val uri = URI(raw)
             val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-            if (host != providerHost.lowercase(Locale.ROOT)) return@runCatching raw
+            val provider = providerHost.lowercase(Locale.ROOT)
+            val sameProvider = host == provider || provider.endsWith(".$host") || host.endsWith(".$provider")
+            if (!sameProvider) return@runCatching raw
             val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
                 val key = part.substringBefore("=").lowercase(Locale.ROOT)
                 val value = part.substringAfter("=", "")
