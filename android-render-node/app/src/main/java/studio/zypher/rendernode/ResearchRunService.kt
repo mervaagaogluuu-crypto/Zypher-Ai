@@ -80,6 +80,10 @@ class ResearchRunService : Service() {
             runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
                 .putLong("run_started_elapsed_ms", runStartedElapsed).putLong("run_finished_elapsed_ms", 0L)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
+                .putString("latest_report_path", "")
+                .putString("latest_report", "")
+                .putInt("sources_found", 0).putInt("sources_reviewed", 0).putInt("sources_rejected", 0)
+                .putLong("downloaded_bytes", 0L)
                 .putBoolean("nightly", nightly).apply()
             worker.execute {
                 val result = runCatching {
@@ -88,7 +92,8 @@ class ResearchRunService : Service() {
                     }
                     ResearchEngine.runTimed(
                         applicationContext, filesDir, duration, { stopRequested.get() },
-                        if (nightly) "night-internal" else "reports"
+                        if (nightly) "night-internal" else "reports",
+                        runId = runId
                     ) { message, progress ->
                         runPrefs.edit().putInt("progress", progress).putString("message", message).apply()
                         if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.updatePhase(applicationContext, "KI-Forschung: $message")
