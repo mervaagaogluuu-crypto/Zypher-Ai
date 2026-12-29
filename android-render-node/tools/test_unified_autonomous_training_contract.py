@@ -146,10 +146,10 @@ def main() -> None:
         "alarms.cancel(pending)",
     ), "night/manual coordinator integration")
     require(ACTIVITY, (
-        'addLearningButton("KI-FORSCHUNG"',
-        'addLearningButton("BILDLERNEN"',
-        'addLearningButton("VIDEOLERNEN"',
-        'action("MODELLSTATUS")',
+        'addLearningButton("KI-Forschung"',
+        'addLearningButton("Bildlernen"',
+        'addLearningButton("Videolernen"',
+        'action("Modellstatus")',
         'getString(reportKey, "")',
         'JSONObject(report).toString(2)',
         '"latest_report"',
