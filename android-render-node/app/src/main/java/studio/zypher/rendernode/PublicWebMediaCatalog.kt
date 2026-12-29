@@ -732,14 +732,22 @@ internal object PublicWebMediaCatalog {
         // Discover one source page and return only the next unattempted image.
         // The worker asks for another candidate only after processing and deleting this image.
         val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        val rejectedByRobots = mutableListOf<String>()
         val candidates = crawl.items.asSequence()
-            .filter { !shouldStop() && it.mediaUrl !in excludedMediaUrls && isAllowedByRobots(it.mediaUrl, shouldStop) }
+            .filter { item ->
+                if (shouldStop() || item.mediaUrl in excludedMediaUrls) false
+                else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+                    if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
+                    false
+                } else true
+            }
             .distinctBy { it.mediaUrl }
             .take(maxCandidates.coerceAtLeast(1))
             .map(::toImagePage)
             .toList()
+        val discoveryErrors = (crawl.errors + rejectedByRobots).distinct().take(100)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
-            crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
+            crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage)
     }
 
@@ -871,6 +879,7 @@ internal object PublicWebMediaCatalog {
         for (pageUrl in batch) {
             if (shouldStop()) break
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
+                if (errors.size < 100) errors += "$pageUrl: robots.txt verbietet den Seitenabruf"
                 visited += pageUrl
                 continue
             }
@@ -897,7 +906,9 @@ internal object PublicWebMediaCatalog {
                 writeAtomic(providerStateFile, providerState.toString(2))
                 visited += pageUrl
                 pagesVisited++
-                val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop)
+                val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop) { rejectedUrl, reason ->
+                    if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                }
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
                 }
@@ -940,7 +951,13 @@ internal object PublicWebMediaCatalog {
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
-    private fun extractMedia(pageUrl: String, html: String, kind: String, shouldStop: () -> Boolean): List<PageMedia> {
+    private fun extractMedia(
+        pageUrl: String,
+        html: String,
+        kind: String,
+        shouldStop: () -> Boolean,
+        onRejected: (String, String) -> Unit = { _, _ -> }
+    ): List<PageMedia> {
         val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
@@ -981,7 +998,15 @@ internal object PublicWebMediaCatalog {
         }
         return mediaUrls.mapNotNull { (raw, structuredMedia) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
-            if (shouldStop() || !isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl, shouldStop)) return@mapNotNull null
+            if (shouldStop()) return@mapNotNull null
+            if (!isPublicHttpsUrl(mediaUrl)) {
+                onRejected(mediaUrl, "nicht öffentliche oder nicht HTTPS-Medien-URL verworfen")
+                return@mapNotNull null
+            }
+            if (!isAllowedByRobots(mediaUrl, shouldStop)) {
+                onRejected(mediaUrl, "robots.txt verbietet den Medienabruf")
+                return@mapNotNull null
+            }
             val itemLicenseUrl = structuredMedia?.licenseUrl?.takeIf { it.isNotBlank() }?.let { resolve(pageUrl, it) }.orEmpty()
                 .ifBlank { licenseUrl }
             val itemLicense = normalizeLicenseName(
