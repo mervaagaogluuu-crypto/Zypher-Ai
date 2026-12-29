@@ -1272,14 +1272,60 @@ class MainActivity : Activity() {
             return compactPayload.toString(2).take(2400)
         }
 
+        fun imageSourceDetails(raw: String): String {
+            val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            val items = report.optJSONArray("items") ?: JSONArray()
+            val out = StringBuilder()
+            out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\\n")
+            out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
+                .append(" · gelernt: ").append(report.optInt("imagesProcessed", 0))
+                .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
+                .append(" · Fehler: ").append(report.optInt("imagesFailed", 0)).append("\\n\\n")
+            var included = 0
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val outcome = item.optString("outcome", "unbekannt")
+                val title = item.optString("title").ifBlank { "(ohne Titel)" }
+                val source = item.optString("sourcePage").ifBlank { item.optString("mediaUrl") }
+                val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }
+                val resolution = item.optString("resolution").ifBlank {
+                    val width = item.optInt("width", 0)
+                    val height = item.optInt("height", 0)
+                    if (width > 0 && height > 0) "${width}x${height}" else "unbekannt"
+                }
+                val mime = item.optString("httpMimeType").ifBlank { item.optString("mimeType", "unbekannt") }
+                val detail = when (outcome) {
+                    "failed" -> item.optString("error").ifBlank { item.optString("reason", "Unbekannter Fehler") }
+                    "skipped" -> item.optString("reason").ifBlank { item.optString("skipCategory", "Übersprungen") }
+                    "processed" -> "Erfolgreich gelernt"
+                    else -> item.optString("reason", outcome)
+                }
+                val entry = "[$outcome] $title\\nQuelle: $source\\nBild: $media\\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\\nDetails: $detail\\n\\n"
+                if (out.length + entry.length > 2250) break
+                out.append(entry)
+                included++
+            }
+            if (included < items.length()) {
+                out.append("… ").append(items.length() - included)
+                    .append(" weitere Quelldatensätze bleiben vollständig im lokalen Laufbericht gespeichert.\\n")
+            }
+            return out.toString().take(2400)
+        }
+
         fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
             container.addView(action("Quellen- & Fehlerdetails") {
                 try {
                     val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                     val raw = prefs.getString(reportKey, "").orEmpty()
-                    // The UI and clipboard share the same bounded diagnostic payload.
-                    // Full source records remain in the private on-device report/catalog.
-                    val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
+                    val reportPath = prefs.getString("latest_report_path", "").orEmpty()
+                    val fullReport = if (prefsName == "zypher_autonomous_image_training" &&
+                        reportPath.isNotBlank() && java.io.File(reportPath).isFile) {
+                        java.io.File(reportPath).readText(Charsets.UTF_8)
+                    } else raw.ifBlank { "{}" }
+                    // Details show per-source provenance and outcomes, not the compact completion summary.
+                    val details = if (prefsName == "zypher_autonomous_image_training") {
+                        imageSourceDetails(fullReport)
+                    } else compactLearningReport(label, prefsName, fullReport)
                     val reportView = TextView(this).apply {
                         text = details
                         textSize = 12f
@@ -1291,10 +1337,10 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle(label + " · Quellen- & Fehlerdetails")
                         .setView(scroll)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                        .setNeutralButton("Details kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details))
-                            Toast.makeText(this, "Kompakte Diagnose kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Quelldetails kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
                         }
                         .setPositiveButton("Schließen", null)
                         .show()
