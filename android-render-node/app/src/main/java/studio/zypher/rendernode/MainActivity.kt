@@ -1197,7 +1197,7 @@ class MainActivity : Activity() {
                 }
                 if (encoded.length > 2400) {
                     val sample = imageDiagnostics?.optJSONArray("beispiele")?.optJSONObject(0)
-                    sample?.put("fehler", sample.optString("fehler").take(100))
+                    sample?.let { it.put("fehler", it.optString("fehler").take(100)) }
                     encoded = compactPayload.toString()
                 }
                 if (encoded.length > 2400) imageDiagnostics?.remove("beispiele")
