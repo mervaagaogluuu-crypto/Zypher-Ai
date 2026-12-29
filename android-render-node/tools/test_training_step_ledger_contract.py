@@ -34,6 +34,14 @@ assert 'text("Lernschritte: werden geladen …"' in activity
 assert "refreshLifetimeLearningSteps()" in activity
 assert 'getLong("live_training_steps", 0L)' in activity
 assert "maxOf(it, imageLiveSteps)" in activity
+assert "researchBase + researchPrefs.getLong(\"training_steps_delta\"" in activity
+assert 'getLong("live_video_training_steps", 0L)' in activity
+research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
+video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+assert 'putLong("training_steps_base", researchTrainingStepsBase)' in research_service
+assert 'TrainingStepLedger.read(filesDir).research ?: -1L' in research_service
+assert 'putLong("live_video_training_steps", activeLearner.trainingSteps)' in video_service
+assert 'putLong("live_video_training_steps", learner.trainingSteps)' in video_service
 assert 'String.format(Locale.GERMANY, "%,d", total)' in activity
 assert '"Lernschritte: Datenprüfung"' in activity
 
