@@ -594,10 +594,18 @@ internal class AutonomousImageTrainingService : Service() {
                     .readText(Charsets.UTF_8))
             }.getOrElse { JSONObject() }
             val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
-            val bootstrapSource = discovery.bootstrapSource.ifBlank { bootstrapState.optString("lastEngine", "") }
-            val bootstrapQuery = bootstrapState.optString("lastQuery", "")
-            val bootstrapResultCount = bootstrapState.optInt("lastResultCount", 0)
-            val bootstrapError = bootstrapState.optString("lastError", "")
+            val lastBootstrapEntry = bootstrapHistory.optJSONObject((bootstrapHistory.length() - 1).coerceAtLeast(0))
+            val bootstrapSource = discovery.bootstrapSource.ifBlank {
+                bootstrapState.optString("lastEngine", "").ifBlank { lastBootstrapEntry?.optString("provider").orEmpty() }
+            }
+            val bootstrapQuery = bootstrapState.optString("lastQuery", "").ifBlank {
+                lastBootstrapEntry?.optString("query").orEmpty()
+            }
+            val bootstrapResultCount = bootstrapState.optInt("lastResultCount",
+                lastBootstrapEntry?.optInt("resultCount", 0) ?: 0)
+            val bootstrapError = bootstrapState.optString("lastError", "").ifBlank {
+                lastBootstrapEntry?.optString("error").orEmpty()
+            }
             val skipReasonCounts = JSONObject()
             val failureTypeCounts = JSONObject()
             for (index in 0 until reports.length()) {
