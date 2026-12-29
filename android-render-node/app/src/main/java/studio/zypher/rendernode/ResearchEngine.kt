@@ -88,7 +88,7 @@ object ResearchEngine {
      * are discovered through OpenSearch descriptors; content destinations are not allowlisted.
      */
     fun discover(filesDir: File, maxPerProvider: Int = 20, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }, onBytesRead: (Long) -> Unit = {}): Report {
-        val limit = maxPerProvider.coerceIn(1, 30)
+        val limit = maxPerProvider.coerceAtLeast(1)
         val root = File(filesDir, "zypher-research").apply { mkdirs() }
         val stateFile = File(root, "discovery-state.json")
         val frontierFile = File(root, "discovery-frontier.json")
@@ -200,11 +200,11 @@ object ResearchEngine {
                 }
             }
         }
-        val remaining = frontier.filter { it !in visited }.distinct().take(5000)
+        val remaining = frontier.filter { it !in visited }.distinct()
         val nextFrontier = JSONArray().apply { remaining.forEach { put(it) } }
         val nextState = JSONObject()
             .put("schemaVersion", 2)
-            .put("visited", JSONArray().apply { visited.toList().takeLast(10000).forEach { put(it) } })
+            .put("visited", JSONArray().apply { visited.forEach { put(it) } })
             .put("lastFetched", fetchedCount)
             .put("lastDiscoveredLinks", discoveredLinks)
             .put("updatedAtEpochMs", System.currentTimeMillis())
@@ -287,7 +287,7 @@ object ResearchEngine {
     private fun extractPublicLinks(base: String, document: String): Set<String> {
         val result = linkedSetOf<String>()
         val pattern = Regex("(?is)(?:href|src)\\s*=\\s*[\"']([^\"'#]+)[\"']")
-        for (match in pattern.findAll(document).take(500)) {
+        for (match in pattern.findAll(document)) {
             val resolved = runCatching { URL(URL(base), match.groupValues[1].trim()).toString() }.getOrNull() ?: continue
             normalizePublicUrl(resolved)?.let { result += it }
         }
