@@ -91,6 +91,7 @@ class OnDeviceVideoTrainingService : Service() {
             }
             if (workerActive) {
                 cancelled.set(true)
+                PublicWebMediaCatalog.cancelActiveRequests()
                 disconnectActiveConnections()
                 workerThread?.interrupt()
                 update("Stopp angefordert", "Der aktuelle Clip wird abgebrochen; Checkpoints bleiben erhalten.", prefs.getInt("progress", 0), "cancelling")
