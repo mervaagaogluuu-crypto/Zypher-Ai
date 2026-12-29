@@ -20,7 +20,7 @@ assert '"latest_report"' in activity
 assert '"autonomous_training_latest_report"' in activity
 assert "NightRunCoordinator.startManual(" in activity
 assert 'text = "Laufzeit: 5 Minuten"' in activity
-assert 'val selectedMinutes = 5' in activity
+assert 'var selectedMinutes = 5' in activity
 assert "Mobile Daten erlauben" in activity
 
 # Overnight automation is disabled and any legacy alarms are cancelled.
