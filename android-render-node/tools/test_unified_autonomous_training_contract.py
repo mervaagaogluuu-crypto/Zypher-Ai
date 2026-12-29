@@ -119,6 +119,13 @@ def main() -> None:
         '"errorType", classifyImageFailure(error)',
         "putBoolean(\"allow_mobile_data\", allowMobile)",
         "run_temp_bytes_freed",
+        "allDiscoveryErrors.addAll(discovery.errors)",
+        "trainingEligibleSources",
+        "licenseReviewOpen",
+        "skipReasonCounts",
+        "failureTypeCounts",
+        "classifyImageSkip(error)",
+        "imageDownloadStatus = if (status in 200..299) \"downloading\" else \"http_error\"",
         "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
@@ -150,6 +157,9 @@ def main() -> None:
         'pageBudget = 1, mediaKind = "image"',
         '.take(maxCandidates.coerceAtLeast(1))',
         'it.mediaUrl !in excludedMediaUrls',
+        'onRejected: (String, String) -> Unit',
+        'robots.txt verbietet den Seitenabruf',
+        'robots.txt verbietet den Medienabruf',
     ), "one-at-a-time image catalog discovery")
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
@@ -226,6 +236,10 @@ def main() -> None:
         'var selectedMinutes = 5',
         'views.elapsed.text = "Laufzeit: $timerText / $targetText"',
         '"bilddiagnose"',
+        '"skip_arten"',
+        '"fehler_arten"',
+        '"trainingsfaehige_quellen"',
+        '"lizenzpruefung_offen"',
         '"auflösung"',
         '"parameter_geaendert_max_pro_bild"',
         'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
