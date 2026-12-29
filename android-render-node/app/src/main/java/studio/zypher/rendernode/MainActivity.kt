@@ -646,7 +646,7 @@ class MainActivity : Activity() {
             prefs.getInt(key, fallback).coerceAtLeast(0)
         fun cleanupLine(prefs: android.content.SharedPreferences): String =
             "Temporär gelöscht: ${prefs.getInt("last_cleanup_files", 0)} Dateien · ${mb(prefs.getLong("last_cleanup_bytes", 0L))}"
-        val videoFiles = video.getInt("catalog_candidates_found",
+        val videoFiles = video.getInt("autonomous_catalog_candidates_found",
             video.getInt("autonomous_videos_trained", 0) + video.getInt("autonomous_videos_skipped", 0) + video.getInt("autonomous_videos_failed", 0))
         val imageFiles = fileCount(image, "images_candidates_found", image.getInt("images_processed", 0) + image.getInt("images_skipped", 0) + image.getInt("images_failed", 0))
         val researchFiles = fileCount(research, "sources_found", 0)
@@ -990,7 +990,7 @@ class MainActivity : Activity() {
         val trainingTabHost = FrameLayout(this)
         val trainingTabPages = linkedMapOf<String, LinearLayout>()
         val tabButtons = linkedMapOf<String, Button>()
-        fun addTrainingTab(key: String, title: String, prefsName: String) {
+        fun addTrainingTab(key: String, title: String) {
             val page = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = if (trainingTabPages.isEmpty()) View.VISIBLE else View.GONE
@@ -1030,9 +1030,9 @@ class MainActivity : Activity() {
             tabButtons[key] = tab
             trainingTabs.addView(tab, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        addTrainingTab("research", "KI-Forschung", "zypher_research_runs")
-        addTrainingTab("images", "Bilder lernen", "zypher_autonomous_image_training")
-        addTrainingTab("video", "Video lernen", "zypher_ondevice_training")
+        addTrainingTab("research", "KI-Forschung")
+        addTrainingTab("images", "Bilder lernen")
+        addTrainingTab("video", "Video lernen")
         trainingContent.addView(trainingTabs)
         trainingContent.addView(trainingTabHost)
 
