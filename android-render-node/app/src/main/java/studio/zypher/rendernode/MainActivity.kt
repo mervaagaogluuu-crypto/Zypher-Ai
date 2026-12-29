@@ -1107,8 +1107,8 @@ class MainActivity : Activity() {
                 isImage -> report.optInt("images_failed", prefs.getInt("images_failed", 0))
                 else -> report.optInt("failures", prefs.getInt("autonomous_videos_failed", 0))
             }
-            val downloaded = if (isResearch) report.optLong("downloadedBytes", prefs.getLong("downloaded_bytes", 0L))
-                else if (isImage) unified.getLong("downloaded_media_bytes_image", 0L)
+            val downloaded = if (isResearch || isImage) report.optLong("downloadedBytes",
+                if (isResearch) prefs.getLong("downloaded_bytes", 0L) else unified.getLong("downloaded_media_bytes_image", 0L))
                 else unified.getLong("downloaded_media_bytes_video", 0L)
             val researchErrors = report.optJSONArray("errors") ?: JSONArray()
             val providerCycles = report.optJSONArray("providerDiagnostics") ?: JSONArray()
@@ -1146,7 +1146,20 @@ class MainActivity : Activity() {
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
                 ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
-            val searchDiagnostics = JSONObject()
+            val searchDiagnostics = if (isImage) JSONObject()
+                .put("anbieter", report.optString("bootstrapSource", ""))
+                .put("bootstrap_seite", report.optInt("bootstrapPage", -1))
+                .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
+                .put("neue_links", report.optInt("discoveryLinksQueued", 0))
+                .put("frontier_offen", report.optInt("discoveryFrontierRemaining", 0))
+                .put("bootstrap_erforderlich", report.optBoolean("discoveryBootstrapRequired", false))
+                .put("gedrosselt", report.optBoolean("discoveryRateLimited", false))
+                .put("fehler_gesamt", report.optInt("discoveryErrorCount", 0))
+                .put("letzte_fehler", JSONArray().apply {
+                    val errors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+                    for (index in 0 until minOf(errors.length(), 2)) put(errors.optString(index).take(100))
+                })
+                else JSONObject()
                 .put("anbieter", lastProviderCycle.optString("bootstrapLastProvider", lastProviderCycle.optString("bootstrapSource", "")))
                 .put("suchanfrage", lastProviderCycle.optString("bootstrapLastQuery", ""))
                 .put("start_urls", lastProviderCycle.optInt("bootstrapResultCount", 0))
@@ -1186,7 +1199,7 @@ class MainActivity : Activity() {
                 .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else if (isImage) report.optString("modelSha256", "") else "")
                 .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else if (isImage) report.optBoolean("checkpointReloadVerified", false) else false)
                 .put("letzter_fehler", (if (isImage) imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }?.optString("error").orEmpty() else lastResearchError).ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
-                .put("suchdiagnose", if (isResearch) searchDiagnostics else JSONObject.NULL)
+                .put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
@@ -1219,10 +1232,6 @@ class MainActivity : Activity() {
                     encoded = compactPayload.toString()
                 }
                 if (encoded.length > 2400 && imageDiagnostics != null) {
-                    imageDiagnostics.put("skip_arten", JSONObject())
-                    encoded = compactPayload.toString()
-                }
-                if (encoded.length > 2400 && imageDiagnostics != null) {
                     imageDiagnostics.put("netzwerk", JSONObject()
                         .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
                         .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
@@ -1239,7 +1248,20 @@ class MainActivity : Activity() {
                 }
                 if (encoded.length > 2400) imageDiagnostics?.remove("beispiele")
                 encoded = compactPayload.toString()
-                return encoded
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("skip_arten", JSONObject())
+                    imageDiagnostics.put("entdeckungsfehler", JSONArray())
+                    imageDiagnostics.put("letzte_fehler", JSONArray())
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400) {
+                    // Last-resort compact fallback preserves every core learning metric
+                    // and the 2,400-character copy contract, dropping only verbose diagnostics.
+                    compactPayload.remove("bilddiagnose")
+                    compactPayload.put("suchdiagnose", JSONObject.NULL)
+                    encoded = compactPayload.toString()
+                }
+                return encoded.take(2400)
             }
             return compactPayload.toString(2).take(2400)
         }
