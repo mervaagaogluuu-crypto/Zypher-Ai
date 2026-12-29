@@ -108,6 +108,23 @@ checks = {
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
+    "image dashboard exposes live per-source download and training progress":
+        all(token in image for token in (
+            '"current_image_index"', '"current_image_download_percent"',
+            '"live_training_steps"', '"live_optimizer_updates"',
+            '"live_parameter_count"', '"live_changed_parameters"',
+            '"current_image_training_steps"', '"current_image_changed_parameters"',
+            'putString("current_image_download_status", "trained")',
+        ))
+        and all(token in activity for token in (
+            'val activityView = if (key == "images")',
+            'val downloadProgressView = if (key == "images")',
+            'views.activity?.text = currentImageLine',
+            'views.downloadProgress?.apply',
+            '"Quelle $currentImageIndex / $currentImageTotal"',
+            '"Optimizer-Updates: $imageOptimizerUpdates"',
+            '"Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount"',
+        )),
     "image and video limits are per-file and scale from 100 MiB to 2 GiB":
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
