@@ -1008,7 +1008,7 @@ class MainActivity : Activity() {
                 else -> report.optInt("catalog_candidates_found", prefs.getInt("autonomous_videos_trained", 0) + prefs.getInt("autonomous_videos_skipped", 0))
             }
             val learned = when {
-                isResearch -> report.optInt("knowledgeRecordsSaved", prefs.getInt("knowledge_records_saved", 0))
+                isResearch -> report.optInt("knowledgeRecordsSaved", prefs.getLong("knowledge_records_saved", 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
                 isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
                 else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
             }
@@ -1041,6 +1041,48 @@ class MainActivity : Activity() {
                 .put("trainingsschritte_delta", report.optLong("training_steps_delta", 0L))
                 .put("letzter_fehler", report.optString("last_failure", report.optString("last_error", prefs.getString("last_error", "") ?: "")).take(200))
                 .toString(2).take(2400)
+        }
+
+        fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
+            container.addView(action("Quellen- & Fehlerdetails") {
+                try {
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val raw = prefs.getString(reportKey, "").orEmpty()
+                    val state = prefs.getString("status", "unbekannt") ?: "unbekannt"
+                    val fullReport = if (raw.isBlank()) {
+                        JSONObject()
+                            .put("bereich", label)
+                            .put("status", state)
+                            .put("letzter_fehler", prefs.getString("last_error", "") ?: "")
+                            .put("hinweis", "Für diesen Lauf liegt noch kein gespeicherter Abschlussbericht vor.")
+                            .toString(2)
+                    } else {
+                        runCatching { JSONObject(raw).toString(2) }.getOrElse { raw }
+                    }
+                    val details = fullReport.take(24000) +
+                        if (fullReport.length > 24000) "\\n\\n[Bericht gekürzt; der vollständige Bericht bleibt lokal gespeichert.]" else ""
+                    val reportView = TextView(this).apply {
+                        text = details
+                        textSize = 12f
+                        setTextIsSelectable(true)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    }
+                    val scroll = ScrollView(this).apply { addView(reportView) }
+                    AlertDialog.Builder(this)
+                        .setTitle(label + " · Quellen- & Fehlerdetails")
+                        .setView(scroll)
+                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", fullReport))
+                            Toast.makeText(this, "Vollständiger Bericht kopiert.", Toast.LENGTH_SHORT).show()
+                        }
+                        .setPositiveButton("Schließen", null)
+                        .show()
+                } catch (failure: Throwable) {
+                    Toast.makeText(this, "Details konnten nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
+            })
         }
 
         fun hasActiveUnifiedRun(): Boolean {
@@ -1142,46 +1184,22 @@ class MainActivity : Activity() {
         ) {
             container.addView(action("Lauf starten") {
                 try {
-                val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
-                val state = prefs.getString("status", "idle") ?: "idle"
-                val active = state in setOf("starting", "running", "cancelling", "stopping")
-                if (active) {
-                    Toast.makeText(this, "Dieser Lernbereich läuft bereits.", Toast.LENGTH_SHORT).show()
-                    return@action
-                }
-                val report = prefs.getString(reportKey, "").orEmpty()
-                if (report.isNotBlank() && state !in setOf("idle", "not_run")) {
-                    val compactReport = compactLearningReport(label, prefsName, report)
-                    val reportView = TextView(this).apply {
-                        text = compactReport
-                        textSize = 12f
-                        setTextIsSelectable(true)
-                        setPadding(dp(16), dp(12), dp(16), dp(12))
-                        autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                    val state = prefs.getString("status", "idle") ?: "idle"
+                    if (state in setOf("starting", "running", "cancelling", "stopping")) {
+                        Toast.makeText(this, "Dieser Lernbereich läuft bereits.", Toast.LENGTH_SHORT).show()
+                        return@action
                     }
-                    val scroll = ScrollView(this).apply { addView(reportView) }
-                    AlertDialog.Builder(this)
-                        .setTitle(label + " · Kurzbericht")
-                        .setView(scroll)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Kurzbericht", compactReport))
-                            Toast.makeText(this, "Kurzbericht kopiert.", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton("Neuen Lauf starten") { _, _ ->
-                            startLearningWorker(runVideo, runResearch, runImages)
-                        }
-                        .setPositiveButton("Schließen", null)
-                        .show()
-                } else {
                     startLearningWorker(runVideo, runResearch, runImages)
-                }
                 } catch (failure: Throwable) {
-                    Toast.makeText(this, "Bereich konnte nicht geöffnet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Lernlauf konnte nicht gestartet werden: ${failure.message ?: failure.javaClass.simpleName}", Toast.LENGTH_LONG).show()
                 }
             })
         }
 
+        addLearningDetailsButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report")
+        addLearningDetailsButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report")
+        addLearningDetailsButton(trainingTabPages["video"]!!, "Video lernen", "zypher_ondevice_training", "autonomous_training_latest_report")
         addLearningButton(trainingTabPages["research"]!!, "KI-Forschung", "zypher_research_runs", "latest_report",
             runVideo = false, runResearch = true, runImages = false)
         addLearningButton(trainingTabPages["images"]!!, "Bilder lernen", "zypher_autonomous_image_training", "latest_report",
