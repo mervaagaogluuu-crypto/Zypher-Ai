@@ -379,7 +379,7 @@ class OnDeviceVideoTrainingService : Service() {
                     !localVideoUri.isNullOrBlank() -> "Lokaler Videoimport fehlgeschlagen"
                     else -> "Streaming fehlgeschlagen"
                 }
-                val failureMessage = error.message ?: error.javaClass.simpleName
+                val failureMessage = "Der Lauf wurde durch einen internen Fehler beendet. Details stehen im Abschlussbericht."
                 prefs.edit().putString("last_error", failureMessage).putLong("last_error_at", System.currentTimeMillis()).apply()
                 update(failureTitle, failureMessage, prefs.getInt("progress", 0), "failed")
             }
