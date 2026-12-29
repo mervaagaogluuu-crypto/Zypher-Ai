@@ -25,13 +25,14 @@ checks = {
         and "PublicWebMediaCatalog.loadSeeds(filesDir)" not in activity
         and "PublicWebMediaCatalog.saveSeeds(filesDir" not in activity,
     "bootstrap discovery runs open-ended until results, stop/deadline, or remote throttling":
-        "while (urls.isEmpty() && !shouldStop())" in catalog
-        and "There is deliberately no per-run search-attempt ceiling." in catalog
-        and "resultPage++" in catalog,
+        "while (urls.size < target && !shouldStop())" in catalog
+        and "pendingQueries" in catalog and "seenQueries" in catalog
+        and "generatedQueryOrdinal" in catalog and "queryCursor" in catalog
+        and "persistSearchProviders(state, providers)" in catalog,
     "search queries expand from worker-discovered content titles":
-        "val learnedQueries = linkedSetOf<String>()" in catalog
-        and "val querySeeds = (seedQueries + learnedQueries).distinct()" in catalog
-        and "queryModifiers" in catalog and "related topic" in catalog,
+        "val learned = linkedSetOf<String>()" in catalog
+        and "learned.forEach" in catalog and "dataset implementation" in catalog
+        and "new approach" in catalog,
     "search index redirects are unwrapped before public URL validation":
         "unwrapBingRedirect(raw)" in catalog
         and "java.util.Base64.getUrlDecoder().decode(payload)" in catalog
@@ -39,7 +40,8 @@ checks = {
     "search queries and result counts persist independently per worker":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
         and '"searchHistory"' in catalog and '"resultCount"' in catalog
-        and '"lastQuery"' in catalog and '"lastEngine"' in catalog,
+        and '"lastQuery"' in catalog and '"lastEngine"' in catalog
+        and '"seenQueries"' in catalog and '"pendingQueries"' in catalog,
     "legacy user seed storage and Common Crawl wildcard bootstrap are removed":
         "start-urls.txt" not in catalog and "loadSeeds(filesDir)" not in catalog
         and "saveSeeds(filesDir" not in catalog
@@ -70,7 +72,7 @@ checks = {
         and "found.putIfAbsent(item.mediaUrl, item)" in catalog
         and "License metadata is retained for provenance but never gates public media discovery." in catalog,
     "crawler respects robots policy and blocks private network targets":
-        "isAllowedByRobots(pageUrl)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
+        "isAllowedByRobots(pageUrl, shouldStop)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
         and "isSiteLocalAddress" in catalog,
     "image provenance preserves the actual discovered source page": 
         'page.optString("sourcePage")' in image and "Wikimedia Commons" not in image,
@@ -118,7 +120,7 @@ checks = {
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
     "media URLs are checked against the media host robots policy":
-        "!isAllowedByRobots(mediaUrl)" in catalog,
+        "isAllowedByRobots(it.mediaUrl, shouldStop)" in catalog,
     "image ingestion no longer restricts public sources to Wikimedia":
         "PublicWebMediaCatalog.openPublicConnection" in image
         and "finalHost != \"wikimedia.org\"" not in image
@@ -132,7 +134,8 @@ checks = {
         and "val remaining = (MAX_RESPONSE_BYTES - output.size()).coerceAtLeast(0)" in research,
     "research crawling uses the same pinned public connection and robots parser":
         "PublicWebMediaCatalog.openPublicConnection" in research
-        and "PublicWebMediaCatalog.isAllowedByRobots(address)" in research,
+        and "PublicWebMediaCatalog.isAllowedByRobots(address, shouldStop)" in research
+        and "learnSearchProviders(filesDir, \"research\"" in research,
     "OkHttp dependency is present for deterministic DNS pinning":
         'com.squareup.okhttp3:okhttp:4.12.0' in gradle,
     "unreachable robots policies fail closed while ordinary 4xx responses are unavailable":
@@ -152,8 +155,8 @@ checks = {
         "openPinnedSourceConnection(" in video and "URL(next).openConnection()" not in video
         and "url.openConnection()" not in video,
     "robots policy is rechecked for every redirect destination before connecting":
-        "if (!isAllowedByRobots(current))" in catalog
-        and "if (checkRobots && !isAllowedByRobots(current))" in catalog,
+        "if (!isAllowedByRobots(current, shouldStop))" in catalog
+        and "checkRobots && !isAllowedByRobots(current, shouldStop)" in catalog,
     "range-probe connections are removed from the active registry on cleanup":
         "connection?.let(::disconnectPublicConnection)" in catalog,
     "URL normalization preserves percent-encoded path and query octets": 
