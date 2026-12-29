@@ -56,8 +56,11 @@ checks = {
     "image download observes the run deadline": all(x in IMAGE for x in (
         'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
         'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
-    "video learning has no fixed empty-page cutoff": 'emptyPages >= 5' not in VIDEO
+    "video learning has no fixed empty-page or frontier-exhaustion cutoff": 'emptyPages >= 5' not in VIDEO
+        and 'if (discovery.remainingFrontier == 0) {' not in VIDEO
         and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
+    "image learning asks for another query batch after frontier exhaustion": 'discovery.remainingFrontier == 0) break' not in IMAGE
+        and 'candidates = emptyList()' in IMAGE,
     "video connection opens honor cancellation and deadline": 'shouldStop = { cancelled.get() || SystemClock.elapsedRealtime() >= autonomousDeadlineElapsedRealtime }' in VIDEO,
     "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
         and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
