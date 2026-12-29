@@ -143,7 +143,17 @@ internal class AutonomousImageTrainingService : Service() {
             while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
-                    if (discovery.bootstrapRequired || discovery.rateLimited) break
+                    if (discovery.bootstrapRequired) break
+                    if (discovery.rateLimited) {
+                        repeat(30) {
+                            if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
+                            try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@repeat
+                            }
+                        }
+                        continue
+                    }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,
                         shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
@@ -152,7 +162,17 @@ internal class AutonomousImageTrainingService : Service() {
                     totalDiscoveryLinks += discovery.linksQueued
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
-                    if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) break
+                    if (candidates.isEmpty() && discovery.bootstrapRequired) break
+                    if (candidates.isEmpty() && discovery.rateLimited) {
+                        repeat(30) {
+                            if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
+                            try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@repeat
+                            }
+                        }
+                        continue
+                    }
                     // An empty exhausted frontier is not the end of the run: the next
                     // pass asks the persisted search cursor for another query batch.
                 }
