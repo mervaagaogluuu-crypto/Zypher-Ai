@@ -239,6 +239,15 @@ checks = {
     "IPv6 special-use ranges are excluded from public destinations":
         "only global-unicast 2000::/3" in catalog
         and "6to4 can embed private IPv4 destinations" in catalog,
+    "final image redirect targets are filtered before response bodies are downloaded":
+        "PublicWebMediaCatalog.isDecorativeImageUrl(finalUrl)" in image
+        and "Dekorative Badge-Weiterleitung erkannt" in image
+        and "blocked_before_body" in image
+        and 'message.contains("badge-weiterleitung")' in image,
+    "persisted image search diagnostics never leave provider/query labels blank":
+        'if (bootstrapHistory.length() > 0) "Gespeicherte Suchhistorie" else "Persistierter Quellenkatalog"' in image
+        and 'if (bootstrapHistory.length() > 0) "Letzte gespeicherte Suchanfrage" else "Keine neue Suchanfrage in diesem Lauf"' in image
+        and '.put("bootstrapSearchHistory", bootstrapHistory)' in image,
     "pinned connections are released from the shared active-request registry":
         "disconnectPublicConnection(connection)" in image
         and "disconnectPublicConnection(connection)" in video
