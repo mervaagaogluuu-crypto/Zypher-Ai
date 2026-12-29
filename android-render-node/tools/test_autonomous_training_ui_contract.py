@@ -82,6 +82,9 @@ for required in (
     'imageOutcomeItems.firstOrNull()',
     'item.optString("causeChain")',
     'item.optString("errorClass")',
+    'item.optString("httpMimeType", "unbekannt")',
+    '"http_format"',
+    '"download_status"',
     'return encoded',
 ):
     assert required in activity, required
