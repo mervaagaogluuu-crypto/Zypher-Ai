@@ -748,31 +748,31 @@ class MainActivity : Activity() {
         fun appendDiscoveryLog(out: StringBuilder, profile: String, label: String) {
             val stateFile = File(filesDir, "zypher-sources/public-web-bootstrap-$profile-state.json")
             val state = if (stateFile.isFile) json(stateFile.readText(Charsets.UTF_8)) else JSONObject()
-            out.append("Suchverlauf · ").append(label).append("\\n")
+            out.append("Suchverlauf · ").append(label).append("\n")
             val history = array(state, "searchHistory")
             if (history.length() == 0) {
-                out.append("  Noch keine Suchanfragen gespeichert.\\n")
+                out.append("  Noch keine Suchanfragen gespeichert.\n")
             } else {
                 val start = (history.length() - 12).coerceAtLeast(0)
                 for (index in start until history.length()) {
                     val item = history.optJSONObject(index) ?: continue
                     out.append("  • ").append(item.optString("engine")).append(": ")
-                        .append(item.optString("query").take(220)).append("\\n")
+                        .append(item.optString("query").take(220)).append("\n")
                         .append("    Treffer: ").append(item.optInt("resultCount"))
-                        .append(" · ").append(item.optString("status")).append("\\n")
+                        .append(" · ").append(item.optString("status")).append("\n")
                     val error = item.optString("error")
-                    if (error.isNotBlank()) out.append("    Grund: ").append(error.take(240)).append("\\n")
+                    if (error.isNotBlank()) out.append("    Grund: ").append(error.take(240)).append("\n")
                 }
             }
             val urls = array(state, "cachedUrls")
             if (urls.length() > 0) {
-                out.append("Zuletzt gefundene Suchziele\\n")
+                out.append("Zuletzt gefundene Suchziele\n")
                 for (index in 0 until minOf(urls.length(), 20)) {
-                    out.append("  • ").append(urls.optString(index).take(500)).append("\\n")
+                    out.append("  • ").append(urls.optString(index).take(500)).append("\n")
                 }
             }
             val lastError = state.optString("lastError")
-            if (lastError.isNotBlank()) out.append("Letzter Suchfehler: ").append(lastError.take(300)).append("\\n")
+            if (lastError.isNotBlank()) out.append("Letzter Suchfehler: ").append(lastError.take(300)).append("\n")
         }
         val imageReport = json(imagePrefs.getString("latest_report", "{}"))
         val videoReport = json(videoPrefs.getString("autonomous_training_latest_report", "{}"))
@@ -787,6 +787,7 @@ class MainActivity : Activity() {
             .append(" · Rest-Warteschlange: ").append(imageReport.optInt("discoveryFrontierRemaining", imagePrefs.getInt("images_discovery_frontier_remaining", 0))).append("\n")
         val imageBootstrap = imageReport.optString("bootstrapSource")
         if (imageBootstrap.isNotBlank()) out.append("Index-Nachweis: ").append(imageBootstrap).append(" · Seite ").append(imageReport.optInt("bootstrapPage", -1)).append("\n")
+        appendDiscoveryLog(out, "images", "Bildlernen")
         appendEntries(out, array(imageReport, "items"), "Noch keine Bildquellen protokolliert.")
         out.append("\nVIDEOLERNEN\n")
             .append("Gefunden: ").append(videoReport.optInt("catalog_candidates_found", videoPrefs.getInt("autonomous_catalog_candidates_found", 0)))
@@ -795,6 +796,7 @@ class MainActivity : Activity() {
             .append(" · Fehler: ").append(videoReport.optInt("failures", videoPrefs.getInt("autonomous_videos_failed", 0))).append("\n")
             .append("Suchseiten: ").append(videoReport.optInt("catalog_search_pages", videoPrefs.getInt("autonomous_catalog_search_pages", 0)))
             .append(" · Downloads: ").append(videoReport.optInt("download_attempts", videoPrefs.getInt("autonomous_download_attempts", 0))).append("\n")
+        appendDiscoveryLog(out, "videos", "Videolernen")
         val videoRecords = runCatching { JSONArray(videoPrefs.getString("web_catalog_records", "[]") ?: "[]") }.getOrElse { JSONArray() }
         appendEntries(out, videoRecords, "Noch keine Videoquellen protokolliert.")
         val videoFailures = array(videoReport, "failure_details")
@@ -807,6 +809,7 @@ class MainActivity : Activity() {
             .append(" · geprüft: ").append(researchReport.optInt("sourcesReviewed", researchPrefs.getInt("sources_reviewed", 0)))
             .append(" · abgelehnt: ").append(researchReport.optInt("sourcesRejected", researchPrefs.getInt("sources_rejected", 0)))
             .append(" · Wissenseinträge: ").append(researchReport.optLong("knowledgeRecordsSaved", 0L)).append("\n")
+        appendDiscoveryLog(out, "research", "KI-Forschung")
         appendEntries(out, array(researchReport, "sources"), "Noch keine Forschungsquellen protokolliert.")
         val known = array(researchReport, "alreadyKnownSources")
         if (known.length() > 0) {
