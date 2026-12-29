@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Core 0.29 source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
+ * Source-aware ingestion with runtime-verified native Theora decoding with explicit mobile-data consent and verifiable on-device learning.
  * Both user-selected local MP4 files and approved dataset clips are decoded
  * on-device; only model weights and provenance/checkpoint data are retained.
  */
@@ -62,7 +62,7 @@ class OnDeviceVideoTrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Core 0.29 wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
+        startForeground(NOTIFICATION_ID, notification("Core ${BuildConfig.CORE_VERSION} wird vorbereitet", "Webvideo-Import und On-Device-Lernen", 0))
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:OnDeviceVideoPreparation").apply {
             setReferenceCounted(false)
@@ -548,7 +548,7 @@ class OnDeviceVideoTrainingService : Service() {
     }
 
     /**
-     * Imports one user-selected clip into the Core 0.16 on-device learner.
+     * Imports one user-selected clip into the on-device learner.
      * The source file is temporary; decoded frames stay in memory.
      */
     private fun isPrivateNetworkHost(host: String): Boolean {
@@ -782,7 +782,7 @@ class OnDeviceVideoTrainingService : Service() {
             .putLong("autonomous_partial_download_bytes", 0L).apply()
         val completedSet = readCatalogSet("web_catalog_completed_ids")
         val rejectedSet = readCatalogSet("web_catalog_rejected_ids")
-        // Core 0.26 permanently rejected Ogg files before the native Theora path was verified.
+        // Older builds rejected Ogg files before the native Theora path was verified.
         // Re-open only those historical Ogg container rejections; preserve every unrelated rejection.
         val historicalFailures = runCatching {
             JSONArray(prefs.getString("web_catalog_failures", "[]") ?: "[]")
