@@ -1310,12 +1310,19 @@ class MainActivity : Activity() {
                 }
                 val mime = item.optString("httpMimeType").ifBlank { item.optString("mimeType", "unbekannt") }
                 val detail = when (outcome) {
-                    "failed" -> item.optString("error").ifBlank { item.optString("reason", "Unbekannter Fehler") }
+                    "failed" -> {
+                        val message = item.optString("error").ifBlank { item.optString("reason", "Unbekannter Fehler") }
+                        val cause = item.optString("causeChain").take(180)
+                        if (cause.isBlank()) message.take(420) else message.take(300) + " | Ursache: " + cause
+                    }
                     "skipped" -> item.optString("reason").ifBlank { item.optString("skipCategory", "Übersprungen") }
                     "processed" -> "Erfolgreich gelernt"
                     else -> item.optString("reason", outcome)
                 }
-                val entry = "[$outcome] $title\nQuelle: $source\nBild: $media\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
+                val decoded = item.optString("decodedMediaUrl")
+                val entry = "[$outcome] $title\nQuelle: $source\nBild: $media" +
+                    (if (decoded.isNotBlank() && decoded != media) "\nZiel: $decoded" else "") +
+                    "\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
                 if (out.length + entry.length > 2250) break
                 out.append(entry)
                 included++
