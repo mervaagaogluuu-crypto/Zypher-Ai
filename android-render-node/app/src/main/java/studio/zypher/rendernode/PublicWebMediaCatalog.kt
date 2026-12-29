@@ -637,16 +637,14 @@ internal object PublicWebMediaCatalog {
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
         }
         if (frontier.isEmpty()) {
+            // Manual seeds are optional additions; the open index always contributes
+            // new public-web entry points when the durable frontier has been exhausted.
             frontier.addAll(loadSeeds(filesDir))
-            // The open index is the primary automatic bootstrap. Old local graphs are
-            // fallbacks only, so they cannot trap the crawler in a stale catalog forever.
-            if (frontier.isEmpty()) {
-                val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
-                frontier.addAll(bootstrap.urls)
-                bootstrapSource = bootstrap.source
-                bootstrapPage = bootstrap.page
-                bootstrapError = bootstrap.error
-            }
+            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget * 20).coerceIn(50, 500))
+            frontier.addAll(bootstrap.urls)
+            bootstrapSource = bootstrap.source
+            bootstrapPage = bootstrap.page
+            bootstrapError = bootstrap.error
             if (frontier.isEmpty()) frontier.addAll(loadResearchBootstrapSeeds(filesDir))
             if (frontier.isEmpty()) frontier.addAll(loadSiblingMediaBootstrapSeeds(filesDir, kind))
         }

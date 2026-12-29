@@ -98,12 +98,12 @@ object ResearchEngine {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (i in 0 until saved.length()) normalizePublicUrl(saved.optString(i))?.let { frontier += it }
         }
-        // User-managed URLs remain optional overrides, never a prerequisite.
-        if (frontier.isEmpty()) frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
+        // User-managed URLs are optional additions, never a prerequisite or exclusive source.
         var bootstrapSource = ""
         var bootstrapPage = -1
         var bootstrapError = ""
         if (frontier.isEmpty()) {
+            frontier.addAll(PublicWebMediaCatalog.loadSeeds(filesDir))
             val bootstrap = PublicWebMediaCatalog.discoverBootstrapUrls(filesDir, maxUrls = limit * 20)
             frontier.addAll(bootstrap.urls)
             bootstrapSource = bootstrap.source
