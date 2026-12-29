@@ -28,8 +28,10 @@ checks = {
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
         'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
         'requirePublicHost(URI(normalized).host)')),
-    "media candidate caps apply per crawl batch, not to the lifetime catalog": "newCandidatesAdded" in CATALOG
-        and "if (found.size >= maxCandidates)" not in CATALOG,
+    "no total media-candidate ceiling truncates a run": "if (found.size >= maxCandidates)" not in CATALOG
+        and "newCandidatesAdded >= maxCandidates" not in CATALOG
+        and "MAX_CLIPS_PER_RUN" not in VIDEO
+        and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO,
     "video discovery does not truncate the durable catalog to the first 500 records": "excludedIds: Set<String>" in CATALOG
         and "excludedMediaHashes: Set<String>" in CATALOG
         and "distinctBy { it.mediaUrl }.take(500)" not in CATALOG,
@@ -54,11 +56,13 @@ checks = {
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = 500,', 'attemptedUrls', 'candidates = emptyList()')),
+        'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
     "image download observes the run deadline": all(x in IMAGE for x in (
         'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop =',
         'if (shouldStop()) throw InterruptedException("Bilddownload abgebrochen oder Laufzeitlimit erreicht.")')),
-    "video learning has no fixed empty-page or frontier-exhaustion cutoff": 'emptyPages >= 5' not in VIDEO
+    "video learning has no fixed clip-count, empty-page or frontier-exhaustion cutoff": "MAX_CLIPS_PER_RUN" not in VIDEO
+        and "}.take(MAX_CLIPS_PER_RUN)" not in VIDEO
+        and  'emptyPages >= 5' not in VIDEO
         and 'if (discovery.remainingFrontier == 0) {' not in VIDEO
         and 'while (!cancelled.get() && SystemClock.elapsedRealtime() < autonomousDeadlineElapsedRealtime)' in VIDEO,
     "image learning asks for another query batch after frontier exhaustion": 'discovery.remainingFrontier == 0) break' not in IMAGE
