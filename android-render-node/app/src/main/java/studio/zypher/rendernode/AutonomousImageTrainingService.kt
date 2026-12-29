@@ -125,38 +125,63 @@ internal class AutonomousImageTrainingService : Service() {
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
-            val discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500, shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
-            val candidates = discovery.candidates
-            prefs.edit()
-                .putInt("images_candidates_found", candidates.size)
-                .putInt("images_discovery_pages_visited", discovery.pagesVisited)
-                .putInt("images_discovery_links_queued", discovery.linksQueued)
-                .putInt("images_discovery_frontier_remaining", discovery.remainingFrontier)
-                .putString("image_search_provider", "Provider-neutral public web")
-                .apply()
-            if (discovery.bootstrapRequired) {
-                reports.put(JSONObject()
-                    .put("provider", "Public web")
-                    .put("error", discovery.errors.firstOrNull() ?: "Automatische öffentliche Bildsuche lieferte derzeit keine Kandidaten."))
+            fun imageCandidateKey(page: JSONObject): String {
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
+                return info?.optString("thumburl").orEmpty().ifBlank { info?.optString("url").orEmpty() }
+                    .ifBlank { page.optString("sourcePage") }
             }
-            discovery.errors.forEach { error ->
-                reports.put(JSONObject().put("provider", "Public web").put("error", error))
-            }
-            fun publishProgress(index: Int) {
-                val percent = ((index + 1) * 100 / candidates.size.coerceAtLeast(1)).coerceIn(0, 100)
-                prefs.edit().putInt("progress", percent)
-                    .putInt("images_processed", processed)
-                    .putInt("images_skipped", skipped)
-                    .putInt("images_failed", failures)
+            val attemptedUrls = seen.toMutableSet()
+            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
+                shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+            var candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
+            var totalCandidatesFound = 0
+            var totalDiscoveryPages = 0
+            var totalDiscoveryLinks = 0
+            var lastFrontierRemaining = discovery.remainingFrontier
+            var anyRateLimited = false
+            while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
+                UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
+                if (candidates.isEmpty()) {
+                    if (discovery.bootstrapRequired || discovery.rateLimited) break
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 500,
+                        shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                    candidates = discovery.candidates.filter { imageCandidateKey(it) !in attemptedUrls }
+                    if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) break
+                    if (candidates.isEmpty() && discovery.pagesVisited == 0 && discovery.linksQueued == 0 &&
+                        discovery.remainingFrontier == 0) break
+                }
+                val currentCandidates = candidates
+                totalCandidatesFound += currentCandidates.size
+                totalDiscoveryPages += discovery.pagesVisited
+                totalDiscoveryLinks += discovery.linksQueued
+                lastFrontierRemaining = discovery.remainingFrontier
+                anyRateLimited = anyRateLimited || discovery.rateLimited
+                prefs.edit()
+                    .putInt("images_candidates_found", totalCandidatesFound)
+                    .putInt("images_discovery_pages_visited", totalDiscoveryPages)
+                    .putInt("images_discovery_links_queued", totalDiscoveryLinks)
+                    .putInt("images_discovery_frontier_remaining", lastFrontierRemaining)
+                    .putString("image_search_provider", "Public web · erweiterbare Suchanbieter")
                     .apply()
-            }
-            var nextCandidateIndex = 0
-            for ((index, page) in candidates.withIndex()) {
+                if (discovery.bootstrapRequired) {
+                    reports.put(JSONObject().put("provider", "Public web")
+                        .put("error", discovery.errors.firstOrNull() ?: "Automatische öffentliche Bildsuche lieferte derzeit keine Kandidaten."))
+                }
+                discovery.errors.forEach { error -> reports.put(JSONObject().put("provider", "Public web").put("error", error)) }
+                fun publishProgress(index: Int) {
+                    val percent = ((index + 1) * 100 / currentCandidates.size.coerceAtLeast(1)).coerceIn(0, 100)
+                    prefs.edit().putInt("progress", percent)
+                        .putInt("images_processed", processed).putInt("images_skipped", skipped)
+                        .putInt("images_failed", failures).apply()
+                }
+                var nextCandidateIndex = 0
+                for ((index, page) in currentCandidates.withIndex()) {
                 if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 nextCandidateIndex = index + 1
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) {
+                    attemptedUrls.add(imageCandidateKey(page))
                     skipped++
                     reports.put(JSONObject().put("outcome", "skipped")
                         .put("title", page.optString("title"))
@@ -174,6 +199,7 @@ internal class AutonomousImageTrainingService : Service() {
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+                attemptedUrls.add(imageUrl)
                 if (!imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
@@ -189,7 +215,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 val temp = File(tempDir, "image-$index.tmp")
                 try {
-                    val imagePhase = "Bild ${index + 1} von ${candidates.size} wird verarbeitet"
+                    val imagePhase = "Bild ${index + 1} von ${currentCandidates.size} wird verarbeitet"
                     prefs.edit().putString("phase", imagePhase).putString("message", imagePhase).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
@@ -257,8 +283,8 @@ internal class AutonomousImageTrainingService : Service() {
             }
             // Preserve every discovered candidate in the run report, including sources
             // that were not attempted because the deadline, cancellation or storage guard fired.
-            for (index in nextCandidateIndex until candidates.size) {
-                val page = candidates[index]
+            for (index in nextCandidateIndex until currentCandidates.size) {
+                val page = currentCandidates[index]
                 reports.put(JSONObject().put("outcome", "not_attempted")
                     .put("title", page.optString("title"))
                     .put("sourcePage", page.optString("sourcePage"))
@@ -267,6 +293,9 @@ internal class AutonomousImageTrainingService : Service() {
                         android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
                         else -> "Sicherheits- oder Speichergrenze erreicht"
                     }))
+            }
+                candidates = emptyList()
+                if (discovery.bootstrapRequired || discovery.rateLimited) break
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
@@ -285,7 +314,7 @@ internal class AutonomousImageTrainingService : Service() {
                 processed > 0 && completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
-                discovery.rateLimited -> "partial"
+                anyRateLimited -> "partial"
                 else -> "completed_without_learning"
             }
             val candidateOutcomesRecorded = (0 until reports.length()).count {
@@ -293,14 +322,14 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
-                .put("discoveryPagesVisited", discovery.pagesVisited)
-                .put("discoveryLinksQueued", discovery.linksQueued)
-                .put("discoveryFrontierRemaining", discovery.remainingFrontier)
-                .put("discoveryRateLimited", discovery.rateLimited)
+                .put("discoveryPagesVisited", totalDiscoveryPages)
+                .put("discoveryLinksQueued", totalDiscoveryLinks)
+                .put("discoveryFrontierRemaining", lastFrontierRemaining)
+                .put("discoveryRateLimited", anyRateLimited)
                 .put("discoveryBootstrapRequired", discovery.bootstrapRequired)
                 .put("bootstrapSource", discovery.bootstrapSource)
                 .put("bootstrapPage", discovery.bootstrapPage)
-                .put("candidatesFound", candidates.size)
+                .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
