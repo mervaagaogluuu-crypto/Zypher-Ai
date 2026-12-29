@@ -28,6 +28,30 @@ assert "NightRunCoordinator.startManual(" in activity
 assert "AKTIVES LERNEN ÜBER NACHT" not in activity
 assert "00:00 bis 06:00" not in activity
 
+# Live run panel is visible on the Training page and has a real coordinator-backed abort action.
+for required in (
+    'LIVE-LAUFÜBERSICHT',
+    'trainingElapsedView = text("Laufzeit:',
+    'trainingProgressView = ProgressBar(',
+    'UnifiedAutonomousTrainingCoordinator.stop(this)',
+    'trainingStopButtonView?.visibility',
+    'Zuletzt gefundene Quellen:',
+    'Aktivität:',
+    'Temporär gelöscht:',
+    'Downloads: Video',
+):
+    assert required in activity, required
+
+# All three workers use one bounded, copyable report schema.
+for required in (
+    'zypher_compact_report_v1',
+    'compactLearningReport(label, prefsName, report)',
+    '.setNeutralButton("Bericht kopieren")',
+    'ClipData.newPlainText("Zypher $label Kurzbericht", compactReport)',
+    '.take(2400)',
+):
+    assert required in activity, required
+
 # One global stop stops every selected worker, and finalization waits for terminal worker states.
 assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'putString("status", "stopping")' in coordinator
