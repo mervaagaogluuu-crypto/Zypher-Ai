@@ -208,6 +208,7 @@ internal object PublicWebMediaCatalog {
     fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research",
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): BootstrapResult {
         require(searchProfile in setOf("research", "images", "videos"))
+        val target = maxUrls.coerceAtLeast(1)
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
@@ -293,9 +294,9 @@ internal object PublicWebMediaCatalog {
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
         }
-        // The user-selected deadline or explicit stop is the only run-level bound.
-        // maxUrls remains in the signature for source compatibility; it is not a quota.
-        while (!shouldStop()) {
+        // maxUrls is only the result batch size for this call, never a run-wide query quota.
+        // Persisted pendingQueries/cursors resume the next batch until the user deadline or stop.
+        while (!shouldStop() && urls.size < target) {
             if (pending.isEmpty()) {
                 val topics = learned.toList().ifEmpty { seeds }
                 val topic = topics[(ordinal % topics.size).toInt()]
