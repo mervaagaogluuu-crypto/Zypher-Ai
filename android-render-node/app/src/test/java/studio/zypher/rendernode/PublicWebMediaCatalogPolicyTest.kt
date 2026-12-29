@@ -305,4 +305,19 @@ class PublicWebMediaCatalogPolicyTest {
         assertNotNull(address)
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
+    @Test
+    fun decorativeBadgesAreExcludedIncludingGithubCamoWrappedShields() {
+        val badge = "https://img.shields.io/static/v1?label=build&message=passing"
+        val encoded = badge.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+        val camo = "https://camo.githubusercontent.com/${"a".repeat(40)}/$encoded"
+        val realImage = "https://cdn.example.org/public-artwork.jpg"
+        val encodedRealImage = realImage.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+        val camoRealImage = "https://camo.githubusercontent.com/${"b".repeat(40)}/$encodedRealImage"
+
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(badge))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(camo))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(camoRealImage))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/image.jpg"))
+    }
+
 }
