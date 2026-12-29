@@ -689,8 +689,17 @@ class MainActivity : Activity() {
         // update. Prefer the larger live value while its current image is being trained.
         val imageLiveSteps = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
             .getLong("live_training_steps", 0L).coerceAtLeast(0L)
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        val researchBase = researchPrefs.getLong("training_steps_base", -1L)
+        val researchLiveSteps = if (researchBase >= 0L) {
+            researchBase + researchPrefs.getLong("training_steps_delta", 0L).coerceAtLeast(0L)
+        } else 0L
+        val videoLiveSteps = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+            .getLong("live_video_training_steps", 0L).coerceAtLeast(0L)
         val totals = persisted.copy(
-            image = persisted.image?.let { maxOf(it, imageLiveSteps) }
+            image = persisted.image?.let { maxOf(it, imageLiveSteps) },
+            research = persisted.research?.let { maxOf(it, researchLiveSteps) },
+            video = persisted.video?.let { maxOf(it, videoLiveSteps) }
         )
         val total = totals.total
         learningStepsView?.text = if (total != null) {
