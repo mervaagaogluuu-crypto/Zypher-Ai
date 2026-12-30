@@ -32,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Zypher bootstraps from query-driven public search indexes when no saved graph exists,
  * then follows ordinary public links and extracts openly declared media metadata.
  * Content platforms and topics are not privileged by the app.
- * License metadata is retained for provenance but never gates public media discovery.
+ * License evidence is retained for provenance; only positively identified permissive
+ * terms may pass the separate image-training gate.
  */
 internal object PublicWebMediaCatalog {
     data class Discovery<T>(
@@ -297,6 +298,41 @@ internal object PublicWebMediaCatalog {
      * policy before it can enter the on-device training pipeline.
      */
     internal fun imageSearchSeedQueries(): List<String> = listOf(
+        // License-first discovery: the search result should expose a usable rights record,
+        // not merely mention "open access" somewhere in an unrelated article.
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" illustration image",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" photograph",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 3.0\" artwork",
+        "site:commons.wikimedia.org/wiki/File/ \"Public domain\" high resolution image",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0 1.0 Universal\" portrait",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" anime illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" architecture",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" texture",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" landscape",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" character design",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" manga illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" material texture",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" lighting photography",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" 3D render",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" botanical illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" anatomy drawing",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" visual art",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" abstract art",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" historical painting",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" facial expression reference",
+        "site:metmuseum.org/art/collection/search public domain open access image",
+        "site:artic.edu/artworks \"Public Domain\" image artwork",
+        "site:si.edu/object \"CC0\" image open access",
+        "site:rijksmuseum.nl/en/collection \"Public Domain\" image",
+        "site:clevelandart.org/art \"CC0\" open access image",
+        "site:nga.gov/collection/art-object \"open access\" image",
+        "site:collections.lacma.org \"Public Domain\" image",
+        "site:openverse.org image search CC0 public domain",
+        "Openverse CC BY 4.0 image search illustration",
+        "Openverse CC0 anime background illustration",
+        "Creative Commons CC BY 4.0 image dataset with image source license metadata",
+        "CC0 public domain image collection downloadable original image metadata",
+        // Broader visual coverage remains active after the high-yield rights-first probes.
         "open access text to image diffusion model generated artwork examples",
         "open licensed text image paired prompt dataset generation prompt image records",
         "CC0 image prompt pairs text-to-image training dataset samples",
@@ -353,11 +389,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 3) {
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 4) {
             // Replace the narrow first-generation image seed set with a deliberately
             // broad visual-learning profile. Preserve search history and source provenance,
             // but discard stale image query/frontier caches so the new themes are searched first.
-            state.put("imageDiscoveryProfileVersion", 3)
+            state.put("imageDiscoveryProfileVersion", 4)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
