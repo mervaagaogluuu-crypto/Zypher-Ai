@@ -421,7 +421,7 @@ internal object PublicWebMediaCatalog {
                 val item = records.optJSONObject(index) ?: continue
                 if (!item.optBoolean("is_public_domain", false)) continue
                 val imageId = item.optString("image_id").trim()
-                if (imageId.isBlank() || imageId.contains('/') || imageId.contains("..")) continue
+                if (!imageId.matches(Regex("[A-Za-z0-9-]{8,80}"))) continue
                 val id = item.optLong("id", 0L)
                 if (id <= 0L) continue
                 val mediaUrl = iiifBase.trimEnd('/') + "/" + imageId + "/full/1686,/0/default.jpg"
