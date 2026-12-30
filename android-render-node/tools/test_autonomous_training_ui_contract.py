@@ -10,6 +10,7 @@ research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 image_catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 
 # Training exposes exactly three independent learning tabs.
 for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
@@ -125,6 +126,18 @@ assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinat
 assert "workerThread?.interrupt()" in video_service
 assert "worker.shutdownNow()" in research_service
 assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in image_service
+
+# Image learning is a user-started, long-running local training task. It must not
+# inherit Android's six-hour-per-24h dataSync quota, which can cut off an active file.
+image_service_declaration = manifest[
+    manifest.index('<service\\n            android:name=".AutonomousImageTrainingService"'):
+    manifest.index('</service>', manifest.index('<service\\n            android:name=".AutonomousImageTrainingService"')) + len('</service>')
+]
+assert 'android:foregroundServiceType="specialUse"' in image_service_declaration
+assert 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE' in image_service_declaration
+assert "User-started autonomous on-device image model training" in image_service_declaration
+assert 'android:name=".ResearchRunService"' in manifest and 'android:name=".OnDeviceVideoTrainingService"' in manifest
+assert 'android:foregroundServiceType="dataSync"' in manifest
 
 # Independent download allowances remain scoped per worker and duration.
 assert "durationBudgetBytes(safeDuration)" in coordinator
