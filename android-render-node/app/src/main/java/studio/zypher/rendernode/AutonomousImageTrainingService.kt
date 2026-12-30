@@ -220,10 +220,21 @@ internal class AutonomousImageTrainingService : Service() {
                 val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
                 (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
             }.getOrDefault(emptyList())
-            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
-                excludedMediaUrls = attemptedUrls,
-                shouldStop = { stopRequested() || deadlineReached() })
-            var candidates = savedPendingCandidates + discovery.candidates
+            // Resume durable candidates before spending any of this run's budget on discovery.
+            // A pending interrupted source always has priority over fresh search results.
+            var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
+                if (savedPendingCandidates.isEmpty()) {
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                        excludedMediaUrls = attemptedUrls,
+                        shouldStop = { stopRequested() || deadlineReached() })
+                } else {
+                    PublicWebMediaCatalog.Discovery(
+                        candidates = emptyList(), pagesVisited = 0, linksQueued = 0,
+                        remainingFrontier = 0, errors = emptyList(),
+                        bootstrapRequired = false, rateLimited = false
+                    )
+                }
+            var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates
             prefs.edit().putString("pending_image_candidates", JSONArray().apply {
                 candidates.forEach { put(it) }
             }.toString()).apply()
