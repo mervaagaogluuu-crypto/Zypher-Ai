@@ -382,7 +382,30 @@ class PublicWebMediaCatalogPolicyTest {
         ).forEach { topic ->
             assertTrue("Missing visual-learning topic: $topic", seeds.contains(topic))
         }
-        assertTrue(PublicWebMediaCatalog.imageSearchSeedQueries().size >= 35)
+        val queries = PublicWebMediaCatalog.imageSearchSeedQueries()
+        assertTrue(queries.size >= 70)
+        val licenseFirst = queries.take(32).joinToString(" ").lowercase()
+        listOf(
+            "site:commons.wikimedia.org/wiki/file/",
+            "cc0",
+            "cc by 4.0",
+            "public domain",
+            "site:metmuseum.org",
+            "site:artic.edu",
+            "site:si.edu",
+            "site:rijksmuseum.nl",
+            "site:openverse.org"
+        ).forEach { marker ->
+            assertTrue("Missing rights-first discovery marker: $marker", licenseFirst.contains(marker))
+        }
+        // Broad visual topics remain in the tail; license-first probing is additive,
+        // not a replacement for the visual-learning subject coverage.
+        val broadCoverage = queries.drop(32).joinToString(" ").lowercase()
+        listOf("anime", "manga", "character design", "portrait", "concept art",
+            "architecture", "landscape", "lighting", "texture", "materials",
+            "perspective", "composition", "3d rendered").forEach { topic ->
+            assertTrue("Missing broad visual topic: $topic", broadCoverage.contains(topic))
+        }
     }
 
     @Test
