@@ -317,6 +317,15 @@ class PublicWebMediaCatalogPolicyTest {
         assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(badge))
         assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(camo))
         assertEquals(badge, PublicWebMediaCatalog.decodedCamoTargetUrl(camo))
+
+        // Real GitHub Camo + shields.io URL observed in device report.
+        // Its label contains a literal space, which must not bypass filtering.
+        val reportedCamo = "https://camo.githubusercontent.com/e50b8528d6f39fed7e0a067b7d2e34e0ecd8ce2e04647464a91beae42b69177c/68747470733a2f2f696d672e736869656c64732e696f2f7374617469632f76313f6c6162656c3d5069784172742d5369676d6120436f6465266d6573736167653d47697468756226636f6c6f723d626c7565266c6f676f3d6769746875622d7061676573"
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(reportedCamo))
+        assertEquals(
+            "https://img.shields.io/static/v1?label=PixArt-Sigma%20Code&message=Github&color=blue&logo=github-pages",
+            PublicWebMediaCatalog.decodedCamoTargetUrl(reportedCamo)
+        )
         assertEquals(realImage, PublicWebMediaCatalog.decodedCamoTargetUrl(camoRealImage))
         assertNull(PublicWebMediaCatalog.decodedCamoTargetUrl(realImage))
         assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(camoRealImage))
