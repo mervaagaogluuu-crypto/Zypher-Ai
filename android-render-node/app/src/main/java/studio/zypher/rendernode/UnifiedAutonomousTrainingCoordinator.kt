@@ -339,11 +339,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 unified.getBoolean("stop_requested", false)) {
                 if (stopVideo) context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
                 if (stopResearch) context.stopService(Intent(context, ResearchRunService::class.java))
-                // The image worker drains its active download/training/checkpoint.
-                // Do not force-destroy it from this generic timeout.
+                // Image cancellation is immediate too: onDestroy disconnects I/O and interrupts
+                // the worker if its ACTION_STOP callback was not delivered or the worker is stuck.
+                if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
                 reconcileOrphanedRun(context)
             }
-        }, 8_000L)
+        }, 1_500L)
     }
 
 
