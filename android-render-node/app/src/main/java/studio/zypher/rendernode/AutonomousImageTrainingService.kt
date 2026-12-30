@@ -121,6 +121,8 @@ internal class AutonomousImageTrainingService : Service() {
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
+        fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
+        var retryCurrentCandidateAtDeadline = false
         var processed = 0
         var skipped = 0
         var failures = 0
@@ -195,10 +197,14 @@ internal class AutonomousImageTrainingService : Service() {
                     .ifBlank { page.optString("sourcePage") }
             }
             val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
+            val savedPendingCandidates = runCatching {
+                val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
+                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
+            }.getOrDefault(emptyList())
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                 excludedMediaUrls = attemptedUrls,
-                shouldStop = { stopRequested() })
-            var candidates = discovery.candidates
+                shouldStop = { stopRequested() || deadlineReached() })
+            var candidates = savedPendingCandidates + discovery.candidates
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
@@ -231,7 +237,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
-                        shouldStop = { stopRequested() })
+                        shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
@@ -412,7 +418,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val download = downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
-                        shouldStop = { stopRequested() },
+                        shouldStop = { stopRequested() || deadlineReached() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
                             imageDownloadStatus = when {
@@ -634,11 +640,24 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
                             .put("skipCategory", classifyImageSkip(error))
                             .put("reason", error.message ?: "Bildformat oder Quelle nicht verwendbar"))
-                    } else if (error is InterruptedException && stopRequested()) {
+                    } else if (error is InterruptedException && (stopRequested() || deadlineReached())) {
+                        retryCurrentCandidateAtDeadline = deadlineReached() && !stopRequested()
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
-                            .put("reason", "Abbruch vor Beginn des Bilddownloads angefordert"))
+                            .put("mediaUrl", imageUrl)
+                            .put("downloadedBytes", imageBytes)
+                            .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else "not_started")
+                            .put("reason", if (stopRequested()) "Manueller Abbruch" else "Fünf-Minuten-Limit erreicht; Quelle wird beim nächsten Lauf erneut versucht"))
+                    } else if (deadlineReached() && !stopRequested()) {
+                        retryCurrentCandidateAtDeadline = true
+                        reports.put(JSONObject().put("outcome", "not_attempted")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("downloadedBytes", imageBytes)
+                            .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else imageDownloadStatus)
+                            .put("reason", "Fünf-Minuten-Limit erreicht; Quelle wird beim nächsten Lauf erneut versucht"))
                     } else {
                         failures++
                         reports.put(JSONObject().put("outcome", "failed")
@@ -684,6 +703,11 @@ internal class AutonomousImageTrainingService : Service() {
             }
             // Preserve every discovered candidate in the run report, including sources
             // that were not attempted because the deadline, cancellation or storage guard fired.
+            val pendingForNextRun = mutableListOf<JSONObject>()
+            if (retryCurrentCandidateAtDeadline && nextCandidateIndex > 0) {
+                pendingForNextRun += currentCandidates[nextCandidateIndex - 1]
+            }
+            pendingForNextRun += currentCandidates.drop(nextCandidateIndex)
             for (index in nextCandidateIndex until currentCandidates.size) {
                 val page = currentCandidates[index]
                 reports.put(JSONObject().put("outcome", "not_attempted")
@@ -695,6 +719,9 @@ internal class AutonomousImageTrainingService : Service() {
                         else -> "Sicherheits- oder Speichergrenze erreicht"
                     }))
             }
+                prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                    pendingForNextRun.forEach { put(it) }
+                }.toString()).apply()
                 candidates = emptyList()
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
@@ -711,7 +738,7 @@ internal class AutonomousImageTrainingService : Service() {
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 stopRequested() -> "stopped_partial"
-                processed > 0 && completionReason == "time_limit_reached" -> "completed"
+                completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
                 anyRateLimited -> "partial"
@@ -819,6 +846,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
                 .put("completionReason", completionReason)
+                .put("pendingCandidatesForNextRun", runCatching {
+                    JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty()).length()
+                }.getOrDefault(0))
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
                 .put("generationReady", false).put("items", reports)
             val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
