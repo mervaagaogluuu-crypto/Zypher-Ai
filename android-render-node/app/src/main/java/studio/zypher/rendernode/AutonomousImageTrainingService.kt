@@ -158,12 +158,16 @@ internal class AutonomousImageTrainingService : Service() {
         var archiveFilesDownloaded = 0
         var archiveEntriesInspected = 0
         var archiveEntriesSkipped = 0
+        var archiveImagesExtracted = 0
+        var archiveImagesTrained = 0
         var archiveExpandedBytes = 0L
         val archiveSkipReasons = linkedMapOf<String, Int>()
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
         var latestModelHash = ""
+        var initialTrainingSteps = 0L
+        var initialCheckpointFileSha256 = ""
         val reports = JSONArray()
         val tempDir = File(cacheDir, "zypher-image-ingestion").apply { mkdirs() }
         try {
@@ -206,6 +210,9 @@ internal class AutonomousImageTrainingService : Service() {
                 "Bildtraining pausiert: weniger als 64 MB Speicherreserve plus 20 MB Downloadplatz."
             }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
+            initialTrainingSteps = engine.totalTrainingSteps
+            val imageCheckpointFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
+            initialCheckpointFileSha256 = if (imageCheckpointFile.isFile) sha256(imageCheckpointFile) else ""
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyUnavailableImageUrls = prefs.getStringSet("permanently_unavailable_image_urls", emptySet()).orEmpty().toMutableSet()
@@ -512,6 +519,7 @@ internal class AutonomousImageTrainingService : Service() {
                             shouldStop = { stopRequested() || deadlineReached() }
                         )
                         archiveFilesDownloaded++
+                        archiveImagesExtracted += extracted.images.size
                         archiveEntriesInspected += extracted.entriesInspected
                         archiveEntriesSkipped += extracted.entriesSkipped
                         archiveExpandedBytes += extracted.expandedBytes
@@ -709,6 +717,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
                         trainingEligibleSources++
                         if (licenseDecision != "permissive_metadata") licenseReviewOpen++
                         prefs.edit().putInt("images_processed", processed).apply()
@@ -942,6 +951,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("archivesDownloaded", archiveFilesDownloaded)
                 .put("archiveEntriesInspected", archiveEntriesInspected)
                 .put("archiveEntriesSkipped", archiveEntriesSkipped)
+                .put("archiveImagesExtracted", archiveImagesExtracted)
+                .put("archiveImagesTrained", archiveImagesTrained)
                 .put("archiveImagesExtractedBytes", archiveExpandedBytes)
                 .put("archiveSkipReasons", JSONObject(archiveSkipReasons))
                 .put("trainingEligibleSources", trainingEligibleSources)
@@ -950,7 +961,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("skipReasonCounts", skipReasonCounts)
                 .put("failureTypeCounts", failureTypeCounts)
                 .put("discoveryErrorCount", allDiscoveryErrors.size)
+                .put("trainingStepsBefore", initialTrainingSteps)
                 .put("trainingSteps", totalTrainingSteps)
+                .put("trainingStepsAfter", totalTrainingSteps)
+                .put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
+                .put("checkpointFileSha256Before", initialCheckpointFileSha256)
+                .put("checkpointFileSha256After", runCatching { sha256(File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")) }.getOrDefault(""))
                 .put("optimizerUpdates", totalOptimizerUpdates)
                 .put("parameterCount", imageParameterCount)
                 .put("changedParametersMaxPerImage", maxChangedParameters)
@@ -974,7 +990,7 @@ internal class AutonomousImageTrainingService : Service() {
             val diagnosticLastError = firstImageFailure?.optString("error", "Bildverarbeitung fehlgeschlagen").orEmpty()
             prefs.edit().putString("latest_report_path", reportFile.absolutePath)
                 .putString("latest_report", report.toString()).putString("status", status)
-                .putLong("training_steps_delta", totalTrainingSteps)
+                .putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
                 .putInt("training_examples_created", processed)
                 .putBoolean("training_checkpoint_reload_verified", processed > 0 && allCheckpointReloadsVerified)
                 .putString("last_error", diagnosticLastError)
@@ -1013,7 +1029,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
                 .put("candidatesFound", prefs.getInt("images_candidates_found", 0))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("trainingStepsBefore", initialTrainingSteps)
                 .put("trainingSteps", totalTrainingSteps)
+                .put("trainingStepsAfter", totalTrainingSteps)
+                .put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
+                .put("checkpointFileSha256Before", initialCheckpointFileSha256)
+                .put("checkpointFileSha256After", runCatching { sha256(File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")) }.getOrDefault(""))
                 .put("optimizerUpdates", totalOptimizerUpdates)
                 .put("parameterCount", imageParameterCount)
                 .put("changedParametersMaxPerImage", maxChangedParameters)
