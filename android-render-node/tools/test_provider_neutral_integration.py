@@ -52,7 +52,7 @@ checks = {
         and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
     "image and video discovery use independent thematic query profiles":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
-        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'searchProfile = kind' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
@@ -222,7 +222,7 @@ checks = {
     "image and video crawlers bootstrap from their own independent query profiles":
         'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
         and 'searchProfile = kind' in catalog
-        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
     "image search refreshes periodically while persisted frontier remains":
         'IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20' in catalog
