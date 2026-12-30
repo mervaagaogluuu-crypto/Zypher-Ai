@@ -50,9 +50,12 @@ checks = {
         "continue")),
     "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
         and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
-    "image and video workers retry after temporary source throttling": all(x in IMAGE for x in (
-        "if (discovery.rateLimited)", "waitForDiscoveryRetry(30_000L)"))
-        and all(x in VIDEO for x in ("discovery.rateLimited && candidates.isEmpty()", "Thread.sleep(1_000L)")),
+    "image and video workers handle temporary source throttling without ending the run": (
+        "if (discovery.bootstrapRequired)" in IMAGE
+        and "if (discovery.rateLimited)" not in IMAGE
+        and "if (discovery.bootstrapRequired) break" not in IMAGE
+        and all(x in VIDEO for x in ("discovery.rateLimited && candidates.isEmpty()", "Thread.sleep(1_000L)"))
+    ),
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
         'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
         'requirePublicHost(URI(normalized).host)')),
@@ -149,8 +152,8 @@ checks = {
     "empty image bootstrap retries within the selected deadline instead of ending early": all(x in IMAGE for x in (
         "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
         "if (!waitForDiscoveryRetry(5_000L)) break",
-        "if (!waitForDiscoveryRetry(retryDelay)) break",
-        "discovery.bootstrapRequired || discovery.rateLimited",
+        "if (candidates.isEmpty() && discovery.bootstrapRequired)",
+        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
     )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
     "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
         "allDiscoveryMediaTypeSkips",
