@@ -104,12 +104,13 @@ assert 'putString("status", "stopping")' in coordinator
 assert "tryFinalizeManual" in coordinator
 assert "cleanupReady" in coordinator
 assert "postDelayed" in coordinator
-assert "8_000L" in coordinator
+assert "1_500L" in coordinator
 assert "context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))" in coordinator
 assert "context.stopService(Intent(context, ResearchRunService::class.java))" in coordinator
-# Image cancellation is cooperative: the active image must finish download/training/checkpointing.
-assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" not in coordinator
-assert "// The image worker drains its active download/training/checkpoint." in coordinator
+# Image cancellation is immediate; force-stop is a fallback if ACTION_STOP stalls.
+assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
+assert "if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
+assert "Image cancellation is immediate too" in coordinator
 assert "reconcileOrphanedRun(context)" in coordinator
 assert "getRunningServices(Int.MAX_VALUE)" in coordinator
 assert "interrupted_partial" in coordinator
@@ -122,6 +123,7 @@ assert 'if (runResearch) research.edit().putString("status", "stopped")' in coor
 assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinator
 assert "workerThread?.interrupt()" in video_service
 assert "worker.shutdownNow()" in research_service
+assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in image_service
 
 # Independent download allowances remain scoped per worker and duration.
 assert "durationBudgetBytes(safeDuration)" in coordinator
@@ -181,3 +183,10 @@ assert 'shouldStop = { stopRequested() }' in image_service
 assert 'stopRequested() -> "stopped_partial"' in image_service
 assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
 assert 'Bildlernen abgebrochen' in image_service
+# Android's shade notification must expose the current phase and a native remaining-time chronometer.
+assert 'setUsesChronometer(true)' in image_service
+assert 'setChronometerCountDown(true)' in image_service
+assert 'setWhen(deadlineEpoch)' in image_service
+assert 'builder.addAction(android.R.drawable.ic_media_pause, "Abbrechen", pendingStop)' in image_service
+assert 'publishNotification("Öffentliche Bildquellen werden gesucht", force = true)' in image_service
+assert 'publishNotification(imagePhase, force = true)' in image_service
