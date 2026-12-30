@@ -13,14 +13,14 @@ class ImageDownloadPolicyTest {
 
     @Test
     fun threeHourLimitInterpolatesLinearly() {
-        assertEquals(5_250_000_000L, ImageDownloadPolicy.perFileLimitBytes(3L * 60L * 60L * 1_000L))
+        assertEquals(2_225_352_112L, ImageDownloadPolicy.perFileLimitBytes(3L * 60L * 60L * 1_000L))
     }
 
     @Test
-    fun sixHourLimitIsTenGigabytesPerFileAndNeverGrowsFurther() {
+    fun sixHourLimitIsFourGigabytesPerFileAndNeverGrowsFurther() {
         val sixHours = 6L * 60L * 60L * 1_000L
-        assertEquals(10_000_000_000L, ImageDownloadPolicy.perFileLimitBytes(sixHours))
-        assertEquals(10_000_000_000L, ImageDownloadPolicy.perFileLimitBytes(sixHours * 2))
+        assertEquals(4_000_000_000L, ImageDownloadPolicy.perFileLimitBytes(sixHours))
+        assertEquals(4_000_000_000L, ImageDownloadPolicy.perFileLimitBytes(sixHours * 2)
     }
 
     @Test
