@@ -1,5 +1,7 @@
 package studio.zypher.rendernode
 
+import org.json.JSONObject
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -172,6 +174,19 @@ class PublicWebMediaCatalogPolicyTest {
         val other = listOf("https://open.example/a", "https://open.example/b")
         assertEquals(other + throttled,
             PublicWebMediaCatalog.prioritizeAfterRateLimit(listOf(throttled) + other, setOf(throttled)))
+    }
+
+    @Test
+    fun expiredRateLimitEntriesArePrunedFromAStableKeySnapshot() {
+        val persisted = JSONObject()
+            .put("https://expired.example/", 1_000L)
+            .put("https://active.example/", 5_000L)
+
+        val active = PublicWebMediaCatalog.pruneExpiredRateLimits(persisted, 2_000L)
+
+        assertEquals(mapOf("https://active.example/" to 5_000L), active)
+        assertFalse(persisted.has("https://expired.example/"))
+        assertTrue(persisted.has("https://active.example/"))
     }
 
     @Test
