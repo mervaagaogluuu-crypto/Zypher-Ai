@@ -235,6 +235,18 @@ internal object PublicWebMediaCatalog {
         .filter { (cooldowns[it] ?: 0L) <= nowMs }
         .take(pageBudget.coerceAtLeast(1))
         .toList()
+
+    /** Snapshot keys before pruning: JSONObject.keys() iterates its live backing map. */
+    internal fun pruneExpiredRateLimits(rateLimitedPages: JSONObject, nowMs: Long): Map<String, Long> {
+        val keysSnapshot = rateLimitedPages.keys().asSequence().toList()
+        val activeCooldowns = linkedMapOf<String, Long>()
+        for (url in keysSnapshot) {
+            val until = rateLimitedPages.optLong(url, 0L)
+            if (until > nowMs) activeCooldowns[url] = until
+            else rateLimitedPages.remove(url)
+        }
+        return activeCooldowns
+    }
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
@@ -1135,15 +1147,7 @@ internal object PublicWebMediaCatalog {
         val rateLimitedPages = runCatching {
             JSONObject(rateLimitedPagesFile.readText(StandardCharsets.UTF_8))
         }.getOrElse { JSONObject() }
-        val nowForCooldowns = System.currentTimeMillis()
-        val cooldownSnapshot = linkedMapOf<String, Long>()
-        val cooldownKeys = rateLimitedPages.keys()
-        while (cooldownKeys.hasNext()) {
-            val url = cooldownKeys.next()
-            val until = rateLimitedPages.optLong(url, 0L)
-            if (until > nowForCooldowns) cooldownSnapshot[url] = until
-            else rateLimitedPages.remove(url)
-        }
+        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, System.currentTimeMillis())
         val refreshBootstrap = frontier.isEmpty() ||
             (mediaKind == "image" && (pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
                 frontier.none { it !in cooldownSnapshot.keys }))
