@@ -158,14 +158,14 @@ checks = {
     "image changed-parameter report uses exact snapshot delta without changing live callback":
         'val imageParameterSnapshot = engine.captureParameterSnapshot()' in image
         and 'engine.changedParametersSince(imageParameterSnapshot)' in image
-        and 'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->' in image
+        and 'engine.train(\\n                            bitmap,\\n                            epochs = 4,\\n                            onProgress = { steps, updates, changed, parameterCount ->' in image
         and '.putInt("live_changed_parameters", changed)' in image,
     "image live learning progress contract remains intact":
         all(token in image for token in (
             '"live_training_steps"', '"live_optimizer_updates"', '"live_parameter_count"',
             '"live_changed_parameters"', '"current_image_training_steps"',
             '"current_image_changed_parameters"',
-            'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->',
+            'engine.train(\\n                            bitmap,\\n                            epochs = 4,\\n                            onProgress = { steps, updates, changed, parameterCount ->',
             '.putLong("live_training_steps", steps)',
         )) and all(token in activity for token in (
             'views.activity?.text = currentImageLine',
@@ -180,7 +180,7 @@ checks = {
             '"live_parameter_count"', '"live_changed_parameters"',
             '"current_image_training_steps"', '"current_image_changed_parameters"',
             'putString("current_image_download_status", "trained")',
-            'engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->',
+            'engine.train(\\n                            bitmap,\\n                            epochs = 4,\\n                            onProgress = { steps, updates, changed, parameterCount ->',
             'putLong("live_training_steps", steps)',
         ))
         and all(token in image_engine for token in (
