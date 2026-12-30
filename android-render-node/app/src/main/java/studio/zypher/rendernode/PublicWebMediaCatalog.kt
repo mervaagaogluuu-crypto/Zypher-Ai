@@ -93,13 +93,13 @@ internal object PublicWebMediaCatalog {
 
     private fun trackActiveConnection(connection: HttpURLConnection) {
         val owner = Thread.currentThread()
-        trackActiveConnection(connection)
+        activeConnections.add(connection)
         connectionOwners[connection] = owner
         activeConnectionsByThread.computeIfAbsent(owner) { ConcurrentHashMap.newKeySet<HttpURLConnection>() }.add(connection)
     }
 
     private fun untrackActiveConnection(connection: HttpURLConnection) {
-        untrackActiveConnection(connection)
+        activeConnections.remove(connection)
         val owner = connectionOwners.remove(connection) ?: return
         val owned = activeConnectionsByThread[owner] ?: return
         owned.remove(connection)
@@ -111,7 +111,7 @@ internal object PublicWebMediaCatalog {
         val connections = activeConnectionsByThread.remove(owner)?.toList().orEmpty()
         connections.forEach { connection ->
             connectionOwners.remove(connection)
-            untrackActiveConnection(connection)
+            activeConnections.remove(connection)
             runCatching { connection.disconnect() }
         }
     }
