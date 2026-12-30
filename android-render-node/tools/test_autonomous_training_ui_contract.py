@@ -171,3 +171,13 @@ assert 'else if (imageReportMatchesRun)' in activity
 assert '.putLong("training_steps_delta", totalTrainingSteps)' in image_service
 assert '.putInt("training_examples_created", processed)' in image_service
 assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in activity
+
+
+# Manual image cancellation is immediate, including an active HTTP download.
+assert 'cancelled.set(true)' in image_service
+assert 'activeConnection?.disconnect()' in image_service
+assert 'thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()' in image_service
+assert 'shouldStop = { stopRequested() }' in image_service
+assert 'stopRequested() -> "stopped_partial"' in image_service
+assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
+assert 'Bildlernen abgebrochen' in image_service
