@@ -200,6 +200,25 @@ def main() -> None:
         'processed > 0 -> "partial"',
         '.put("completionReason", completionReason)',
     ), "image source exhaustion is not reported as full completion")
+    require(IMAGE, (
+        "archiveImagesExtracted += extracted.images.size",
+        'if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++',
+        '.put("archiveImagesExtracted", archiveImagesExtracted)',
+        '.put("archiveImagesTrained", archiveImagesTrained)',
+        '.put("trainingStepsBefore", initialTrainingSteps)',
+        '.put("trainingStepsAfter", totalTrainingSteps)',
+        '.put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))',
+        '.put("checkpointFileSha256Before", initialCheckpointFileSha256)',
+        '.put("checkpointFileSha256After",',
+        '.putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))',
+    ), "image archive learning and checkpoint continuity diagnostics")
+    require(COORDINATOR, (
+        'imageReport.optInt("archiveImagesExtracted", 0)',
+        'imageReport.optInt("archiveImagesTrained", 0)',
+        'imageReport.optLong("trainingStepsDelta", 0L)',
+        'imageReport.optString("checkpointFileSha256Before", "")',
+        'imageReport.optString("checkpointFileSha256After", "")',
+    ), "unified image report exposes archive learning and checkpoint continuity")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
         "Video-Download konnte keinem aktiven Lauf zugeordnet werden.",
