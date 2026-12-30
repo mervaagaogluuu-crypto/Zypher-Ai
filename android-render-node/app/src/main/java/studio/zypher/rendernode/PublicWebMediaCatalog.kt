@@ -178,7 +178,10 @@ internal object PublicWebMediaCatalog {
 
     private fun defaultSearchProviders() = listOf(
         SearchProvider("ddg-html", "https://html.duckduckgo.com/html/?q={searchTerms}"),
-        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50")
+        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50"),
+        SearchProvider("google-html", "https://www.google.com/search?q={searchTerms}&num=50"),
+        SearchProvider("brave-html", "https://search.brave.com/search?q={searchTerms}&source=web"),
+        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}")
     )
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
         val result = linkedMapOf<String, SearchProvider>()
@@ -250,7 +253,7 @@ internal object PublicWebMediaCatalog {
             .replace(Regex("(?i)\\{count\\}"), "50").replace(Regex("(?i)\\{startIndex\\}"), "1")
             .replace(Regex("(?i)\\{startPage\\}"), "1").replace(Regex("(?i)\\{language\\}"), "en")
             .replace(Regex("(?i)\\{inputEncoding\\}"), "UTF-8").replace(Regex("(?i)\\{outputEncoding\\}"), "UTF-8")
-        require(!Regex("\\{[^}]+}").containsMatchIn(expanded))
+        require(!Regex("""\\{[^}]+\\}""").containsMatchIn(expanded))
         return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
     }
 
@@ -455,7 +458,7 @@ internal object PublicWebMediaCatalog {
                 val value = part.substringAfter("=", "")
                 if (key.isBlank() || value.isBlank()) null else key to value
             }.toMap()
-            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")
+            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")
             for (key in keys) {
                 val encoded = params[key] ?: continue
                 val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
