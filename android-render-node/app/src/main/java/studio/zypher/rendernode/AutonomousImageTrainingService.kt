@@ -520,7 +520,7 @@ internal class AutonomousImageTrainingService : Service() {
                     // intentionally retains the parent .zip URL, so URL-only detection here
                     // would recursively feed each JPEG/PNG back into the archive extractor.
                     val archiveDetected = ImageDownloadPolicy.shouldExtractArchive(
-                        localFilePath, imageFinalUrl, imageHttpMime, "",
+                        localImagePath, imageFinalUrl, imageHttpMime, "",
                         hasArchiveSignature(temp)
                     )
                     if (archiveDetected) {
