@@ -210,7 +210,7 @@ checks = {
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
     "search template placeholder validation escapes both braces and cannot throw the DDG regex syntax error":
-        'Regex("""\\\\{[^}]+\\\\}""")' in catalog,
+        'Regex("""\\{[^}]+\\}""")' in catalog,
     "image discovery has independent DDG, Bing, Google, Brave and Mojeek providers plus discovered SearXNG instances":
         all(token in catalog for token in (
             'SearchProvider("ddg-html"', 'SearchProvider("bing-html"',
