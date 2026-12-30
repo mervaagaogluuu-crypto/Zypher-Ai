@@ -1123,6 +1123,22 @@ internal object PublicWebMediaCatalog {
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
             }
+            // Record explicit <video> sources as media-type filters instead of
+            // silently treating them as image candidates or attempting downloads.
+            for (video in Regex("(?is)<video\\b[^>]*>").findAll(html)) {
+                val raw = attribute(video.value, "src")
+                if (raw.isNotBlank()) {
+                    resolve(pageUrl, raw)?.let { onRejected(it, "Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen") }
+                }
+            }
+            for (video in Regex("(?is)<video\\b[^>]*>(.*?)</video>").findAll(html)) {
+                for (source in Regex("(?is)<source\\b[^>]*>").findAll(video.groupValues[1])) {
+                    val raw = attribute(source.value, "src").ifBlank { attribute(source.value, "data-src") }
+                    if (raw.isNotBlank()) {
+                        resolve(pageUrl, raw)?.let { onRejected(it, "Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen") }
+                    }
+                }
+            }
             // Responsive image sources inside <picture> remain supported, but
             // explicitly video-typed sources are never considered for image learning.
             for (picture in Regex("(?is)<picture\\b[^>]*>(.*?)</picture>").findAll(html)) {
