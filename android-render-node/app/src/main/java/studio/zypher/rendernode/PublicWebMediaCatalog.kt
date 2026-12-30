@@ -382,8 +382,12 @@ internal object PublicWebMediaCatalog {
                 val image = images.optJSONObject("web") ?: images.optJSONObject("print") ?: continue
                 val mediaUrl = image.optString("url")
                 val landing = item.optString("url")
-                if (!mediaUrl.startsWith("https://", true) ||
-                    !landing.startsWith("https://", true)) continue
+                val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
+                val landingUri = runCatching { URI(landing) }.getOrNull()
+                if (!mediaUri?.scheme.equals("https", true) ||
+                    !mediaUri?.host.equals("openaccess-cdn.clevelandart.org", true) ||
+                    !landingUri?.scheme.equals("https", true) ||
+                    landingUri?.host?.lowercase(Locale.ROOT) !in setOf("clevelandart.org", "www.clevelandart.org")) continue
                 val creators = item.optJSONArray("creators")
                 val creator = (0 until (creators?.length() ?: 0)).mapNotNull { i ->
                     creators?.optJSONObject(i)?.let { it.optString("name").ifBlank { it.optString("description") } }
@@ -414,7 +418,7 @@ internal object PublicWebMediaCatalog {
             val baseUri = runCatching { URI(iiifBase) }.getOrNull()
             if (!baseUri?.scheme.equals("https", true) ||
                 !baseUri?.host.equals("www.artic.edu", true) ||
-                !baseUri?.path.orEmpty().startsWith("/iiif/2")) return emptyList()
+                baseUri?.path.orEmpty().trimEnd('/') != "/iiif/2") return emptyList()
             val records = root.optJSONArray("data") ?: JSONArray()
             val result = mutableListOf<PageMedia>()
             for (index in 0 until records.length()) {
