@@ -217,7 +217,7 @@ internal object PublicWebMediaCatalog {
     }
 
     internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
-        linkedSetOf<String>().apply { fresh.forEach { add(it) }; existing.forEach { add(it) } }.toList()
+        (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
