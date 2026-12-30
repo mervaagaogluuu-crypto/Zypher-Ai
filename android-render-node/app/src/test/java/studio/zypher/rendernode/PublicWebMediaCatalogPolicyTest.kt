@@ -323,6 +323,28 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageTrainingRequiresPositivePermissiveLicenseDecision() {
+        assertTrue(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("permissive_metadata"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("review_open"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("explicitly_restricted"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(""))
+    }
+
+    @Test
+    fun imageSearchSeedsCoverTheAgreedVisualLearningBreadth() {
+        val seeds = PublicWebMediaCatalog.imageSearchSeedQueries().joinToString(" ").lowercase()
+        listOf(
+            "diffusion", "text to image", "anime", "manga", "character design",
+            "portrait", "facial expressions", "concept art", "architecture",
+            "landscape", "lighting", "shadow", "color", "texture", "materials",
+            "perspective", "composition", "3d rendered", "image-to-image"
+        ).forEach { topic ->
+            assertTrue("Missing visual-learning topic: $topic", seeds.contains(topic))
+        }
+        assertTrue(PublicWebMediaCatalog.imageSearchSeedQueries().size >= 35)
+    }
+
+    @Test
     fun licenseLinkParserRecognizesAnchorAndLinkElements() {
         assertEquals(
             "https://creativecommons.org/licenses/by/4.0/",
