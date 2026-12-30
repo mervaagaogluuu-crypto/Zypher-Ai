@@ -174,7 +174,8 @@ internal class OnDeviceImageTrainingEngine(
         for (i in bias.indices) if (bias[i] != beforeBias[i]) changed++
         require(beforeHash != afterHash) { "Optimizer hat keine nachweisbare Parameteränderung erzeugt." }
         val afterLoss = loss(target)
-        save(inputHash)
+        checkStop()
+        save(inputHash, shouldStop)
         val reloaded = OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)
         val reloadedHash = reloaded.modelHash()
         val verified = afterHash == reloadedHash && reloaded.trainingSteps == trainingSteps
@@ -280,19 +281,35 @@ internal class OnDeviceImageTrainingEngine(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun save(inputHash: String) {
-        val temporary = File(checkpoint.absolutePath + ".tmp")
-        DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
-            output.writeInt(MAGIC)
-            output.writeInt(VERSION)
-            output.writeLong(trainingSteps)
-            output.writeLong(optimizerUpdates)
-            output.writeUTF(inputHash)
-            weights.forEach(output::writeFloat)
-            bias.forEach(output::writeFloat)
-            output.flush()
+    private fun save(inputHash: String, shouldStop: () -> Boolean) {
+        fun checkStop() {
+            if (shouldStop()) throw InterruptedException("Checkpoint-Speicherung durch manuellen Abbruch sofort beendet.")
         }
-        Files.move(temporary.toPath(), checkpoint.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        val temporary = File(checkpoint.absolutePath + ".tmp")
+        try {
+            DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
+                checkStop()
+                output.writeInt(MAGIC)
+                output.writeInt(VERSION)
+                output.writeLong(trainingSteps)
+                output.writeLong(optimizerUpdates)
+                output.writeUTF(inputHash)
+                weights.forEachIndexed { index, value ->
+                    if (index % 64 == 0) checkStop()
+                    output.writeFloat(value)
+                }
+                bias.forEachIndexed { index, value ->
+                    if (index % 16 == 0) checkStop()
+                    output.writeFloat(value)
+                }
+                output.flush()
+            }
+            checkStop()
+            Files.move(temporary.toPath(), checkpoint.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (error: Throwable) {
+            temporary.delete()
+            throw error
+        }
     }
 
     private fun load(): Boolean {
