@@ -205,7 +205,7 @@ checks = {
         "ImageDownloadPolicy.perFileLimitBytes(duration)" in image
         and "MIN_PER_FILE_BYTES = 500_000_000L" in
             (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
-        and "MAX_PER_FILE_BYTES = 10_000_000_000L" in
+        and "MAX_PER_FILE_BYTES = 4_000_000_000L" in
             (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
         and "2L * 1024L * 1024L * 1024L" in video,
