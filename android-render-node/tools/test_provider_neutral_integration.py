@@ -308,6 +308,13 @@ checks = {
             (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
 }
 
+checks["image worker continues after an isolated HTTP 429"] = (
+    "if (discovery.bootstrapRequired) break" in image
+    and "discovery.bootstrapRequired || discovery.rateLimited) break" not in image
+    and "if (discovery.rateLimited) {" not in image
+    and "discovery.bootstrapRequired) {" in image
+)
+
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
