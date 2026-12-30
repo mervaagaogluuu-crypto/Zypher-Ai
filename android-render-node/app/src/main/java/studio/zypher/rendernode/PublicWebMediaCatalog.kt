@@ -1320,7 +1320,7 @@ internal object PublicWebMediaCatalog {
             // as ordinary download links rather than <img> elements. Discover only explicit
             // archive suffixes; the download still needs page-level license evidence and
             // the archive signature/entry checks before any extracted image can be trained.
-            for (tag in Regex("(?is)<a\\\\b[^>]*>").findAll(html)) {
+            for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html)) {
                 val href = attribute(tag.value, "href").trim()
                 val path = href.substringBefore("?").substringBefore("#").lowercase(Locale.ROOT)
                 if (listOf(".zip", ".tar", ".tar.gz", ".tgz", ".gz").any(path::endsWith)) {
