@@ -72,8 +72,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return START_NOT_STICKY
             }
-            // Graceful stop: complete the active image and checkpoint before stopping.
-            cancelled.set(true)
+            // Graceful stop: publish a durable boundary signal. Do not interrupt an active image download.
             prefs.edit().putString("status", "stopping")
                 .putString("phase", "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen")
                 .apply()
@@ -339,7 +338,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val download = downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
-                        shouldStop = { stopRequested() },
+                        shouldStop = { cancelled.get() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
                             imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
