@@ -390,9 +390,9 @@ internal object PublicWebMediaCatalog {
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
         if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 4) {
-            // Replace the narrow first-generation image seed set with a deliberately
-            // broad visual-learning profile. Preserve search history and source provenance,
-            // but discard stale image query/frontier caches so the new themes are searched first.
+            // Prioritize license-bearing source collections before general visual queries.
+            // Preserve search history and provenance, but clear stale pending queries and
+            // frontier state so the rights-first probes are searched first.
             state.put("imageDiscoveryProfileVersion", 4)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
