@@ -131,6 +131,7 @@ internal class AutonomousImageTrainingService : Service() {
         var maxChangedParameters = 0
         var trainingEligibleSources = 0
         var licenseReviewOpen = 0
+        var licenseRestrictedSources = 0
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
@@ -305,7 +306,7 @@ internal class AutonomousImageTrainingService : Service() {
                     permanentlyExcludedLicenseUrls.add(imageUrl)
                     prefs.edit().putStringSet("permanently_excluded_image_license_urls", permanentlyExcludedLicenseUrls).apply()
                     skipped++
-                    licenseReviewOpen++
+                    licenseRestrictedSources++
                     reports.put(JSONObject()
                         .put("outcome", "skipped")
                         .put("title", page.optString("title"))
@@ -771,6 +772,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("trainingEligibleSources", trainingEligibleSources)
                 .put("licenseReviewOpen", licenseReviewOpen)
+                .put("licenseRestrictedSources", licenseRestrictedSources)
                 .put("skipReasonCounts", skipReasonCounts)
                 .put("failureTypeCounts", failureTypeCounts)
                 .put("discoveryErrorCount", allDiscoveryErrors.size)
