@@ -28,7 +28,7 @@ checks = {
     "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
         "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(raw: String, providerHost: String)",
         'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")',
-        "if (host == providerHost)"))
+        "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")"))
         and 'when (providerId)' not in CATALOG,
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
         and 'trimJsonArray(history, 300)' not in CATALOG,
