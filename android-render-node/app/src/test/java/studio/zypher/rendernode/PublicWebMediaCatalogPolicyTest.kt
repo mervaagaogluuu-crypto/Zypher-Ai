@@ -312,6 +312,8 @@ class PublicWebMediaCatalogPolicyTest {
             PublicWebMediaCatalog.imageLicenseDecision("All rights reserved", "", "True", ""))
         assertEquals("permissive_metadata",
             PublicWebMediaCatalog.imageLicenseDecision("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "", ""))
         assertEquals("permissive_metadata",
             PublicWebMediaCatalog.imageLicenseDecision("CC0 1.0", "", "", ""))
         assertEquals("review_open",
