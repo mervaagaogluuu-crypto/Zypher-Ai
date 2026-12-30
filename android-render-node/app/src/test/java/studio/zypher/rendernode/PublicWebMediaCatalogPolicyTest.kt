@@ -530,7 +530,10 @@ class PublicWebMediaCatalogPolicyTest {
                "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/1/1_web.jpg"}}},
               {"id":2,"title":"Copyrighted artwork","share_license_status":"Copyrighted",
                "url":"https://clevelandart.org/art/2",
-               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/2/2_web.jpg"}}}
+               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/2/2_web.jpg"}}},
+              {"id":3,"title":"Untrusted image host","share_license_status":"CC0",
+               "url":"https://clevelandart.org/art/3",
+               "images":{"web":{"url":"https://attacker.example/3.jpg"}}}
             ]}
         """.trimIndent()
         val media = PublicWebMediaCatalog.extractClevelandOpenAccessMedia(json)
