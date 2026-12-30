@@ -265,6 +265,21 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 2) {
+            // Earlier image runs mixed research-catalog phrases into image queries and
+            // accumulated a large stale frontier. Start a clean image-only discovery
+            // profile once, while retaining the media catalog and historical diagnostics.
+            state.put("imageDiscoveryProfileVersion", 2)
+                .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
+                .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
+                .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
+                .put("providerCooldowns", JSONObject())
+                .put("lastQuery", "").put("lastEngine", "")
+            listOf("images-frontier.json", "images-state-v2.json").forEach { name ->
+                writeAtomic(File(root, name), "[]")
+            }
+            writeAtomic(File(root, "images-bootstrap-refresh-state-v1.json"), "{}")
+        }
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         val urls = linkedSetOf<String>()
@@ -277,7 +292,18 @@ internal object PublicWebMediaCatalog {
         val pending = ArrayDeque<String>()
         state.optJSONArray("pendingQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { pending.addLast(it) } }
         val seeds = when (searchProfile) {
-            "images" -> listOf("AI generated images generative art", "text to image generated artwork", "AI illustration collection", "generative image model outputs")
+            "images" -> listOf(
+                "AI generated images generative art",
+                "text to image generated artwork",
+                "AI illustration collection high resolution",
+                "generative image model outputs",
+                "public domain high resolution artwork images",
+                "Creative Commons illustration collection",
+                "open access computer vision image dataset",
+                "Wikimedia Commons featured pictures",
+                "CC0 digital art and illustration",
+                "open licensed concept art collection"
+            )
             "videos" -> listOf("AI generated animation video", "text to video generative AI", "AI animated short films", "image to video motion")
             else -> listOf("artificial intelligence research methods", "generative AI model architecture", "machine learning research datasets",
                 "deep learning algorithms", "neural network training optimization", "transformer attention research",
@@ -295,7 +321,9 @@ internal object PublicWebMediaCatalog {
                 }
             }
         }
-        listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json")).forEach { file ->
+        (if (usesLearnedCatalogQueries(searchProfile)) {
+            listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json"))
+        } else emptyList()).forEach { file ->
             if (!file.isFile) return@forEach
             runCatching {
                 val a = if (file.name == "research-catalog.json") JSONObject(file.readText()).optJSONArray("candidates") ?: JSONArray() else JSONArray(file.readText())
@@ -770,6 +798,11 @@ internal object PublicWebMediaCatalog {
     }
 
 
+    internal fun usesLearnedCatalogQueries(searchProfile: String): Boolean = searchProfile != "images"
+
+    internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
+        width >= 256 && height >= 256
+
     fun discoverImages(
         filesDir: File,
         maxCandidates: Int = 1,
@@ -930,6 +963,7 @@ internal object PublicWebMediaCatalog {
         val batch = frontier.filter { it !in visited }.take(pageBudget)
         val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
         val found = linkedMapOf<String, PageMedia>()
+        val fresh = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
             val saved = JSONArray(catalogFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) {
@@ -999,7 +1033,10 @@ internal object PublicWebMediaCatalog {
                     }
                 }
                 for (item in pageItems) {
-                    if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
+                    if (found.putIfAbsent(item.mediaUrl, item) == null) {
+                        fresh.putIfAbsent(item.mediaUrl, item)
+                        newCandidatesAdded++
+                    }
                 }
                 for (link in extractLinks(pageUrl, html)) {
                     if (link !in visited && frontier.add(link)) linksQueued++
@@ -1032,7 +1069,8 @@ internal object PublicWebMediaCatalog {
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
-        return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
+        val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
+        return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
             errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
     }
 
