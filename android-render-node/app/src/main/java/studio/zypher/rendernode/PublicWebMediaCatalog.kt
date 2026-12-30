@@ -830,13 +830,23 @@ internal object PublicWebMediaCatalog {
         // Discover one source page and return only the next unattempted image.
         // The worker asks for another candidate only after processing and deleting this image.
         val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        val policyFile = File(File(filesDir, "zypher-sources").apply { mkdirs() }, "images-robots-denied-media-v1.json")
+        val permanentlyRobotsDenied = linkedSetOf<String>().apply {
+            runCatching {
+                val saved = JSONArray(policyFile.readText(StandardCharsets.UTF_8))
+                for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { add(it) }
+            }
+        }
         val rejectedByRobots = mutableListOf<String>()
         val candidates = crawl.items.asSequence()
             .filter { item ->
                 if (shouldStop() || item.mediaUrl in excludedMediaUrls ||
+                    item.mediaUrl in permanentlyRobotsDenied ||
                     isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
                     item.mime.startsWith("video/", ignoreCase = true)) false
                 else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+                    permanentlyRobotsDenied.add(item.mediaUrl)
+                    writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
                     if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
                     false
                 } else true
