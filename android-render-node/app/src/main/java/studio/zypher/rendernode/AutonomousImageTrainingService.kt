@@ -480,7 +480,7 @@ internal class AutonomousImageTrainingService : Service() {
                             imageDownloadStatus = when {
                                 status !in 200..299 -> "http_error"
                                 mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"
-                                mime.isNotBlank() && mime !in setOf("application/octet-stream", "binary/octet-stream") &&
+                                mime.isNotBlank() && mime !in setOf("application/octet-stream", "binary/octet-stream", "application/zip", "application/x-zip-compressed", "application/x-tar", "application/gzip", "application/x-gzip") &&
                                     !mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"
                                 else -> "downloading"
                             }
@@ -1127,8 +1127,19 @@ internal class AutonomousImageTrainingService : Service() {
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): ImageDownloadResult {
         var retry = 0
+        var timeoutRetries = 0
         while (true) {
             try { return downloadImageAttempt(url, target, runId, maxImageBytes, expectedMime, shouldStop, onResponse, onProgress) }
+            catch (error: java.net.SocketTimeoutException) {
+                if (timeoutRetries >= 1 || shouldStop()) throw error
+                timeoutRetries++
+                target.delete()
+                val until = android.os.SystemClock.elapsedRealtime() + 1_000L
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    if (shouldStop()) throw InterruptedException("Bildabruf wegen Laufzeitende oder Abbruch vor Timeout-Wiederholung beendet.")
+                    Thread.sleep(100L)
+                }
+            }
             catch (error: HttpImageException) {
                 val retryable = error.status == 408 || error.status == 429 || error.status in 500..599
                 if (!retryable || retry >= 2 || shouldStop()) throw error
