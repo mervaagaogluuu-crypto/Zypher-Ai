@@ -195,7 +195,7 @@ assert 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadl
 # Completed image metrics come from the matching final report, not reset live counters.
 assert 'val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")' in activity
 assert 'else if (imageReportMatchesRun)' in activity
-assert '.putLong("training_steps_delta", totalTrainingSteps)' in image_service
+assert '.putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))' in image_service
 assert '.putInt("training_examples_created", processed)' in image_service
 assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in activity
 
