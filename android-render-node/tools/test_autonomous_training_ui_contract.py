@@ -130,8 +130,8 @@ assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrup
 # Image learning is a user-started, long-running local training task. It must not
 # inherit Android's six-hour-per-24h dataSync quota, which can cut off an active file.
 image_service_declaration = manifest[
-    manifest.index('<service\\n            android:name=".AutonomousImageTrainingService"'):
-    manifest.index('</service>', manifest.index('<service\\n            android:name=".AutonomousImageTrainingService"')) + len('</service>')
+    manifest.index('<service\n            android:name=".AutonomousImageTrainingService"'):
+    manifest.index('</service>', manifest.index('<service\n            android:name=".AutonomousImageTrainingService"')) + len('</service>')
 ]
 assert 'android:foregroundServiceType="specialUse"' in image_service_declaration
 assert 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE' in image_service_declaration
