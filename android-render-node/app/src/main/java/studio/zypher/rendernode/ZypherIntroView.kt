@@ -192,6 +192,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         }
 
         // Push the camera into the red neural core before the real dashboard opens.
+        val cameraZoom = 1f + smooth((t - 0.88f) / 0.12f) * 10.5f
         canvas.save()
         canvas.scale(cameraZoom, cameraZoom, cx, cy)
 
@@ -230,7 +231,6 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         val morph = smooth((t - 0.32f) / 0.20f)
         val networkReveal = smooth((t - 0.48f) / 0.25f)
         val redCoreReveal = smooth((t - 0.68f) / 0.18f)
-        val cameraZoom = 1f + smooth((t - 0.88f) / 0.12f) * 10.5f
 
         // Wordmark glows, then fades as its actual letter contours become particles.
         if (morph < 0.995f) {
