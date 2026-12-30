@@ -99,6 +99,16 @@ internal class AutonomousImageTrainingService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun stopRequested(): Boolean {
+        if (cancelled.get()) return true
+        val workerState = prefs.getString("status", "idle").orEmpty()
+        if (workerState in setOf("stopping", "cancelling")) return true
+        val runId = prefs.getString("run_id", "").orEmpty()
+        if (runId.isBlank()) return false
+        val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+        return unified.getString("run_id", "") == runId && unified.getBoolean("stop_requested", false)
+    }
+
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
@@ -168,7 +178,7 @@ internal class AutonomousImageTrainingService : Service() {
             val attemptedUrls = seen.toMutableSet()
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                 excludedMediaUrls = attemptedUrls,
-                shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
             var candidates = discovery.candidates
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
@@ -177,13 +187,13 @@ internal class AutonomousImageTrainingService : Service() {
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
             val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
             var anyRateLimited = discovery.rateLimited
-            while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline &&
+            while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
                     if (discovery.bootstrapRequired) break
                     if (discovery.rateLimited) {
                         repeat(30) {
-                            if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
+                            if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
                             try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
                                 Thread.currentThread().interrupt()
                                 return@repeat
@@ -193,7 +203,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
-                        shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                        shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     candidates = discovery.candidates
@@ -205,7 +215,7 @@ internal class AutonomousImageTrainingService : Service() {
                     if (candidates.isEmpty() && discovery.bootstrapRequired) break
                     if (candidates.isEmpty() && discovery.rateLimited) {
                         repeat(30) {
-                            if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
+                            if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
                             try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
                                 Thread.currentThread().interrupt()
                                 return@repeat
@@ -235,7 +245,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 var nextCandidateIndex = 0
                 for ((index, page) in currentCandidates.withIndex()) {
-                if (cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline ||
+                if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
                 nextCandidateIndex = index + 1
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
@@ -329,7 +339,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val download = downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
-                        shouldStop = { cancelled.get() },
+                        shouldStop = { stopRequested() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
                             imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
@@ -501,7 +511,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
                             .put("skipCategory", classifyImageSkip(error))
                             .put("reason", error.message ?: "Bildformat oder Quelle nicht verwendbar"))
-                    } else if (error is InterruptedException && cancelled.get()) {
+                    } else if (error is InterruptedException && stopRequested()) {
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
@@ -556,7 +566,7 @@ internal class AutonomousImageTrainingService : Service() {
                     .put("title", page.optString("title"))
                     .put("sourcePage", page.optString("sourcePage"))
                     .put("reason", when {
-                        cancelled.get() -> "Lauf manuell gestoppt"
+                        stopRequested() -> "Lauf manuell gestoppt"
                         android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
                         else -> "Sicherheits- oder Speichergrenze erreicht"
                     }))
@@ -569,7 +579,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .apply()
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
             val completionReason = when {
-                cancelled.get() -> "manual_stop"
+                stopRequested() -> "manual_stop"
                 elapsedMs >= duration -> "time_limit_reached"
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
                 else -> "source_catalog_exhausted"
@@ -577,7 +587,7 @@ internal class AutonomousImageTrainingService : Service() {
             // A deadline reached without processing an image is not a successful
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
-                cancelled.get() -> "paused"
+                stopRequested() -> "paused"
                 processed > 0 && completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
@@ -679,6 +689,9 @@ internal class AutonomousImageTrainingService : Service() {
             val diagnosticLastError = firstImageFailure?.optString("error", "Bildverarbeitung fehlgeschlagen").orEmpty()
             prefs.edit().putString("latest_report_path", reportFile.absolutePath)
                 .putString("latest_report", report.toString()).putString("status", status)
+                .putLong("training_steps_delta", totalTrainingSteps)
+                .putInt("training_examples_created", processed)
+                .putBoolean("training_checkpoint_reload_verified", processed > 0 && allCheckpointReloadsVerified)
                 .putString("last_error", diagnosticLastError)
                 .putString("phase", if (status == "completed") "Bildlernen abgeschlossen" else status)
                 .putInt("progress", 100).apply()
@@ -687,7 +700,7 @@ internal class AutonomousImageTrainingService : Service() {
             val failureMessage = error.message ?: error.javaClass.simpleName
             val failureReport = JSONObject()
                 .put("runId", runId)
-                .put("status", if (cancelled.get()) "paused" else "failed")
+                .put("status", if (stopRequested()) "paused" else "failed")
                 .put("sourceProvider", "Public web")
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
@@ -699,12 +712,12 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
                 .put("targetDurationMs", duration)
-                .put("completionReason", if (cancelled.get()) "manual_stop" else "preflight_or_worker_failure")
+                .put("completionReason", if (stopRequested()) "manual_stop" else "preflight_or_worker_failure")
                 .put("lastError", failureMessage)
                 .put("items", reports)
             val failureFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
             runCatching { failureFile.writeText(failureReport.toString(2)) }
-            prefs.edit().putString("status", if (cancelled.get()) "paused" else "failed")
+            prefs.edit().putString("status", if (stopRequested()) "paused" else "failed")
                 .putString("last_error", failureMessage)
                 .putString("latest_report_path", failureFile.absolutePath)
                 .putString("latest_report", failureReport.toString()).apply()
@@ -766,7 +779,7 @@ internal class AutonomousImageTrainingService : Service() {
         }
     }
 
-    private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { cancelled.get() }): HttpURLConnection {
+    private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { stopRequested() }): HttpURLConnection {
         if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
         pacePublicRequests(shouldStop)
         return PublicWebMediaCatalog.openPublicConnection(
