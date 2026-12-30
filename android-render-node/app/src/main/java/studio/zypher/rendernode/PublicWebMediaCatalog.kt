@@ -88,6 +88,33 @@ internal object PublicWebMediaCatalog {
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+    private val activeConnectionsByThread = ConcurrentHashMap<Thread, MutableSet<HttpURLConnection>>()
+    private val connectionOwners = ConcurrentHashMap<HttpURLConnection, Thread>()
+
+    private fun trackActiveConnection(connection: HttpURLConnection) {
+        val owner = Thread.currentThread()
+        trackActiveConnection(connection)
+        connectionOwners[connection] = owner
+        activeConnectionsByThread.computeIfAbsent(owner) { ConcurrentHashMap.newKeySet<HttpURLConnection>() }.add(connection)
+    }
+
+    private fun untrackActiveConnection(connection: HttpURLConnection) {
+        untrackActiveConnection(connection)
+        val owner = connectionOwners.remove(connection) ?: return
+        val owned = activeConnectionsByThread[owner] ?: return
+        owned.remove(connection)
+        if (owned.isEmpty()) activeConnectionsByThread.remove(owner, owned)
+    }
+
+    fun cancelActiveRequestsFor(owner: Thread?) {
+        if (owner == null) return
+        val connections = activeConnectionsByThread.remove(owner)?.toList().orEmpty()
+        connections.forEach { connection ->
+            connectionOwners.remove(connection)
+            untrackActiveConnection(connection)
+            runCatching { connection.disconnect() }
+        }
+    }
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
 
     /**
@@ -437,10 +464,12 @@ internal object PublicWebMediaCatalog {
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { runCatching { it.disconnect() } }
         activeConnections.clear()
+        activeConnectionsByThread.clear()
+        connectionOwners.clear()
     }
 
     fun disconnectPublicConnection(connection: HttpURLConnection) {
-        activeConnections.remove(connection)
+        untrackActiveConnection(connection)
         runCatching { connection.disconnect() }
     }
 
@@ -477,17 +506,17 @@ internal object PublicWebMediaCatalog {
                 setRequestProperty("Accept-Encoding", "identity")
                 requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
             }
-            activeConnections += connection
+            trackActiveConnection(connection)
             onConnection(connection)
             val code = try { connection.responseCode } catch (error: Throwable) {
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 throw error
             }
             if (code in setOf(301, 302, 303, 307, 308)) {
                 val location = connection.getHeaderField("Location")
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 if (location.isNullOrBlank()) throw IllegalStateException("Weiterleitung ohne Location-Header.")
@@ -499,7 +528,7 @@ internal object PublicWebMediaCatalog {
             if (code in setOf(429, 503) && retries < 3) {
                 val retryAfterMs = retryAfterDelayMs(connection.getHeaderField("Retry-After"))
                 val waitMs = (retryAfterMs ?: ((2L shl retries) * 1_000L)).coerceIn(2_000L, 300_000L)
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 retries++
@@ -1335,7 +1364,7 @@ internal object PublicWebMediaCatalog {
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9")
                 setRequestProperty("Accept-Encoding", "identity")
             }
-            activeConnections += connection
+            trackActiveConnection(connection)
             try {
                 if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                 val code = connection.responseCode
@@ -1364,7 +1393,7 @@ internal object PublicWebMediaCatalog {
                 }
                 return output.toString("UTF-8")
             } finally {
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 connection.disconnect()
             }
         }
