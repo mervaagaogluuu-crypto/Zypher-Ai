@@ -249,7 +249,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putString("last_error", "")
         if (startVideo) editor.putLong("max_media_bytes_video", durationBudgetBytes(safeDuration))
             .putLong("downloaded_media_bytes_video", 0L)
-        if (startImages) editor.putLong("max_media_bytes_image", durationBudgetBytes(safeDuration))
+        if (startImages) editor.putLong("max_media_bytes_image", ImageDownloadPolicy.perFileLimitBytes(safeDuration))
             .putLong("downloaded_media_bytes_image", 0L)
         if (startVideo) videoPrefs.edit().putInt("last_cleanup_files", 0).putLong("last_cleanup_bytes", 0L)
             .putString("last_cleanup_status", "pending").putString("last_cleanup_error", "").apply()
