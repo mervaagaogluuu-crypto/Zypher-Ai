@@ -1194,6 +1194,25 @@ class MainActivity : Activity() {
             val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
                 .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
                 .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
+            // Derive image policy/skip metrics from the same per-source records shown
+            // in the detailed report. This prevents stale or partially written summary
+            // counters from contradicting the actual source outcomes.
+            val imageLicenseReviewOpen = imageOutcomeItems.count {
+                it.optString("outcome") == "skipped" &&
+                    (it.optString("skipCategory") == "license_review_open" ||
+                        it.optString("licenseReviewStatus") == "open")
+            }
+            val imageTrainingEligibleSources = imageOutcomeItems.count {
+                it.optString("outcome") == "processed" &&
+                    (it.optString("licenseDecision") == "permissive_metadata" ||
+                        it.optString("licenseReviewStatus") == "permissive_metadata")
+            }
+            val imageSkipReasonCounts = JSONObject().apply {
+                imageOutcomeItems.filter { it.optString("outcome") == "skipped" }.forEach { item ->
+                    val category = item.optString("skipCategory").ifBlank { "unspecified" }
+                    put(category, optInt(category, 0) + 1)
+                }
+            }
             // Keep one actionable failed/skipped example in the compact report.
             // Full per-image records remain in the private on-device JSON report.
             val imageSamples = JSONArray().apply {
@@ -1259,8 +1278,8 @@ class MainActivity : Activity() {
                 .put("laufzeit_sekunden", elapsed)
                 .put("laufzeit_ziel_sekunden", report.optLong("targetDurationMs", unified.getLong("run_duration_ms", 0L)) / 1000L)
                 .put("quellen_gefunden", found)
-                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)
-                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) imageLicenseReviewOpen else JSONObject.NULL)
                 .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped + if (isResearch) lastProviderCycle.optInt("unsupportedContentTypeCount", 0) else 0)
@@ -1289,10 +1308,10 @@ class MainActivity : Activity() {
                     })
                     .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
                     .put("richtlinien_uebersprungen", report.optInt("policySkipCount", report.optInt("discoveryPolicySkipCount", (report.optJSONArray("discoveryPolicySkips") ?: JSONArray()).length())))
-                    .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
+                    .put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts else report.optJSONObject("skipReasonCounts") ?: JSONObject())
                     .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
-                    .put("lizenzpruefung_offen", report.optInt("licenseReviewOpen", 0))
-                    .put("trainingsfaehige_quellen", report.optInt("trainingEligibleSources", 0))
+                    .put("lizenzpruefung_offen", imageLicenseReviewOpen)
+                    .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
                     .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length()))
                     .put("beispiele", imageSamples)
                     .put("trainingsschritte", report.optLong("trainingSteps", 0L))
