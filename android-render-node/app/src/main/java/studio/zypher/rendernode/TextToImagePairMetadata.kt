@@ -115,7 +115,7 @@ internal object TextToImagePairMetadata {
         } catch (_: Throwable) {
             null
         } finally {
-            connection?.let(PublicWebMediaCatalog::disconnectPublicConnection)
+            connection?.let { PublicWebMediaCatalog.disconnectPublicConnection(it) }
         }
     }
 }
