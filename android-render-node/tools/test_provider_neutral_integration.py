@@ -334,7 +334,7 @@ checks["image failure reports preserve durable parameter diagnostics"] = (
 checks["pending image candidates are resumed before any new discovery request"] = (
     "if (savedPendingCandidates.isEmpty())" in image
     and "var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates" in image
-    and image.indexOf("if (savedPendingCandidates.isEmpty())") < image.indexOf("var candidates = if (savedPendingCandidates.isNotEmpty())")
+    and image.index("if (savedPendingCandidates.isEmpty())") < image.index("var candidates = if (savedPendingCandidates.isNotEmpty())")
 )
 checks["compact image license and skip counters are derived from per-source outcomes"] = all(token in activity for token in (
     "val imageLicenseReviewOpen = imageOutcomeItems.count",
