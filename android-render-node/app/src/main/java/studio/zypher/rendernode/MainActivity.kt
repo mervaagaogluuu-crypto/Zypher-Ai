@@ -20,6 +20,7 @@ import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
@@ -387,6 +388,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
+        showZypherIntro()
         val filter = android.content.IntentFilter().apply {
             addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
             addAction("studio.zypher.rendernode.action.BENCHMARK_RESULT")
@@ -403,6 +405,16 @@ class MainActivity : Activity() {
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
         refreshOnDeviceStatus()
+    }
+
+    private fun showZypherIntro() {
+        val decor = window.decorView as? ViewGroup ?: return
+        lateinit var intro: ZypherIntroView
+        intro = ZypherIntroView(this) { decor.removeView(intro) }
+        decor.addView(intro, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
     }
 
     override fun onResume() {
