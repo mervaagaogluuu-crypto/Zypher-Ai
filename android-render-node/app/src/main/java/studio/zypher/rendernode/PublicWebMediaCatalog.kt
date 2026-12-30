@@ -1158,6 +1158,12 @@ internal object PublicWebMediaCatalog {
                     message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
                 if (terminalSourcePage) {
                     visited += pageUrl
+                    if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
+                        message.contains("HTTP 404") || message.contains("HTTP 410")) {
+                        if (policySkips.size < 100) {
+                            policySkips += "$pageUrl: Quellserver verweigert oder beendet den Abruf ($message); wird nicht erneut versucht"
+                        }
+                    }
                 } else {
                     errors += "$pageUrl: $message"
                 }
@@ -1665,16 +1671,20 @@ internal object PublicWebMediaCatalog {
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
                 val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
                 if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.contains("json") || mime.startsWith("text/"))) return null
-                if (connection.contentLengthLong > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
-                val output = ByteArrayOutputStream()
+                // Parse a bounded prefix instead of discarding an otherwise useful page
+                // solely because its declared or streamed body exceeds the parser budget.
+                // The connection is still closed immediately after MAX_PAGE_BYTES.
+                val output = ByteArrayOutputStream(minOf(connection.contentLengthLong
+                    .takeIf { it > 0L && it <= MAX_PAGE_BYTES }?.toInt() ?: 32_768, MAX_PAGE_BYTES))
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(8192)
-                    while (true) {
+                    while (output.size() < MAX_PAGE_BYTES) {
                         if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (output.size() + count > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
-                        output.write(buffer, 0, count)
+                        val writable = minOf(count, MAX_PAGE_BYTES - output.size())
+                        if (writable > 0) output.write(buffer, 0, writable)
+                        if (writable < count) break
                     }
                 }
                 return output.toString("UTF-8")
