@@ -141,6 +141,12 @@ checks = {
         'mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"',
         '!mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"',
     )),
+    "empty image bootstrap retries within the selected deadline instead of ending early": all(x in IMAGE for x in (
+        "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
+        "if (!waitForDiscoveryRetry(5_000L)) break",
+        "if (!waitForDiscoveryRetry(retryDelay)) break",
+        "discovery.bootstrapRequired || discovery.rateLimited",
+    )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
     "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
         "allDiscoveryMediaTypeSkips",
         '"discoveryMediaTypeSkips"',
