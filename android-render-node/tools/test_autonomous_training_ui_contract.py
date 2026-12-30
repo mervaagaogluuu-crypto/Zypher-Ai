@@ -184,7 +184,12 @@ print("Current independent training UI/stop/cleanup contract: PASS")
 assert "private fun stopRequested(): Boolean" in image_service
 assert 'workerState in setOf("stopping", "cancelling")' in image_service
 assert 'unified.getString("run_id", "") == runId && unified.getBoolean("stop_requested", false)' in image_service
-assert 'shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }' in image_service
+# Discovery and active image transfer observe manual cancellation only.
+# The deadline is checked before starting each candidate, allowing an in-flight image
+# download and its on-device processing to finish before the worker exits normally.
+assert 'shouldStop = { stopRequested() }' in image_service
+assert 'shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }' not in image_service
+assert 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||' in image_service
 
 # Completed image metrics come from the matching final report, not reset live counters.
 assert 'val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")' in activity
