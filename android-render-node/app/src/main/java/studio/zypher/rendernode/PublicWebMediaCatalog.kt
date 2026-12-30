@@ -1157,10 +1157,9 @@ internal object PublicWebMediaCatalog {
                     // must not remain at the head of the durable frontier forever.
                     visited += pageUrl
                 }
+                // A throttled page stays durable but is cooled down so other hosts can run.
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
-                    // Do not let one throttled host monopolize pageBudget=1 crawls.
-                    // Keep the URL durable, but cool it down while other sources run.
                     rateLimitedPages.put(pageUrl, System.currentTimeMillis() + 15L * 60L * 1000L)
                     continue
                 }
