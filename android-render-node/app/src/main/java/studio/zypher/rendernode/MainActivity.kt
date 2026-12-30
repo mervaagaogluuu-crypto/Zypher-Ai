@@ -644,14 +644,24 @@ class MainActivity : Activity() {
             imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
             imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
         }
-        val imageTrainingSteps = image.getLong("live_training_steps", imageReport.optLong("trainingSteps", image.getLong("training_steps", 0L)))
-        val imageOptimizerUpdates = image.getLong("live_optimizer_updates", imageReport.optLong("optimizerUpdates", 0L))
+        val imageRunActive = image.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")
+        val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")
+        val imageTrainingSteps = if (imageRunActive) {
+            image.getLong("live_training_steps", 0L)
+        } else if (imageReportMatchesRun) {
+            imageReport.optLong("trainingSteps", image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L)))
+        } else {
+            image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L))
+        }
+        val imageOptimizerUpdates = if (imageRunActive) image.getLong("live_optimizer_updates", 0L)
+            else if (imageReportMatchesRun) imageReport.optLong("optimizerUpdates", image.getLong("live_optimizer_updates", 0L))
+            else image.getLong("live_optimizer_updates", 0L)
         val imageLiveParameterCount = image.getInt("live_parameter_count", imageParameterCount)
         val imageLiveChangedParameters = image.getInt("live_changed_parameters", imageChangedParameters)
         val currentImageTrainingSteps = image.getLong("current_image_training_steps", 0L)
         val currentImageChangedParameters = image.getInt("current_image_changed_parameters", 0)
-        val imageTrainingExamples = imageReport.optInt("imagesProcessed", imageFiles)
-        val imageCheckpointReload = if (imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
+        val imageTrainingExamples = if (imageReportMatchesRun) imageReport.optInt("imagesProcessed", imageFiles) else imageFiles
+        val imageCheckpointReload = if (imageReportMatchesRun && imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
         val imageTempFilesDeleted = image.getInt("run_temp_files_deleted", image.getInt("last_cleanup_files", 0))
         val imageTempBytesFreed = image.getLong("run_temp_bytes_freed", image.getLong("last_cleanup_bytes", 0L))
         val currentImageStatus = image.getString("current_image_download_status", "idle").orEmpty()
@@ -1141,7 +1151,7 @@ class MainActivity : Activity() {
             }
             val learned = when {
                 isResearch -> researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))
-                isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
+                isImage -> report.optInt("imagesProcessed", report.optInt("images_processed", prefs.getInt("images_processed", 0)))
                 else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
             }
             val skipped = when {
