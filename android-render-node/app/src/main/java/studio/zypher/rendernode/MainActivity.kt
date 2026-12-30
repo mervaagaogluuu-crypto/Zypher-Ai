@@ -398,7 +398,7 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
-        ResearchEngine.recoverInterruptedReports(this, filesDir)
+        worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
