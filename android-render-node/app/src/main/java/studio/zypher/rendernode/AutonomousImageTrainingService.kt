@@ -25,7 +25,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Autonomous public-web image ingestion with provenance-only license metadata and on-device prototype training. */
+/** Autonomous public-web image ingestion with fail-closed license review and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
     private data class ImageDownloadResult(
         val httpStatus: Int,
@@ -320,6 +320,28 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("skipCategory", "license_restricted_permanent")
                         .put("downloadStatus", "not_started")
                         .put("reason", "Explizite Lizenz-/Nutzungsbedingungen schließen Zyphers vorgesehene Nutzung aus; Medien-URL dauerhaft ausgeschlossen"))
+                    publishProgress(index)
+                    continue
+                }
+                if (!PublicWebMediaCatalog.isImageLicenseApprovedForTraining(licenseDecision)) {
+                    // Unknown, ambiguous and ShareAlike metadata is not training clearance.
+                    // Keep the candidate visible for later review, but do not download or train it.
+                    skipped++
+                    licenseReviewOpen++
+                    reports.put(JSONObject()
+                        .put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
+                        .put("license", license)
+                        .put("licenseUrl", normalizedLicenseUrl)
+                        .put("usageTerms", usageTerms)
+                        .put("copyrighted", copyrighted)
+                        .put("licenseReviewStatus", "open")
+                        .put("licenseDecision", licenseDecision)
+                        .put("skipCategory", "license_review_open")
+                        .put("downloadStatus", "not_started")
+                        .put("reason", "Lizenz/Nutzungsrechte nicht eindeutig für das Training freigegeben; Quelle bleibt zur Prüfung offen"))
                     publishProgress(index)
                     continue
                 }
