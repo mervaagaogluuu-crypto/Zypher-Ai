@@ -55,6 +55,19 @@ class ImageDownloadPolicyTest {
     }
 
     @Test
+    fun extractedImageWithArchiveProvenanceIsNotRecursivelyTreatedAsArchive() {
+        assertFalse(ImageDownloadPolicy.shouldExtractArchive(
+            "/cache/archive-image-0.tmp",
+            "https://www.texturecan.com/downloads/metal_0084.zip#archive-entry=metal_0084_ao_1k.jpg",
+            "image/jpeg", "", false
+        ))
+        assertTrue(ImageDownloadPolicy.shouldExtractArchive(
+            null, "https://cdn.example.org/metal_0084.zip",
+            "application/octet-stream", "", false
+        ))
+    }
+
+    @Test
     fun archiveMagicBytesAreRecognized() {
         assertTrue(ImageDownloadPolicy.isArchiveSignature(
             byteArrayOf(0x50, 0x4b, 0x03, 0x04), 4
