@@ -33,7 +33,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
     private data class Node(val x: Float, val y: Float, val depth: Float)
 
     private val startedAt = SystemClock.uptimeMillis()
-    private val durationMs = 5_200L
+    private val durationMs = 8_600L
     private val background = Color.rgb(5, 7, 16)
     private val violet = Color.rgb(142, 82, 255)
     private val electric = Color.rgb(190, 130, 255)
@@ -77,7 +77,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         val cx = w * 0.5f
         val cy = h * 0.445f
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
             textSize = scale * 0.145f
             textAlign = Paint.Align.LEFT
         }
@@ -169,6 +169,32 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         val cy = h * 0.445f
         canvas.drawColor(background)
 
+        // Matrix rain fades as the custom wordmark resolves from the code.
+        val matrixFade = (1f - smooth((t - 0.19f) / 0.13f)).coerceIn(0f, 1f)
+        if (matrixFade > 0f) {
+            val glyphs = "01アイウエオカキクケコサシスセソ"
+            val columns = (w / max(15f, scale * 0.035f)).toInt().coerceIn(12, 42)
+            paint.style = Paint.Style.FILL
+            paint.typeface = Typeface.create("monospace", Typeface.BOLD)
+            paint.textSize = max(10f, scale * 0.018f)
+            for (column in 0 until columns) {
+                val x = w * (column + 0.5f) / columns
+                val stream = (elapsed * (0.00030f + (column % 5) * 0.000035f) + column * 0.173f) % 1.22f
+                for (row in 0 until 13) {
+                    val y = (stream * h) - row * paint.textSize * 1.35f
+                    if (y < -paint.textSize || y > h + paint.textSize) continue
+                    val glyphIndex = (column * 7 + row * 11 + (elapsed / 170L).toInt()) % glyphs.length
+                    paint.color = if ((column + row) % 7 == 0) ice else violet
+                    paint.alpha = (matrixFade * (18 + (12 - row).coerceAtLeast(0) * 7)).toInt().coerceIn(0, 150)
+                    canvas.drawText(glyphs[glyphIndex].toString(), x, y, paint)
+                }
+            }
+        }
+
+        // Push the camera into the red neural core before the real dashboard opens.
+        canvas.save()
+        canvas.scale(cameraZoom, cameraZoom, cx, cy)
+
         // Holographic reticle and rotating segmented orbital rings.
         val orbit = elapsed * 0.00019f
         paint.style = Paint.Style.STROKE
@@ -200,15 +226,17 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         paint.strokeWidth = max(1f, scale * 0.001f)
         canvas.drawLine(w * 0.12f, scanY, w * 0.88f, scanY, paint)
 
-        val titleReveal = smooth((t - 0.025f) / 0.19f)
-        val morph = smooth((t - 0.39f) / 0.34f)
-        val networkReveal = smooth((t - 0.59f) / 0.24f)
+        val titleReveal = smooth((t - 0.12f) / 0.18f)
+        val morph = smooth((t - 0.32f) / 0.20f)
+        val networkReveal = smooth((t - 0.48f) / 0.25f)
+        val redCoreReveal = smooth((t - 0.68f) / 0.18f)
+        val cameraZoom = 1f + smooth((t - 0.88f) / 0.12f) * 10.5f
 
         // Wordmark glows, then fades as its actual letter contours become particles.
         if (morph < 0.995f) {
             val titleAlpha = (255f * titleReveal * (1f - morph * 0.96f)).toInt().coerceIn(0, 255)
             paint.style = Paint.Style.FILL
-            paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            paint.typeface = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = scale * 0.145f
             paint.color = violet
@@ -248,6 +276,8 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         // A volumetric neural mesh assembles around a bright central synapse.
         if (networkReveal > 0f) {
             val pulse = 0.5f + 0.5f * sin(elapsed * 0.0042f)
+            canvas.save()
+            canvas.rotate(elapsed * 0.012f * networkReveal, cx, cy)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = max(1f, scale * 0.00135f)
             for (i in nodes.indices) {
@@ -278,34 +308,33 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
                 }
             }
 
-            // Central core: concentric energy rings and a breathing violet nucleus.
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = max(1.5f, scale * 0.0022f)
-            paint.color = ice
-            paint.alpha = (100f + 110f * pulse).toInt()
-            val coreRadius = scale * (0.018f + pulse * 0.006f)
-            canvas.drawCircle(cx, cy, coreRadius, paint)
-            paint.color = violet
-            paint.alpha = 115
-            canvas.drawCircle(cx, cy, coreRadius * 1.8f, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = white
-            paint.alpha = 255
-            canvas.drawCircle(cx, cy, coreRadius * 0.42f, paint)
+            canvas.restore()
+
+            // The nucleus ignites red, then expands into the final camera push.
+            if (redCoreReveal > 0f) {
+                val corePulse = 0.82f + 0.18f * sin(elapsed * 0.006f)
+                val coreRadius = scale * (0.026f + redCoreReveal * 0.035f) * corePulse
+                paint.style = Paint.Style.FILL
+                paint.color = Color.rgb(255, 24, 48)
+                paint.alpha = (45f + 105f * redCoreReveal).toInt()
+                canvas.drawCircle(cx, cy, coreRadius * 4.2f, paint)
+                paint.color = Color.rgb(255, 35, 54)
+                paint.alpha = (80f + 130f * redCoreReveal).toInt()
+                canvas.drawCircle(cx, cy, coreRadius * 2.1f, paint)
+                paint.color = Color.rgb(255, 72, 82)
+                paint.alpha = 255
+                canvas.drawCircle(cx, cy, coreRadius, paint)
+                paint.color = Color.rgb(255, 235, 230)
+                canvas.drawCircle(cx, cy, coreRadius * 0.38f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = max(1.5f, scale * 0.0028f)
+                paint.color = Color.rgb(255, 65, 78)
+                paint.alpha = (100f + 150f * redCoreReveal).toInt()
+                canvas.drawCircle(cx, cy, coreRadius * 2.75f, paint)
+            }
         }
 
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        paint.textSize = scale * 0.021f
-        paint.color = ice
-        paint.alpha = (185f * networkReveal).toInt()
-        canvas.drawText("NEURAL CORE SYNCHRONIZED", cx, h * 0.765f, paint)
-        paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        paint.textSize = scale * 0.013f
-        paint.color = violet
-        paint.alpha = (125f * networkReveal).toInt()
-        canvas.drawText("ZAI / ON-DEVICE INTELLIGENCE", cx, h * 0.795f, paint)
+        canvas.restore()
 
         if (t >= 1f) {
             if (!finishPosted) {
