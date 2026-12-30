@@ -1845,7 +1845,7 @@ internal object PublicWebMediaCatalog {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", CONTACT_AGENT)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9")
+                setRequestProperty("Accept", "application/json,text/html,application/xhtml+xml,application/xml;q=0.9")
                 setRequestProperty("Accept-Encoding", "identity")
             }
             trackActiveConnection(connection)
