@@ -138,6 +138,8 @@ internal object PublicWebMediaCatalog {
     private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
+    private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
+    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 8
 
     /**
      * Discover independent SearXNG search instances from the public live-status
@@ -160,7 +162,7 @@ internal object PublicWebMediaCatalog {
         val instances = runCatching { JSONObject(body).optJSONObject("instances") }.getOrNull() ?: return
         var discovered = 0
         val keys = instances.keys()
-        while (keys.hasNext() && !shouldStop()) {
+        while (keys.hasNext() && !shouldStop() && discovered < MAX_DIRECTORY_SEARCH_PROVIDERS) {
             val instanceUrl = keys.next()
             val item = instances.optJSONObject(instanceUrl) ?: continue
             val http = item.optJSONObject("http") ?: continue
@@ -184,8 +186,13 @@ internal object PublicWebMediaCatalog {
         SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}")
     )
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
+        // Built-in providers must stay ahead of directory-discovered SearXNG hosts.
+        // Older state files may contain hundreds of SearXNG instances; loading them
+        // first starved DuckDuckGo/Bing/Google/Brave/Mojeek for entire short runs.
         val result = linkedMapOf<String, SearchProvider>()
+        defaultSearchProviders().forEach { result[it.id] = it }
         val saved = state.optJSONArray("searchProviders") ?: JSONArray()
+        var supplementalCount = 0
         for (i in 0 until saved.length()) {
             val item = saved.optJSONObject(i) ?: continue
             val template = item.optString("template")
@@ -194,12 +201,23 @@ internal object PublicWebMediaCatalog {
                 .replace("{language}", "en").replace("{inputEncoding}", "UTF-8").replace("{outputEncoding}", "UTF-8")
             if (template.contains("{searchTerms}") && normalizePublicUrl(probe) != null) {
                 val id = item.optString("id", "opensearch-$i")
-                result[id] = SearchProvider(id, template, item.optString("descriptorUrl"))
+                if (id !in result && supplementalCount < MAX_DIRECTORY_SEARCH_PROVIDERS) {
+                    result[id] = SearchProvider(id, template, item.optString("descriptorUrl"))
+                    supplementalCount++
+                }
             }
         }
-        defaultSearchProviders().forEach { result.putIfAbsent(it.id, it) }
         return result.values.toMutableList()
     }
+
+    internal fun searchProviderCooldownMs(reason: String): Long? = when {
+        reason.contains("robots.txt", ignoreCase = true) -> SEARCH_PROVIDER_POLICY_COOLDOWN_MS
+        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) -> 15L * 60L * 1000L
+        else -> null
+    }
+
+    internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
+        linkedSetOf<String>().apply { fresh.forEach { add(it) }; existing.forEach { add(it) } }.toList()
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
@@ -430,7 +448,7 @@ internal object PublicWebMediaCatalog {
                 failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
                 history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
                     .put("timestampEpochMs", now).put("status", "error").put("error", failure))
-                if (failure.contains("429") || failure.contains("503")) cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)
+                searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }
             }
             cursor++
             save()
@@ -946,7 +964,11 @@ internal object PublicWebMediaCatalog {
                 searchProfile = kind,
                 shouldStop = shouldStop
             )
-            bootstrap.urls.forEach { frontier.add(it) }
+            if (bootstrap.urls.isNotEmpty()) {
+                val prioritized = prioritizeBootstrapFrontier(frontier.toList(), bootstrap.urls)
+                frontier.clear()
+                frontier.addAll(prioritized)
+            }
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             if (bootstrap.error.isNotBlank()) errors += bootstrap.error
