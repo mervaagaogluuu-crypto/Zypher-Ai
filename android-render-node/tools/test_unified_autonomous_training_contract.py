@@ -213,10 +213,12 @@ def main() -> None:
     ), "night/manual coordinator integration")
     require(IMAGE, (
         "coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
-        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
-        "Graceful stop: once this image download starts",
+        "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
+        "Lauf wird sofort abgebrochen · aktiver Download und Verarbeitung werden beendet",
         "networkDiagnostics(allowMobile)",
-    ), "image runtime and graceful manual stop")
+    ), "image runtime and immediate manual stop")
+    assert "Graceful stop: once this image download starts" not in IMAGE, "manual stop must not drain the active image download"
+    assert "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen" not in IMAGE, "manual stop must not finish the active image"
     require(VIDEO, (
         "durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
         "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs",
