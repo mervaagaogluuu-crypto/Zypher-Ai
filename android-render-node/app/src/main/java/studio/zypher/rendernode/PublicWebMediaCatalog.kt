@@ -1459,9 +1459,6 @@ internal object PublicWebMediaCatalog {
             "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
             "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0"
         ).any { evidence.contains(it) }
-            "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
-            "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0"
-        ).any { evidence.contains(it) }
         val knownPermissive = explicitCcBy || listOf(
             "cc0", "public domain", "creativecommons.org/publicdomain/zero/",
             "creativecommons.org/licenses/by/"
