@@ -96,8 +96,8 @@ def main() -> None:
         "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
         "val download = downloadImage(",
-        "shouldStop = { cancelled.get() },",
-        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
+        "shouldStop = { stopRequested() },",
+        "Manual cancellation immediately disconnects the active image request",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
@@ -143,7 +143,7 @@ def main() -> None:
     stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
-    assert "thread?.interrupt()" not in stop_block and "activeConnection?.disconnect()" not in stop_block, "manual stop must not destroy active image work"
+    assert "thread?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
