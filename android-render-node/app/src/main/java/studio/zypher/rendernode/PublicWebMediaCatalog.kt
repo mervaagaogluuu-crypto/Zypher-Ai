@@ -1307,8 +1307,13 @@ internal object PublicWebMediaCatalog {
             .let(::decodeHtml).replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(400)
         val creator = meta(html, "author", "dc.creator", "article:author", "creator").let(::decodeHtml).take(500)
         val copyright = meta(html, "copyrighted", "dc.rights.copyrighted").let(::decodeHtml)
-        val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright", "og:license", "dc.rights.license", "dcterms.license")
-        val licenseLink = extractLicenseLink(html).orEmpty()
+        // Wikimedia Commons exposes file-level rights in its visible license template,
+        // not consistently in HTML meta tags or Schema.org JSON-LD. Read only the
+        // dedicated license template block; never infer rights from surrounding prose.
+        val wikimediaLicense = extractWikimediaLicenseEvidence(pageUrl, html)
+        val licenseMeta = meta(html, "license", "dc.rights", "rights", "og:license", "dc.rights.license", "dcterms.license")
+            .ifBlank { wikimediaLicense.name }
+        val licenseLink = extractLicenseLink(html).orEmpty().ifBlank { wikimediaLicense.url }
         val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
@@ -1537,6 +1542,48 @@ internal object PublicWebMediaCatalog {
         decision == "permissive_metadata"
 
     /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
+    internal data class LicenseEvidence(val name: String = "", val url: String = "")
+
+    /**
+     * Extract the explicit license shown in Wikimedia Commons' machine-readable
+     * license template. A file page can expose og:image while leaving the rights
+     * only in licensetpl_short/licensetpl_link markup, which otherwise became
+     * review_open despite an explicit CC BY or CC0 grant.
+     */
+    internal fun extractWikimediaLicenseEvidence(pageUrl: String, html: String): LicenseEvidence {
+        val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return LicenseEvidence()
+        if (!uri.host.equals("commons.wikimedia.org", ignoreCase = true)) return LicenseEvidence()
+        val isFilePage = uri.path.startsWith("/wiki/File:", ignoreCase = true) ||
+            (uri.path == "/w/index.php" && uri.rawQuery.orEmpty().contains("title=File:", ignoreCase = true))
+        if (!isFilePage) return LicenseEvidence()
+
+        val marker = Regex("""(?is)class\\s*=\\s*["'][^"']*\\blicensetpl_short\\b[^"']*["']""").find(html)
+            ?: return LicenseEvidence()
+        val tableStart = html.lastIndexOf("<table", marker.range.first, ignoreCase = true)
+        val tableEnd = if (tableStart >= 0) html.indexOf("</table>", marker.range.last + 1, ignoreCase = true) else -1
+        val block = if (tableStart >= 0 && tableEnd > marker.range.last) {
+            html.substring(tableStart, tableEnd + "</table>".length)
+        } else {
+            html.substring(marker.range.first, (marker.range.last + 2400).coerceAtMost(html.length))
+        }
+        val shortTag = Regex("""(?is)<([a-z0-9]+)\\b(?=[^>]*class\\s*=\\s*["'][^"']*\\blicensetpl_short\\b[^"']*["'])[^>]*>(.*?)</\\1>""")
+            .find(block)
+        val name = shortTag?.groupValues?.getOrNull(2)?.let(::decodeHtml)
+            ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val link = Regex("""(?is)<a\\b(?=[^>]*class\\s*=\\s*["'][^"']*\\blicensetpl_link\\b[^"']*["'])[^>]*href\\s*=\\s*["']([^"']+)["'][^>]*>""")
+            .find(block)?.groupValues?.getOrNull(1).orEmpty()
+        val safeLicenseUrl = link.takeIf {
+            val licenseUri = runCatching { URI(it) }.getOrNull()
+            licenseUri?.scheme.equals("https", true) &&
+                licenseUri?.host.equals("creativecommons.org", true) &&
+                (licenseUri?.path.orEmpty().startsWith("/licenses/by/") ||
+                    licenseUri?.path.orEmpty().startsWith("/licenses/by-sa/") ||
+                    licenseUri?.path.orEmpty().startsWith("/publicdomain/zero/") ||
+                    licenseUri?.path.orEmpty().startsWith("/publicdomain/mark/"))
+        }.orEmpty()
+        return LicenseEvidence(name, safeLicenseUrl)
+    }
+
     internal fun imageLicenseDecision(
         license: String,
         licenseUrl: String,
