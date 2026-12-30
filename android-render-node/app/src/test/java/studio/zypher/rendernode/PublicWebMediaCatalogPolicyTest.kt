@@ -510,13 +510,16 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun institutionApiSeedsPrioritizeOnlyDocumentedPublicDomainAndCc0Sources() {
+    fun institutionApiSeedsPrioritizeBoundedMuseumQueriesBeforeOpenverseFallback() {
         val urls = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
-        assertEquals(24, urls.size)
-        assertTrue(urls.any { PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(it) })
-        assertTrue(urls.any { PublicWebMediaCatalog.isArtInstituteApiSearchUrl(it) })
+        assertEquals(10, urls.size)
+        assertTrue(PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(urls[0]))
+        assertTrue(PublicWebMediaCatalog.isArtInstituteApiSearchUrl(urls[1]))
         assertTrue(urls.all { it.startsWith("https://") })
-        assertTrue(urls.take(8).all { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) })
+        assertTrue(urls.drop(2).all { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) })
+        assertTrue(urls[0].contains("cc0=1"))
+        assertTrue(urls[0].contains("randomize=1"))
+        assertTrue(urls[1].contains("is_public_domain"))
         assertFalse(urls.any { it.contains("commons.wikimedia.org/w/api.php") })
     }
 
