@@ -108,18 +108,20 @@ internal class OnDeviceImageTrainingEngine(
     fun train(
         bitmap: Bitmap,
         epochs: Int = 12,
-        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): Report {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
         require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
-        return trainFeatures(extractFeatures(bitmap), epochs, onProgress)
+        return trainFeatures(extractFeatures(bitmap, shouldStop), epochs, onProgress, shouldStop)
     }
 
     /** Reuses the same existing 64-feature trainable model for non-image feature vectors. */
     fun trainFeatures(
         target: FloatArray,
         epochs: Int = 4,
-        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): Report {
         require(target.size == FEATURES && target.all { it.isFinite() && it in -1f..1f }) {
             "Trainingsmerkmale müssen aus 64 endlichen Werten im Bereich [-1, 1] bestehen."
@@ -130,11 +132,18 @@ internal class OnDeviceImageTrainingEngine(
         val beforeWeights = weights.clone()
         val beforeBias = bias.clone()
         val beforeLoss = loss(target)
+        val beforeBias = bias.clone()
         var changed = 0
+        fun checkStop() {
+            if (shouldStop()) throw InterruptedException("Bildtraining durch manuellen Abbruch sofort beendet.")
+        }
+        try {
         repeat(epochs) {
+            checkStop()
             val gradients = FloatArray(weights.size + bias.size)
             var cursor = 0
             for (row in 0 until FEATURES) {
+                checkStop()
                 val base = row * FEATURES
                 var activation = bias[row]
                 for (column in 0 until FEATURES) activation += weights[base + column] * target[column]
@@ -160,6 +169,7 @@ internal class OnDeviceImageTrainingEngine(
             for (index in bias.indices) if (bias[index] != beforeBias[index]) changed++
             onProgress?.invoke(trainingSteps, optimizerUpdates, changed, weights.size + bias.size)
         }
+        checkStop()
         val afterHash = modelHash()
         for (i in weights.indices) if (weights[i] != beforeWeights[i]) changed++
         for (i in bias.indices) if (bias[i] != beforeBias[i]) changed++
@@ -187,6 +197,13 @@ internal class OnDeviceImageTrainingEngine(
             checkpointReloadVerified = verified,
             scope = trainingScope
         )
+        } catch (error: Throwable) {
+            if (error is InterruptedException || shouldStop()) {
+                beforeWeights.copyInto(weights)
+                beforeBias.copyInto(bias)
+            }
+            throw error
+        }
     }
 
     private fun initialize() {
@@ -195,9 +212,10 @@ internal class OnDeviceImageTrainingEngine(
         bias.fill(0f)
     }
 
-    private fun extractFeatures(bitmap: Bitmap): FloatArray {
+    private fun extractFeatures(bitmap: Bitmap, shouldStop: () -> Boolean): FloatArray {
         val result = FloatArray(FEATURES)
         for (gy in 0 until SIDE) for (gx in 0 until SIDE) {
+            if (shouldStop()) throw InterruptedException("Bildanalyse durch manuellen Abbruch sofort beendet.")
             val left = gx * bitmap.width / SIDE
             val right = (((gx + 1) * bitmap.width) / SIDE).coerceAtLeast(left + 1)
             val top = gy * bitmap.height / SIDE
