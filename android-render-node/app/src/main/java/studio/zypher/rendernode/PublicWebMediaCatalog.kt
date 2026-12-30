@@ -1410,7 +1410,7 @@ internal object PublicWebMediaCatalog {
         if (restricted) return "explicitly_restricted"
         val knownPermissive = listOf(
             "cc0", "public domain", "creativecommons.org/publicdomain/zero/",
-            "creativecommons.org/licenses/by/", "creativecommons.org/licenses/by-sa/"
+            "creativecommons.org/licenses/by/"
         ).any { evidence.contains(it) }
         if (knownPermissive) return "permissive_metadata"
         // A copyright marker by itself is not a license restriction. Keep it open for review.
