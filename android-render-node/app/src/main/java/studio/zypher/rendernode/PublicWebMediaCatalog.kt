@@ -485,11 +485,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 5) {
-            // Prioritize license-bearing source collections before general visual queries.
-            // Preserve search history and provenance, but clear stale pending queries and
-            // frontier state so the rights-first probes are searched first.
-            state.put("imageDiscoveryProfileVersion", 5)
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 6) {
+            // Reset the prior robots-blocked Wikimedia API frontier and put the new,
+            // robots-aware Openverse license-filtered searches first.
+            // Preserve prior search history and provenance, but clear stale pending URLs.
+            state.put("imageDiscoveryProfileVersion", 6)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
