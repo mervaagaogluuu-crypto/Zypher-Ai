@@ -202,19 +202,28 @@ internal class AutonomousImageTrainingService : Service() {
             val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
             val allDiscoveryMediaTypeSkips = linkedSetOf<String>().apply { addAll(discovery.mediaTypeSkips) }
             var anyRateLimited = discovery.rateLimited
+            fun waitForDiscoveryRetry(delayMs: Long): Boolean {
+                val retryDeadline = minOf(deadline, android.os.SystemClock.elapsedRealtime() + delayMs)
+                while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < retryDeadline) {
+                    val remaining = (retryDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+                    try {
+                        Thread.sleep(minOf(1_000L, remaining))
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return false
+                    }
+                }
+                return !stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline
+            }
             while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
-                    if (discovery.bootstrapRequired) break
                     if (discovery.rateLimited) {
-                        repeat(30) {
-                            if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
-                            try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
-                                Thread.currentThread().interrupt()
-                                return@repeat
-                            }
-                        }
-                        continue
+                        if (!waitForDiscoveryRetry(30_000L)) break
+                    } else if (discovery.bootstrapRequired) {
+                        // An empty/temporarily unavailable search bootstrap is not
+                        // permission to end a six-hour run after its first failed query.
+                        if (!waitForDiscoveryRetry(5_000L)) break
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
@@ -228,15 +237,9 @@ internal class AutonomousImageTrainingService : Service() {
                     totalDiscoveryLinks += discovery.linksQueued
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
-                    if (candidates.isEmpty() && discovery.bootstrapRequired) break
-                    if (candidates.isEmpty() && discovery.rateLimited) {
-                        repeat(30) {
-                            if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline) return@repeat
-                            try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
-                                Thread.currentThread().interrupt()
-                                return@repeat
-                            }
-                        }
+                    if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) {
+                        val retryDelay = if (discovery.rateLimited) 30_000L else 5_000L
+                        if (!waitForDiscoveryRetry(retryDelay)) break
                         continue
                     }
                     // An empty exhausted frontier is not the end of the run: the next
