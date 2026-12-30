@@ -122,6 +122,25 @@ internal class AutonomousImageTrainingService : Service() {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
+        val workerThread = Thread.currentThread()
+        // Enforce the selected runtime even if a remote server stalls during a blocking read.
+        // At the deadline, close only this worker's active public requests; the normal
+        // deadline path then records the current source for the next run.
+        val deadlineWatcher = Thread({
+            while (active && !stopRequested() && !deadlineReached()) {
+                try {
+                    Thread.sleep((deadline - android.os.SystemClock.elapsedRealtime()).coerceIn(1L, 250L))
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            if (active && !stopRequested() && deadlineReached()) {
+                activeConnection?.disconnect()
+                PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)
+            }
+        }, "ZypherImageDeadline")
+        deadlineWatcher.isDaemon = true
+        deadlineWatcher.start()
         var retryCurrentCandidateAtDeadline = false
         var processed = 0
         var skipped = 0
