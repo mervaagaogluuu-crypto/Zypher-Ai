@@ -195,6 +195,7 @@ internal class AutonomousImageTrainingService : Service() {
             var lastFrontierRemaining = discovery.remainingFrontier
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
             val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
+            val allDiscoveryMediaTypeSkips = linkedSetOf<String>().apply { addAll(discovery.mediaTypeSkips) }
             var anyRateLimited = discovery.rateLimited
             while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
@@ -215,6 +216,7 @@ internal class AutonomousImageTrainingService : Service() {
                         shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
+                    allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
                     candidates = discovery.candidates
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
@@ -352,7 +354,13 @@ internal class AutonomousImageTrainingService : Service() {
                         shouldStop = { stopRequested() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
-                            imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
+                            imageDownloadStatus = when {
+                                status !in 200..299 -> "http_error"
+                                mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"
+                                mime.isNotBlank() && mime !in setOf("application/octet-stream", "binary/octet-stream") &&
+                                    !mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"
+                                else -> "downloading"
+                            }
                             imageMime = mime
                             imageHttpMime = mime
                             imageExpectedBytes = expected
@@ -645,6 +653,19 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val skipReasonCounts = JSONObject()
             val failureTypeCounts = JSONObject()
+            val policySkipUrls = linkedSetOf<String>()
+            fun addPolicySkipUrl(raw: String) {
+                val url = Regex("""https?://[^\\s]+""").find(raw)?.value
+                    ?.trimEnd('.', ',', ':', ';', ')', ']')
+                if (!url.isNullOrBlank()) policySkipUrls += url
+            }
+            allDiscoveryPolicySkips.forEach(::addPolicySkipUrl)
+            for (index in 0 until reports.length()) {
+                val item = reports.optJSONObject(index) ?: continue
+                if (item.optString("skipCategory") == "robots_disallowed") {
+                    addPolicySkipUrl(item.optString("mediaUrl").ifBlank { item.optString("sourcePage") })
+                }
+            }
             for (index in 0 until reports.length()) {
                 val item = reports.optJSONObject(index) ?: continue
                 when (item.optString("outcome")) {
@@ -668,7 +689,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })
                 .put("discoveryPolicySkips", JSONArray().apply { allDiscoveryPolicySkips.forEach { put(it) } })
                 .put("discoveryPolicySkipCount", allDiscoveryPolicySkips.size)
-                .put("policySkipCount", allDiscoveryPolicySkips.size + skipReasonCounts.optInt("robots_disallowed", 0))
+                .put("policySkipCount", policySkipUrls.size)
+                .put("discoveryMediaTypeSkips", JSONArray().apply { allDiscoveryMediaTypeSkips.forEach { put(it) } })
+                .put("discoveryMediaTypeSkipCount", allDiscoveryMediaTypeSkips.size)
                 .put("bootstrapSearchHistory", bootstrapHistory)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
