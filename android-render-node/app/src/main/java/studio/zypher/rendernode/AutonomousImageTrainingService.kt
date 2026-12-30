@@ -154,6 +154,11 @@ internal class AutonomousImageTrainingService : Service() {
         var trainingEligibleSources = 0
         var licenseReviewOpen = 0
         var licenseRestrictedSources = 0
+        var archiveFilesDownloaded = 0
+        var archiveEntriesInspected = 0
+        var archiveEntriesSkipped = 0
+        var archiveExpandedBytes = 0L
+        val archiveSkipReasons = linkedMapOf<String, Int>()
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
@@ -293,7 +298,7 @@ internal class AutonomousImageTrainingService : Service() {
                     // An empty exhausted frontier is not the end of the run: the next
                     // pass asks the persisted search cursor for another query batch.
                 }
-                val currentCandidates = candidates
+                val currentCandidates = candidates.toMutableList()
                 prefs.edit()
                     .putInt("images_candidates_found", totalCandidatesFound)
                     .putInt("images_discovery_pages_visited", totalDiscoveryPages)
@@ -311,10 +316,13 @@ internal class AutonomousImageTrainingService : Service() {
                         .putInt("images_failed", failures).apply()
                 }
                 var nextCandidateIndex = 0
-                for ((index, page) in currentCandidates.withIndex()) {
+                var index = 0
+                while (index < currentCandidates.size) {
+                val page = currentCandidates[index]
+                index++
                 if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
-                nextCandidateIndex = index + 1
+                nextCandidateIndex = index
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) {
                     attemptedUrls.add(imageCandidateKey(page))
@@ -451,7 +459,11 @@ internal class AutonomousImageTrainingService : Service() {
                     val perFileLimit = ImageDownloadPolicy.perFileLimitBytes(duration)
                     var lastProgressPercent = -2
                     var lastProgressAt = 0L
-                    val download = downloadImage(
+                    val localImagePath = info.optString("localFilePath").takeIf { it.isNotBlank() }
+                    val download = if (localImagePath != null) {
+                        File(localImagePath).copyTo(temp, overwrite = true)
+                        ImageDownloadResult(200, info.optString("mime"), temp.length(), temp.length(), imageUrl)
+                    } else downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
                         shouldStop = { stopRequested() || deadlineReached() },
@@ -491,6 +503,63 @@ internal class AutonomousImageTrainingService : Service() {
                     imageMime = download.contentType
                     imageHttpMime = download.contentType
                     imageDownloadStatus = "downloaded"
+                    val archiveDetected = ImageDownloadPolicy.isArchiveResource(imageFinalUrl, imageHttpMime, "") ||
+                        hasArchiveSignature(temp)
+                    if (archiveDetected) {
+                        val extracted = ArchiveImageExtractor.extract(
+                            temp, tempDir, perFileLimit,
+                            shouldStop = { stopRequested() || deadlineReached() }
+                        )
+                        archiveFilesDownloaded++
+                        archiveEntriesInspected += extracted.entriesInspected
+                        archiveEntriesSkipped += extracted.entriesSkipped
+                        archiveExpandedBytes += extracted.expandedBytes
+                        extracted.reasonCounts.forEach { (reason, count) ->
+                            archiveSkipReasons[reason] = (archiveSkipReasons[reason] ?: 0) + count
+                        }
+                        val archiveCandidates = extracted.images.map { entry ->
+                            val suffix = java.net.URLEncoder.encode(entry.entryPath, "UTF-8")
+                            val entryUrl = "$imageUrl#archive-entry=$suffix"
+                            val entryMime = when (entry.entryPath.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+                                "jpg", "jpeg" -> "image/jpeg"
+                                "png" -> "image/png"
+                                "webp" -> "image/webp"
+                                "gif" -> "image/gif"
+                                "bmp" -> "image/bmp"
+                                "avif" -> "image/avif"
+                                "heic", "heif" -> "image/heic"
+                                else -> "application/octet-stream"
+                            }
+                            val entryInfo = JSONObject()
+                                .put("url", entryUrl)
+                                .put("mime", entryMime)
+                                .put("size", entry.bytes)
+                                .put("localFilePath", entry.file.absolutePath)
+                                .put("extmetadata", meta)
+                            JSONObject()
+                                .put("title", page.optString("title") + " · " + entry.entryPath)
+                                .put("sourcePage", page.optString("sourcePage"))
+                                .put("archiveSourceUrl", imageUrl)
+                                .put("archiveEntryPath", entry.entryPath)
+                                .put("imageinfo", JSONArray().put(entryInfo))
+                        }
+                        currentCandidates.addAll(index, archiveCandidates)
+                        reports.put(JSONObject()
+                            .put("outcome", "archive_expanded")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("archiveFormat", extracted.format)
+                            .put("entriesInspected", extracted.entriesInspected)
+                            .put("imagesExtracted", extracted.images.size)
+                            .put("entriesSkipped", extracted.entriesSkipped)
+                            .put("expandedBytes", extracted.expandedBytes)
+                            .put("licenseDecision", licenseDecision)
+                            .put("skipReasons", JSONObject(extracted.reasonCounts)))
+                        if (archiveCandidates.isEmpty()) skipped++
+                        publishProgress(index - 1)
+                        continue
+                    }
                     prefs.edit().putString("current_image_download_status", "analyzing")
                         .putInt("current_image_download_percent", 100)
                         .putString("phase", "Bild wird analysiert und dekodiert")
@@ -610,6 +679,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
                             .put("mediaUrl", imageUrl)
+                            .put("archiveSourceUrl", page.optString("archiveSourceUrl"))
+                            .put("archiveEntryPath", page.optString("archiveEntryPath"))
                             .put("license", license)
                             .put("licenseUrl", normalizedLicenseUrl)
                             .put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())
@@ -865,6 +936,11 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
+                .put("archivesDownloaded", archiveFilesDownloaded)
+                .put("archiveEntriesInspected", archiveEntriesInspected)
+                .put("archiveEntriesSkipped", archiveEntriesSkipped)
+                .put("archiveImagesExtractedBytes", archiveExpandedBytes)
+                .put("archiveSkipReasons", JSONObject(archiveSkipReasons))
                 .put("trainingEligibleSources", trainingEligibleSources)
                 .put("licenseReviewOpen", licenseReviewOpen)
                 .put("licenseRestrictedSources", licenseRestrictedSources)
@@ -1067,19 +1143,17 @@ internal class AutonomousImageTrainingService : Service() {
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
             val contentDisposition = connection.getHeaderField("Content-Disposition").orEmpty()
-            if (ImageDownloadPolicy.isArchiveResource(finalUrl, mime, contentDisposition)) {
-                throw SkippedImageException("Archivdatei erkannt; ZIP-/Archivcontainer werden nicht als einzelnes Rasterbild verarbeitet.")
-            }
+            val archiveResource = ImageDownloadPolicy.isArchiveResource(finalUrl, mime, contentDisposition)
             val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
             val sourceMime = expectedMime.substringBefore(";").trim().lowercase(Locale.ROOT)
             val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
             val effectiveMime = if (genericMime && sourceMime.startsWith("image/")) sourceMime else mime
             val unsupportedMime = effectiveMime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
-            if (unsupportedMime || extension == "svg") {
+            if (!archiveResource && (unsupportedMime || extension == "svg")) {
                 throw SkippedImageException("Nicht unterstütztes Bildformat: ${effectiveMime.ifBlank { extension }}.")
             }
             val rasterExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif")
-            if (!effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
+            if (!archiveResource && !effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
                 throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}, Quell-MIME: ${sourceMime.ifBlank { "unbekannt" }}, URL-Endung: ${extension.ifBlank { "unbekannt" }}).")
             }
             val maxImage = maxImageBytes
@@ -1094,9 +1168,6 @@ internal class AutonomousImageTrainingService : Service() {
                     val count = input.read(signature, signatureCount, signature.size - signatureCount)
                     if (count <= 0) break
                     signatureCount += count
-                }
-                if (ImageDownloadPolicy.isArchiveSignature(signature, signatureCount)) {
-                    throw SkippedImageException("Archivdatei anhand der Dateisignatur erkannt; kein einzelnes Rasterbild.")
                 }
                 if (signatureCount > 0) input.unread(signature, 0, signatureCount)
                 FileOutputStream(target).use { output ->
@@ -1276,6 +1347,22 @@ internal class AutonomousImageTrainingService : Service() {
             error is java.io.IOException -> "io"
             else -> error.javaClass.simpleName.ifBlank { "unknown" }
         }
+    }
+
+    private fun hasArchiveSignature(file: File): Boolean {
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val bytes = ByteArray(512)
+                var count = 0
+                while (count < bytes.size) {
+                    val read = input.read(bytes, count, bytes.size - count)
+                    if (read < 0) break
+                    count += read
+                }
+                ImageDownloadPolicy.isArchiveSignature(bytes, count) ||
+                    (count >= 262 && String(bytes, 257, 5, Charsets.US_ASCII) == "ustar")
+            }
+        }.getOrDefault(false)
     }
 
     private fun sha256(file: File): String {
