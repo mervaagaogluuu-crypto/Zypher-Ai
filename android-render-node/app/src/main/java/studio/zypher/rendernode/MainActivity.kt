@@ -560,7 +560,7 @@ class MainActivity : Activity() {
             "completed" -> "Abgeschlossen"
             "completed_without_training", "completed_without_learning" -> "Abgeschlossen · kein neuer Lernschritt"
             "paused" -> "Pausiert"
-            "stopping", "cancelling" -> "Wird beendet"
+            "stopping", "cancelling" -> "Wird sofort abgebrochen"
             "stopped", "stopped_partial" -> "Gestoppt"
             "partial", "failed_partial", "interrupted_partial" -> "Teilweise abgeschlossen"
             "failed" -> "Fehlgeschlagen"
@@ -1094,7 +1094,7 @@ class MainActivity : Activity() {
                     UnifiedAutonomousTrainingCoordinator.stop(this)
                     startTrainingStatusPolling()
                     refreshOnDeviceStatus()
-                    Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Lauf wird sofort abgebrochen. Gespeicherte Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
                 }
             }.apply { visibility = View.GONE }
             panel.addView(stopButton)
