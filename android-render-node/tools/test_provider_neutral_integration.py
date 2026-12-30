@@ -316,6 +316,19 @@ checks["image worker continues after an isolated HTTP 429"] = (
     and "fun waitForDiscoveryRetry(delayMs: Long): Boolean" in image
 )
 
+checks["image runtime expiry drains an in-flight image and does not interrupt discovery"] = (
+    "shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }" not in image
+    and image.count("shouldStop = { stopRequested() })") >= 2
+    and 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||' in image
+    and 'shouldStop = { stopRequested() }' in image[image.index("val download = downloadImage("):image.index("onResponse = { status", image.index("val download = downloadImage("))]
+    and 'if (shouldStop()) throw InterruptedException("Bilddownload durch manuellen Abbruch sofort beendet.")' in image
+)
+checks["image failure reports preserve durable parameter diagnostics"] = (
+    '.put("parameterCount", imageParameterCount)' in image
+    and '.put("changedParametersMaxPerImage", maxChangedParameters)' in image
+    and 'imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }' in image
+)
+
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
