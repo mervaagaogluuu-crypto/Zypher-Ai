@@ -717,6 +717,26 @@ internal class AutonomousImageTrainingService : Service() {
             UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen abgeschlossen: $processed Bilder verarbeitet")
         } catch (error: Throwable) {
             val failureMessage = error.message ?: error.javaClass.simpleName
+            // Live callbacks may have reported optimizer epochs that were rolled back
+            // because the current image never reached its atomic checkpoint commit.
+            // Re-read the durable model so the global counter never includes uncommitted work.
+            val durableEngine = runCatching {
+                OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
+            }.getOrNull()
+            if (durableEngine != null) {
+                totalTrainingSteps = durableEngine.totalTrainingSteps
+                totalOptimizerUpdates = durableEngine.totalOptimizerUpdates
+                prefs.edit()
+                    .putLong("live_training_steps", totalTrainingSteps)
+                    .putLong("live_optimizer_updates", totalOptimizerUpdates)
+                    .putInt("live_parameter_count", durableEngine.captureParameterSnapshot().size)
+                    .putInt("live_changed_parameters", 0)
+                    .putLong("current_image_training_steps", 0L)
+                    .putInt("current_image_changed_parameters", 0)
+                    .putString("current_image_download_status", if (stopRequested()) "aborted" else "failed")
+                    .putInt("current_image_download_percent", -1)
+                    .apply()
+            }
             val failureReport = JSONObject()
                 .put("runId", runId)
                 .put("status", if (stopRequested()) "stopped_partial" else "failed")
