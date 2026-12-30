@@ -30,6 +30,55 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun wikimediaCommonsFileTemplateProvidesExplicitCcByEvidence() {
+        val html = """
+            <table class="licensetpl">
+              <tr><td><span class="licensetpl_short">CC BY 4.0</span></td></tr>
+              <tr><td><a class="licensetpl_link" href="https://creativecommons.org/licenses/by/4.0/">license</a></td></tr>
+            </table>
+        """.trimIndent()
+        val evidence = PublicWebMediaCatalog.extractWikimediaLicenseEvidence(
+            "https://commons.wikimedia.org/wiki/File:Example.jpg", html
+        )
+        assertEquals("CC BY 4.0", evidence.name)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", evidence.url)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            evidence.name, evidence.url, "", ""
+        ))
+    }
+
+    @Test
+    fun wikimediaCommonsShareAlikeRemainsReviewOpen() {
+        val html = """
+            <table class="licensetpl">
+              <tr><td><span class="licensetpl_short">CC BY-SA 4.0</span></td></tr>
+              <tr><td><a class="licensetpl_link" href="https://creativecommons.org/licenses/by-sa/4.0/">license</a></td></tr>
+            </table>
+        """.trimIndent()
+        val evidence = PublicWebMediaCatalog.extractWikimediaLicenseEvidence(
+            "https://commons.wikimedia.org/wiki/File:Example.jpg", html
+        )
+        assertEquals("CC BY-SA 4.0", evidence.name)
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            evidence.name, evidence.url, "", ""
+        ))
+    }
+
+    @Test
+    fun wikimediaLicenseTemplateIsNotInferredFromUnrelatedPages() {
+        val html = """
+            <table class="licensetpl">
+              <span class="licensetpl_short">CC BY 4.0</span>
+              <a class="licensetpl_link" href="https://creativecommons.org/licenses/by/4.0/">license</a>
+            </table>
+        """.trimIndent()
+        assertEquals(PublicWebMediaCatalog.LicenseEvidence(),
+            PublicWebMediaCatalog.extractWikimediaLicenseEvidence("https://example.org/wiki/File:Example.jpg", html))
+        assertEquals(PublicWebMediaCatalog.LicenseEvidence(),
+            PublicWebMediaCatalog.extractWikimediaLicenseEvidence("https://commons.wikimedia.org/wiki/Main_Page", html))
+    }
+
+    @Test
     fun malformedConcatenatedHttpsAuthorityIsRejected() {
         assertNull(PublicWebMediaCatalog.normalizePublicUrl(
             "https://www.xencelabs.comhttps:/download01.xencelabs.com/image.webp"))
