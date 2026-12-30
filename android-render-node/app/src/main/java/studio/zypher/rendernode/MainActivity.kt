@@ -1369,7 +1369,24 @@ class MainActivity : Activity() {
             out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
                 .append(" · gelernt: ").append(report.optInt("imagesProcessed", 0))
                 .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
-                .append(" · Fehler: ").append(report.optInt("imagesFailed", 0)).append("\n\n")
+                .append(" · Fehler: ").append(maxOf(report.optInt("imagesFailed", 0), report.optInt("discoveryErrorCount", 0))).append("\n")
+            val mediaTypeSkips = report.optJSONArray("discoveryMediaTypeSkips") ?: JSONArray()
+            if (mediaTypeSkips.length() > 0) {
+                out.append("Vor Download gefilterte Nicht-Bildmedien: ").append(report.optInt("discoveryMediaTypeSkipCount", mediaTypeSkips.length())).append("\n")
+                for (index in 0 until minOf(mediaTypeSkips.length(), 6)) {
+                    out.append("• ").append(mediaTypeSkips.optString(index).take(180)).append("\n")
+                }
+                if (mediaTypeSkips.length() > 6) out.append("… weitere gefilterte Medien stehen im lokalen Laufbericht.\n")
+                out.append("\n")
+            }
+            val discoveryErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+            if (discoveryErrors.length() > 0) {
+                out.append("Such-/Crawlerfehler: ").append(discoveryErrors.length()).append("\n")
+                for (index in 0 until minOf(discoveryErrors.length(), 2)) {
+                    out.append("• ").append(discoveryErrors.optString(index).take(220)).append("\n")
+                }
+                out.append("\n")
+            }
             var included = 0
             for (index in 0 until items.length()) {
                 val item = items.optJSONObject(index) ?: continue
