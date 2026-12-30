@@ -197,7 +197,7 @@ internal class AutonomousImageTrainingService : Service() {
             val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                 excludedMediaUrls = attemptedUrls,
-                shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                shouldStop = { stopRequested() })
             var candidates = discovery.candidates
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
@@ -231,7 +231,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
-                        shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                        shouldStop = { stopRequested() })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
@@ -847,6 +847,8 @@ internal class AutonomousImageTrainingService : Service() {
             if (durableEngine != null) {
                 totalTrainingSteps = durableEngine.totalTrainingSteps
                 totalOptimizerUpdates = durableEngine.totalOptimizerUpdates
+                imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }
+                    .getOrDefault(imageParameterCount)
                 prefs.edit()
                     .putLong("live_training_steps", totalTrainingSteps)
                     .putLong("live_optimizer_updates", totalOptimizerUpdates)
@@ -868,6 +870,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("trainingSteps", totalTrainingSteps)
                 .put("optimizerUpdates", totalOptimizerUpdates)
+                .put("parameterCount", imageParameterCount)
+                .put("changedParametersMaxPerImage", maxChangedParameters)
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
