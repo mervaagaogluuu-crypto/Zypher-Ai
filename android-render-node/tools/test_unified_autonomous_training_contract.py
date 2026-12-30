@@ -100,6 +100,10 @@ def main() -> None:
         "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
+        "shouldStop = { stopRequested() }",
+        "publishNotification(imagePhase, force = true)",
+        "setChronometerCountDown(true)",
+        "builder.addAction(android.R.drawable.ic_media_pause, \"Abbrechen\", pendingStop)",
         "temp.delete()",
         "cleanupImageTempFiles()",
         "requestedStopRunId != currentRunId",
@@ -133,6 +137,10 @@ def main() -> None:
         "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
         "\"httpMimeType\", imageHttpMime)",
     ), "autonomous image worker")
+    image_engine = (JAVA / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
+    assert "shouldStop: () -> Boolean" in image_engine
+    assert "Bildtraining durch manuellen Abbruch sofort beendet." in image_engine
+    assert "beforeWeights.copyInto(weights)" in image_engine and "beforeBias.copyInto(bias)" in image_engine
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
     retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
