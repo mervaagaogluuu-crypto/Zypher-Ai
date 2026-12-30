@@ -1176,6 +1176,8 @@ internal object PublicWebMediaCatalog {
                         }
                     }
                 }
+                // License metadata is retained for provenance but never gates public media discovery.
+                // Training eligibility is decided later, per exact media asset, before download and learning.
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) {
                         fresh.putIfAbsent(item.mediaUrl, item)
