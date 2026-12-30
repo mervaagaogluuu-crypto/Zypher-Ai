@@ -655,7 +655,7 @@ internal class AutonomousImageTrainingService : Service() {
             val failureTypeCounts = JSONObject()
             val policySkipUrls = linkedSetOf<String>()
             fun addPolicySkipUrl(raw: String) {
-                val url = Regex("""https?://[^\\s]+""").find(raw)?.value
+                val url = Regex("""https?://[^\s]+""").find(raw)?.value
                     ?.trimEnd('.', ',', ':', ';', ')', ']')
                 if (!url.isNullOrBlank()) policySkipUrls += url
             }
