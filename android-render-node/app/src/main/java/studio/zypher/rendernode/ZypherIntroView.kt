@@ -47,6 +47,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
     private var finishPosted = false
     private var particles: List<Particle> = emptyList()
     private var nodes: List<Node> = emptyList()
+    private val introAudio = ZypherIntroAudio()
 
     init {
         setBackgroundColor(background)
@@ -54,9 +55,15 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         setOnClickListener { finishNow() }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        introAudio.start()
+    }
+
     private fun finishNow() {
         if (finished) return
         finished = true
+        introAudio.stop()
         onFinished()
     }
 
@@ -312,6 +319,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
 
     override fun onDetachedFromWindow() {
         finished = true
+        introAudio.stop()
         super.onDetachedFromWindow()
     }
 }
