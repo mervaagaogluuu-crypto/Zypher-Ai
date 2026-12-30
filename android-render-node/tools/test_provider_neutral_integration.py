@@ -109,9 +109,12 @@ checks = {
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
-    "persisted and newly discovered image candidates reapply decorative badge filtering":
-        'if (mediaKind == "image" && isDecorativeImageUrl(media.mediaUrl)) continue' in catalog
-        and 'item.mediaUrl in excludedMediaUrls || isDecorativeImageUrl(item.mediaUrl)' in catalog
+    "persisted and newly discovered image candidates reapply decorative badge and video filtering":
+        'isDecorativeImageUrl(media.mediaUrl)' in catalog
+        and 'isVideoMediaUrl(media.mediaUrl)' in catalog
+        and 'item.mediaUrl in excludedMediaUrls' in catalog
+        and 'isDecorativeImageUrl(item.mediaUrl)' in catalog
+        and 'isVideoMediaUrl(item.mediaUrl)' in catalog
         and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
         and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
         and '"decorative_asset"' in image,
@@ -130,7 +133,8 @@ checks = {
         and "allDiscoveryPolicySkips.addAll(discovery.policySkips)" in image
         and '.put("discoveryPolicySkips"' in image
         and '.put("discoveryPolicySkipCount"' in image
-        and '.put("policySkipCount", allDiscoveryPolicySkips.size + skipReasonCounts.optInt("robots_disallowed", 0))' in image
+        and "val policySkipUrls = linkedSetOf<String>()" in image
+        and '.put("policySkipCount", policySkipUrls.size)' in image
         and 'report.optInt("policySkipCount"' in activity,
     "image source details open the full per-source report instead of repeating the compact summary":
         'fun imageSourceDetails(raw: String): String' in activity
@@ -149,7 +153,8 @@ checks = {
     "image report exposes persisted search diagnostics and decoded Camo targets":
         '.put("bootstrapQuery", bootstrapQuery)' in image
         and '.put("bootstrapResultCount", bootstrapResultCount)' in image
-        and '.put("bootstrapHistoryCount", bootstrapHistory.length())' in image
+        and '.put("bootstrapHistoryCount", (bootstrapHistory.length() - initialBootstrapSearchHistoryCount).coerceAtLeast(0))' in image
+        and '.put("bootstrapHistoryTotalCount", bootstrapHistory.length())' in image
         and 'PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl)' in image
         and '.put("suchanfrage", report.optString("bootstrapQuery", ""))' in activity
         and '.put("camo_ziel_url", item.optString("decodedMediaUrl")' in activity
@@ -205,9 +210,22 @@ checks = {
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
+        'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+        and 'searchProfile = kind' in catalog
         and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
+    "image search refreshes periodically while persisted frontier remains":
+        'IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20' in catalog
+        and 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
+        and 'pagesScanned++' in catalog
+        and 'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)' in catalog,
+    "image crawler excludes video elements and reports pre-download media-type skips":
+        'Regex("(?is)<img\\\\b[^>]*>")' in catalog
+        and 'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")' in catalog
+        and 'Regex("(?is)<video\\\\b[^>]*>")' in catalog
+        and 'Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen' in catalog
+        and 'Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen' in catalog
+        and 'discoveryMediaTypeSkipCount' in image,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
