@@ -67,7 +67,7 @@ checks = {
     "image deadline does not interrupt an active media download": (
         "downloadImage(" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
         and "shouldStop = { stopRequested() }" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
-        and "if (shouldStop())" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImageAttempt(", 1)[1].split("private fun readText(", 1)[0]
+        and "if (shouldStop())" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImageAttempt(", 1)[1].split("private fun readText(", 1)[0]
         and "elapsedRealtime() >= deadline" not in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImageAttempt(", 1)[1].split("private fun readText(", 1)[0]
         and "error.status == 429" in (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8").split("private fun downloadImage(", 1)[1].split("private fun downloadImageAttempt(", 1)[0]
     ),
