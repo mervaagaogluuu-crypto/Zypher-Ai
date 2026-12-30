@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import kotlin.math.cos
 import kotlin.math.min
@@ -25,6 +26,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         strokeJoin = Paint.Join.ROUND
     }
     private var finished = false
+    private var finishPosted = false
 
     init {
         setBackgroundColor(Color.rgb(7, 9, 17))
@@ -40,6 +42,19 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (finished || !isAttachedToWindow) return
+        try {
+            drawIntroFrame(canvas)
+        } catch (error: RuntimeException) {
+            Log.e("ZAIpherIntro", "Intro rendering failed; safely skipping to dashboard.", error)
+            if (!finishPosted) {
+                finishPosted = true
+                post { finishNow() }
+            }
+        }
+    }
+
+    private fun drawIntroFrame(canvas: Canvas) {
         if (finished) return
         val elapsed = SystemClock.uptimeMillis() - startedAt
         val t = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -134,7 +149,20 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
         paint.alpha = (170f * reveal).toInt()
         canvas.drawText("NEURAL SYSTEM ONLINE", cx, h * 0.78f, paint)
 
-        if (t >= 1f) finishNow() else postInvalidateDelayed(16L)
+        if (t >= 1f) {
+            if (!finishPosted) {
+                finishPosted = true
+                // Never remove a View from the hierarchy while Android is drawing it.
+                post { finishNow() }
+            }
+        } else {
+            postInvalidateOnAnimation()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        finished = true
+        super.onDetachedFromWindow()
     }
 
     // Kept as a no-op for API compatibility across the app's supported Android versions.
