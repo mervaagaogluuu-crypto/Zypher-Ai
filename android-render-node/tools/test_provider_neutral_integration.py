@@ -201,8 +201,12 @@ checks = {
             'Optimizer-Updates: $imageOptimizerUpdates',
             'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
         )),
-    "image and video limits are per-file and scale from 100 MiB to 2 GiB":
-        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
+    "image and video limits are independent per-file policies":
+        "ImageDownloadPolicy.perFileLimitBytes(duration)" in image
+        and "MIN_PER_FILE_BYTES = 500_000_000L" in
+            (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
+        and "MAX_PER_FILE_BYTES = 10_000_000_000L" in
+            (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
         and "2L * 1024L * 1024L * 1024L" in video,
     "no cumulative run-wide media download budget blocks further files":
