@@ -2,6 +2,7 @@ package studio.zypher.rendernode
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.PendingIntent
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -40,6 +41,8 @@ internal class AutonomousImageTrainingService : Service() {
     @Volatile private var active = false
     private var thread: Thread? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
+    @Volatile private var lastNotificationElapsedMs = 0L
+    @Volatile private var lastNotificationMessage = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private val publicRequestLock = Any()
     private var lastPublicRequestElapsed = 0L
@@ -79,6 +82,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .apply()
             activeConnection?.disconnect()
             thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()
+            publishNotification("Bildlernen wird sofort abgebrochen", force = true)
             if (!active) {
                 cleanupImageTempFiles()
                 val runId = prefs.getString("run_id", "").orEmpty()
@@ -146,11 +150,13 @@ internal class AutonomousImageTrainingService : Service() {
                 .putLong("current_image_expected_bytes", 0L)
                 .putString("current_image_title", "")
                 .putInt("current_image_index", 0).putInt("current_image_total", 0)
+                .putLong("run_deadline_epoch_ms", System.currentTimeMillis() + duration)
                 .putLong("live_training_steps", 0L).putLong("live_optimizer_updates", 0L)
                 .putInt("live_parameter_count", 0).putInt("live_changed_parameters", 0)
                 .putLong("current_image_training_steps", 0L).putInt("current_image_changed_parameters", 0)
                 .putString("latest_report_path", "").putString("latest_report", "")
                 .apply()
+            publishNotification("Öffentliche Bildquellen werden gesucht", force = true)
             val networkState = networkDiagnostics(allowMobile)
             prefs.edit().putString("network_diagnostics", networkState.toString()).apply()
             check(networkState.optBoolean("allowed", false)) {
@@ -334,6 +340,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .putLong("current_image_downloaded_bytes", 0L)
                         .putLong("current_image_expected_bytes", imageExpectedBytes).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
+                    publishNotification(imagePhase, force = true)
                     val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
                         .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
                     var lastProgressPercent = -2
@@ -359,6 +366,7 @@ internal class AutonomousImageTrainingService : Service() {
                                 lastProgressPercent = percent
                                 lastProgressAt = now
                                 val detail = if (percent >= 0) "Bilddownload: $percent %" else "Bilddownload: ${downloaded / (1024L * 1024L)} MiB"
+                                publishNotification(detail)
                                 prefs.edit().putString("current_image_download_status", "downloading")
                                     .putInt("current_image_download_percent", percent)
                                     .putLong("current_image_downloaded_bytes", downloaded)
@@ -417,9 +425,10 @@ internal class AutonomousImageTrainingService : Service() {
                     prefs.edit().putString("current_image_download_status", "training")
                         .putString("phase", "Bild wird trainiert · 4 Epochen")
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
+                    publishNotification("Bild wird trainiert", force = true)
                     try {
                         val imageParameterSnapshot = engine.captureParameterSnapshot()
-                        val trainingReport = engine.train(bitmap, epochs = 4) { steps, updates, changed, parameterCount ->
+                        val trainingReport = engine.train(bitmap, epochs = 4, shouldStop = { stopRequested() }) { steps, updates, changed, parameterCount ->
                             prefs.edit()
                                 .putLong("live_training_steps", steps)
                                 .putLong("live_optimizer_updates", updates)
@@ -431,6 +440,7 @@ internal class AutonomousImageTrainingService : Service() {
                                 .putString("phase", "Bildtraining · Schritt $steps · $changed / $parameterCount Parameter geändert")
                                 .putString("message", "Bildtraining · Schritt $steps · $changed / 4160 Parameter geändert")
                                 .apply()
+                            publishNotification("Bildtraining · Schritt $steps")
                         }.toJson()
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
@@ -553,6 +563,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .putLong("run_temp_bytes_freed", prefs.getLong("run_temp_bytes_freed", 0L) + bytesBeforeDelete)
                             .apply()
                     }
+                    publishNotification("Bildquelle verarbeitet · nächste Quelle wird gesucht")
                     prefs.edit().putString("current_image_download_status", "cleanup_complete")
                         .putInt("current_image_download_percent", 100)
                         .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
@@ -1058,13 +1069,44 @@ internal class AutonomousImageTrainingService : Service() {
     private fun notification(message: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
             else Notification.Builder(this)
-        return builder.setContentTitle("Zypher AI · Bildtraining").setContentText(message)
-            .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
+        builder.setContentTitle("Zypher AI · Autonomes Bildlernen")
+            .setContentText(message.take(120))
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setShowWhen(true)
+        val deadlineEpoch = prefs.getLong("run_deadline_epoch_ms", 0L)
+        if (deadlineEpoch > System.currentTimeMillis()) {
+            builder.setWhen(deadlineEpoch).setUsesChronometer(true)
+            if (Build.VERSION.SDK_INT >= 24) builder.setChronometerCountDown(true)
+        }
+        val runId = prefs.getString("run_id", "").orEmpty()
+        if (active && runId.isNotBlank() && prefs.getString("status", "") in setOf("starting", "running")) {
+            val stopIntent = Intent(this, AutonomousImageTrainingService::class.java)
+                .setAction(ACTION_STOP).putExtra(EXTRA_RUN_ID, runId)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pendingStop = PendingIntent.getService(this, 13015, stopIntent, flags)
+            builder.addAction(android.R.drawable.ic_media_pause, "Abbrechen", pendingStop)
+        }
+        return builder.build()
+    }
+
+    private fun publishNotification(message: String, force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && message == lastNotificationMessage && now - lastNotificationElapsedMs < 5_000L) return
+        if (!force && now - lastNotificationElapsedMs < 2_000L) return
+        lastNotificationMessage = message
+        lastNotificationElapsedMs = now
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, notification(message))
     }
 
     override fun onDestroy() {
         cancelled.set(true)
         activeConnection?.disconnect()
+        thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
