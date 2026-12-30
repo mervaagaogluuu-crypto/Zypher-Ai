@@ -419,8 +419,17 @@ internal class AutonomousImageTrainingService : Service() {
                         imageHeight = fallbackBitmap.height
                     }
                     if (decoderMime.isNotBlank()) imageMime = decoderMime
+                    if (!PublicWebMediaCatalog.isTrainingImageResolution(imageWidth, imageHeight)) {
+                        seen.add(imageUrl)
+                        prefs.edit().putStringSet("seen_image_urls", seen).apply()
+                        throw SkippedImageException(
+                            "Bildauflösung zu gering (${imageWidth}x${imageHeight}); mindestens 256x256 Pixel erforderlich."
+                        )
+                    }
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
+                        seen.add(imageUrl)
+                        prefs.edit().putStringSet("seen_image_urls", seen).apply()
                         skipped++
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
@@ -1056,6 +1065,7 @@ internal class AutonomousImageTrainingService : Service() {
         val message = (error.message ?: "").lowercase(Locale.ROOT)
         return when {
             message.contains("robots.txt") -> "robots_disallowed"
+            message.contains("auflösung zu gering") -> "low_resolution"
             message.contains("http 401") || message.contains("http 403") || message.contains("http 404") ||
                 message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
             message.contains("badge-weiterleitung") || message.contains("dekorative bildquelle") -> "decorative_image"
