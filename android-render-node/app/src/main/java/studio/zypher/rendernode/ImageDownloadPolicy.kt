@@ -10,7 +10,7 @@ internal object ImageDownloadPolicy {
 
     // The requested five-minute allowance is 500 MB per file, not a run-wide budget.
     const val MIN_PER_FILE_BYTES = 500_000_000L
-    const val MAX_PER_FILE_BYTES = 10_000_000_000L
+    const val MAX_PER_FILE_BYTES = 4_000_000_000L
 
     fun perFileLimitBytes(durationMs: Long): Long {
         val duration = durationMs.coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
