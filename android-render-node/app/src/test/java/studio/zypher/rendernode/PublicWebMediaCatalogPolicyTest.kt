@@ -412,6 +412,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun openverseServerAndTransportFailuresAreRetriedInsteadOfSilentlyRetired() {
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 500"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 504 Gateway Timeout"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("stream was reset: CANCEL"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("Read timed out"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 404"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 503"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("DNS lookup failed"))
+    }
+
+    @Test
     fun terminalHttpFailuresAreRetiredButTransientFailuresRemainRetryable() {
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 401"))
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 403 · forbidden"))
