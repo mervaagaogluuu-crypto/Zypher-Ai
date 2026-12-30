@@ -357,6 +357,10 @@ checks["terminal source pages are skipped and oversized pages are parsed with a 
     and "if (writable < count) break" in catalog
     and "output.size() + count > MAX_PAGE_BYTES" not in catalog
 )
+checks["public page fetch retries one transient socket timeout"] = (
+    "var timeoutRetries = 0" in catalog
+    and "if (timeoutRetries >= 1 || shouldStop()) throw error" in catalog
+)
 
 
 failed = [name for name, passed in checks.items() if not passed]
