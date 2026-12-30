@@ -45,7 +45,8 @@ internal object PublicWebMediaCatalog {
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
         val bootstrapPage: Int = -1,
-        val policySkips: List<String> = emptyList()
+        val policySkips: List<String> = emptyList(),
+        val mediaTypeSkips: List<String> = emptyList()
     )
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
@@ -80,12 +81,14 @@ internal object PublicWebMediaCatalog {
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
         val bootstrapPage: Int = -1,
-        val policySkips: List<String> = emptyList()
+        val policySkips: List<String> = emptyList(),
+        val mediaTypeSkips: List<String> = emptyList()
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
     private const val MAX_PAGE_BYTES = 1_500_000
+    private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val activeConnectionsByThread = ConcurrentHashMap<Thread, MutableSet<HttpURLConnection>>()
@@ -790,7 +793,7 @@ internal object PublicWebMediaCatalog {
         val policySkips = (crawl.policySkips + rejectedByRobots).distinct().take(100)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage, policySkips)
+            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
@@ -879,21 +882,41 @@ internal object PublicWebMediaCatalog {
         val stateFile = File(root, "$kind-state-v2.json")
         val catalogFile = File(root, "$kind-catalog-v2.json")
         val frontier = linkedSetOf<String>()
+        val refreshStateFile = File(root, "$kind-bootstrap-refresh-state-v1.json")
+        val refreshState = runCatching {
+            JSONObject(refreshStateFile.readText(StandardCharsets.UTF_8))
+        }.getOrElse { JSONObject() }
+        var pagesSinceBootstrap = refreshState.optInt("pagesSinceBootstrap", 0).coerceAtLeast(0)
         var bootstrapSource = ""
         var bootstrapPage = -1
         var bootstrapError = ""
+        val errors = mutableListOf<String>()
+        val policySkips = mutableListOf<String>()
+        val mediaTypeSkips = mutableListOf<String>()
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
         }
-        if (frontier.isEmpty()) {
-            // Each worker performs its own thematic public-web search when its
-            // durable frontier is exhausted. No user-entered seed list is required.
-            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)
-            frontier.addAll(bootstrap.urls)
+        // A large persisted frontier must not starve fresh search-engine queries for
+        // hours. Image learning refreshes its independent query cursor after every
+        // bounded batch of source pages, even while older pages remain queued.
+        val refreshBootstrap = frontier.isEmpty() ||
+            (mediaKind == "image" && pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+        if (refreshBootstrap) {
+            val bootstrap = discoverBootstrapUrls(
+                filesDir,
+                maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                searchProfile = kind,
+                shouldStop = shouldStop
+            )
+            bootstrap.urls.forEach { frontier.add(it) }
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
             bootstrapError = bootstrap.error
+            if (bootstrap.error.isNotBlank()) errors += bootstrap.error
+            // Reset the page interval after an actual query/cache batch. If no
+            // results are available and the frontier is empty, the next call retries.
+            if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0
             // Image and video workers never borrow another worker's or research's frontier.
         }
         val visited = linkedSetOf<String>()
@@ -903,9 +926,6 @@ internal object PublicWebMediaCatalog {
         }
         val batch = frontier.filter { it !in visited }.take(pageBudget)
         val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
-        val errors = mutableListOf<String>()
-        val policySkips = mutableListOf<String>()
-        if (bootstrapError.isNotBlank()) errors += bootstrapError
         val found = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
             val saved = JSONArray(catalogFile.readText(StandardCharsets.UTF_8))
@@ -955,9 +975,13 @@ internal object PublicWebMediaCatalog {
                 pagesVisited++
                 val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop) { rejectedUrl, reason ->
                     if (mediaKind == "image") {
-                        if (reason.contains("robots.txt", ignoreCase = true)) {
-                            if (policySkips.size < 100) policySkips += "$rejectedUrl: $reason"
-                        } else if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                        when {
+                            reason.contains("robots.txt", ignoreCase = true) ->
+                                if (policySkips.size < 100) policySkips += "$rejectedUrl: $reason"
+                            reason.startsWith("Bild-Medienfilter:", ignoreCase = true) ->
+                                if (mediaTypeSkips.size < 100) mediaTypeSkips += "$rejectedUrl: $reason"
+                            else -> if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                        }
                     }
                 }
                 for (item in pageItems) {
@@ -983,11 +1007,19 @@ internal object PublicWebMediaCatalog {
             }
         }
         val remaining = frontier.filter { it !in visited }.distinct()
+        if (mediaKind == "image") {
+            pagesSinceBootstrap = (pagesSinceBootstrap + pagesVisited)
+                .coerceAtMost(IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+            refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)
+                .put("lastBootstrapAttemptAtEpochMs", if (refreshBootstrap) System.currentTimeMillis() else refreshState.optLong("lastBootstrapAttemptAtEpochMs", 0L))
+                .put("lastBootstrapSource", bootstrapSource.ifBlank { refreshState.optString("lastBootstrapSource", "") })
+            writeAtomic(refreshStateFile, refreshState.toString(2))
+        }
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips)
+            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
@@ -1040,6 +1072,12 @@ internal object PublicWebMediaCatalog {
             (host == "githubassets.com" && path.contains("/icons/", ignoreCase = true))
     }
 
+    internal fun isVideoMediaUrl(rawUrl: String): Boolean {
+        val path = runCatching { URI(rawUrl).path }.getOrNull().orEmpty()
+        val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return extension in setOf("mp4", "m4v", "mov", "webm", "ogv", "ogg", "mkv", "avi", "mpeg", "mpg", "3gp", "m3u8", "mpd", "ts")
+    }
+
     private fun isDirectMediaUrl(url: String, kind: String): Boolean {
         val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
         return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")
@@ -1065,11 +1103,26 @@ internal object PublicWebMediaCatalog {
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
         if (kind == "image") {
-            for (tag in Regex("(?is)<(?:img|source)\\b[^>]*>").findAll(html)) {
+            // Only <img> elements are unconditional image candidates. A generic
+            // <source> element also appears inside <video> and was previously
+            // leaking MP4/WebM files into the image catalog.
+            for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
                 if (value.isNotBlank()) mediaUrls += value to null
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
+            }
+            // Responsive image sources inside <picture> remain supported, but
+            // explicitly video-typed sources are never considered for image learning.
+            for (picture in Regex("(?is)<picture\\b[^>]*>(.*?)</picture>").findAll(html)) {
+                for (tag in Regex("(?is)<source\\b[^>]*>").findAll(picture.groupValues[1])) {
+                    val declaredType = attribute(tag.value, "type").substringBefore(';').trim()
+                    if (declaredType.isNotBlank() && !declaredType.startsWith("image/", ignoreCase = true)) continue
+                    val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
+                    if (value.isNotBlank()) mediaUrls += value to null
+                    val srcset = attribute(tag.value, "srcset")
+                    srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
+                }
             }
             for (key in listOf("og:image", "og:image:url", "twitter:image", "image_src")) {
                 val value = meta(html, key)
@@ -1096,6 +1149,10 @@ internal object PublicWebMediaCatalog {
             if (shouldStop()) return@mapNotNull null
             if (!isPublicHttpsUrl(mediaUrl)) {
                 onRejected(mediaUrl, "nicht öffentliche oder nicht HTTPS-Medien-URL verworfen")
+                return@mapNotNull null
+            }
+            if (kind == "image" && isVideoMediaUrl(mediaUrl)) {
+                onRejected(mediaUrl, "Bild-Medienfilter: Videoformat aus Bildkandidaten ausgeschlossen")
                 return@mapNotNull null
             }
             if (kind == "image" && isDecorativeImageUrl(mediaUrl)) {
