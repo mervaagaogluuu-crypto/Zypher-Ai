@@ -309,10 +309,11 @@ checks = {
 }
 
 checks["image worker continues after an isolated HTTP 429"] = (
-    "if (discovery.bootstrapRequired) break" in image
+    "if (discovery.bootstrapRequired) break" not in image
     and "discovery.bootstrapRequired || discovery.rateLimited) break" not in image
     and "if (discovery.rateLimited) {" not in image
     and "discovery.bootstrapRequired) {" in image
+    and "fun waitForDiscoveryRetry(delayMs: Long): Boolean" in image
 )
 
 failed = [name for name, passed in checks.items() if not passed]
