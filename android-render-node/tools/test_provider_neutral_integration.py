@@ -5,6 +5,7 @@ APP = ROOT / "app/src/main/java/studio/zypher/rendernode"
 activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 image = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+image_engine = (APP / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
 video = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 research = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
@@ -57,7 +58,7 @@ checks = {
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
         and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
-        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { cancelled.get()" in image
+        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { stopRequested()" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
     "video learning uses the provider-neutral persisted crawler":
         "PublicWebMediaCatalog.discoverVideos(filesDir" in video and "shouldStop = { cancelled.get()" in video
@@ -108,6 +109,98 @@ checks = {
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()' in image
         and "val accepted = !restrictive" not in image
         and "recognizedLicense" not in image,
+    "persisted and newly discovered image candidates reapply decorative badge and video filtering":
+        'isDecorativeImageUrl(media.mediaUrl)' in catalog
+        and 'isVideoMediaUrl(media.mediaUrl)' in catalog
+        and 'item.mediaUrl in excludedMediaUrls' in catalog
+        and 'isDecorativeImageUrl(item.mediaUrl)' in catalog
+        and 'isVideoMediaUrl(item.mediaUrl)' in catalog
+        and "internal fun isDecorativeImageUrl(rawUrl: String)" in catalog
+        and 'PublicWebMediaCatalog.isDecorativeImageUrl(imageUrl)' in image
+        and '"decorative_asset"' in image,
+    "unsupported SVG UI assets are filtered before image download":
+        'if (extension == "svg" || extension == "ico" || extension == "icns") return true' in catalog
+        and 'return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")' in catalog,
+    "discovery errors never pollute per-image source outcome records":
+        'reports.put(JSONObject().put("provider", "Public web")' not in image
+        and 'discovery.errors.forEach { error -> reports.put' not in image
+        and '.put("discoveryErrors", JSONArray().apply { allDiscoveryErrors.forEach { put(it) } })' in image,
+    "robots policy denials are reported as policy skips, not technical discovery failures":
+        "val policySkips = mutableListOf<String>()" in catalog
+        and 'policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"' in catalog
+        and 'reason.contains("robots.txt", ignoreCase = true)' in catalog
+        and "val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }" in image
+        and "allDiscoveryPolicySkips.addAll(discovery.policySkips)" in image
+        and '.put("discoveryPolicySkips"' in image
+        and '.put("discoveryPolicySkipCount"' in image
+        and "val policySkipUrls = linkedSetOf<String>()" in image
+        and '.put("policySkipCount", policySkipUrls.size)' in image
+        and 'report.optInt("policySkipCount"' in activity,
+    "image source details open the full per-source report instead of repeating the compact summary":
+        'fun imageSourceDetails(raw: String): String' in activity
+        and 'val reportPath = prefs.getString("latest_report_path", "")' in activity
+        and 'java.io.File(reportPath).readText(Charsets.UTF_8)' in activity
+        and 'val details = if (prefsName == "zypher_autonomous_image_training")' in activity
+        and 'item.optString("sourcePage")' in activity
+        and 'item.optString("finalMediaUrl")' in activity
+        and 'Quelldetails kopiert (max. 2.400 Zeichen).' in activity
+        and 'compactLearningReport(label, prefsName, fullReport)' in activity,
+    "image report records actual downloaded bytes independently of coordinator ledger":
+        'var totalDownloadedBytes = 0L' in image
+        and 'totalDownloadedBytes += imageBytes.coerceAtLeast(0L)' in image
+        and '.put("downloadedBytes", totalDownloadedBytes)' in image
+        and 'if (isResearch || isImage) report.optLong("downloadedBytes"' in activity,
+    "image report exposes persisted search diagnostics and decoded Camo targets":
+        '.put("bootstrapQuery", bootstrapQuery)' in image
+        and '.put("bootstrapResultCount", bootstrapResultCount)' in image
+        and '.put("bootstrapHistoryCount", (bootstrapHistory.length() - initialBootstrapSearchHistoryCount).coerceAtLeast(0))' in image
+        and '.put("bootstrapHistoryTotalCount", bootstrapHistory.length())' in image
+        and 'PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl)' in image
+        and '.put("suchanfrage", report.optString("bootstrapQuery", ""))' in activity
+        and '.put("camo_ziel_url", item.optString("decodedMediaUrl")' in activity
+        and 'return encoded.take(2400)' in activity
+        and 'imageDiagnostics.put("skip_arten", JSONObject())' in activity,
+    "image changed-parameter report uses exact snapshot delta without changing live callback":
+        'val imageParameterSnapshot = engine.captureParameterSnapshot()' in image
+        and 'engine.changedParametersSince(imageParameterSnapshot)' in image
+        and 'engine.train(\n                            bitmap,\n                            epochs = 4,\n                            onProgress = { steps, updates, changed, parameterCount ->' in image
+        and '.putInt("live_changed_parameters", changed)' in image,
+    "image live learning progress contract remains intact":
+        all(token in image for token in (
+            '"live_training_steps"', '"live_optimizer_updates"', '"live_parameter_count"',
+            '"live_changed_parameters"', '"current_image_training_steps"',
+            '"current_image_changed_parameters"',
+            'engine.train(\n                            bitmap,\n                            epochs = 4,\n                            onProgress = { steps, updates, changed, parameterCount ->',
+            '.putLong("live_training_steps", steps)',
+        )) and all(token in activity for token in (
+            'views.activity?.text = currentImageLine',
+            'views.downloadProgress?.apply',
+            'Optimizer-Updates: $imageOptimizerUpdates',
+            'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
+        )),
+    "image dashboard exposes live per-source download and training progress":
+        all(token in image for token in (
+            '"current_image_index"', '"current_image_download_percent"',
+            '"live_training_steps"', '"live_optimizer_updates"',
+            '"live_parameter_count"', '"live_changed_parameters"',
+            '"current_image_training_steps"', '"current_image_changed_parameters"',
+            'putString("current_image_download_status", "trained")',
+            'engine.train(\n                            bitmap,\n                            epochs = 4,\n                            onProgress = { steps, updates, changed, parameterCount ->',
+            'putLong("live_training_steps", steps)',
+        ))
+        and all(token in image_engine for token in (
+            'onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null',
+            'onProgress?.invoke(trainingSteps, optimizerUpdates, changed, weights.size + bias.size)',
+        ))
+        and all(token in activity for token in (
+            'val activityView = if (key == "images")',
+            'val downloadProgressView = if (key == "images")',
+            'views.activity?.text = currentImageLine',
+            'views.downloadProgress?.apply',
+            '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle ·',
+            'Optimizer-Updates: $imageOptimizerUpdates',
+            'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
+        )),
     "image and video limits are per-file and scale from 100 MiB to 2 GiB":
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
@@ -116,15 +209,39 @@ checks = {
         "There is deliberately no cumulative run-wide byte allowance." in
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
+    "search template placeholder validation escapes both braces and cannot throw the DDG regex syntax error":
+        'Regex("""\\{[^}]+\\}""")' in catalog,
+    "image discovery has independent DDG, Bing, Google, Brave and Mojeek providers plus discovered SearXNG instances":
+        all(token in catalog for token in (
+            'SearchProvider("ddg-html"', 'SearchProvider("bing-html"',
+            'SearchProvider("google-html"', 'SearchProvider("brave-html"',
+            'SearchProvider("mojeek-html"', 'https://searx.space/data/instances.json',
+        )),
+    "Google search redirect URLs are unwrapped without trusting their destination":
+        '"redirect_url", "r", "u", "q"' in catalog and 'normalizePublicUrl(unwrapped)' in catalog,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
+        'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+        and 'searchProfile = kind' in catalog
         and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
+    "image search refreshes periodically while persisted frontier remains":
+        'IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20' in catalog
+        and 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
+        and 'pagesScanned++' in catalog
+        and 'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)' in catalog,
+    "image crawler excludes video elements and reports pre-download media-type skips":
+        'Regex("(?is)<img\\\\b[^>]*>")' in catalog
+        and 'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")' in catalog
+        and 'Regex("(?is)<video\\\\b[^>]*>")' in catalog
+        and 'Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen' in catalog
+        and 'Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen' in catalog
+        and 'discoveryMediaTypeSkipCount' in image,
     "robots parser honors user-agent groups and Allow precedence":
         'key == "user-agent"' in catalog and 'key == "allow" || key == "disallow"' in catalog
         and "maxOfOrNull { it.specificity }" in catalog and "any { it.allow }" in catalog,
     "media URLs are checked against the media host robots policy":
-        "isAllowedByRobots(it.mediaUrl, shouldStop)" in catalog,
+        "isAllowedByRobots(item.mediaUrl, shouldStop)" in catalog
+        and "isAllowedByRobots(mediaUrl, shouldStop)" in catalog,
     "image ingestion no longer restricts public sources to Wikimedia":
         "PublicWebMediaCatalog.openPublicConnection" in image
         and "finalHost != \"wikimedia.org\"" not in image
@@ -150,6 +267,15 @@ checks = {
     "IPv6 special-use ranges are excluded from public destinations":
         "only global-unicast 2000::/3" in catalog
         and "6to4 can embed private IPv4 destinations" in catalog,
+    "final image redirect targets are filtered before response bodies are downloaded":
+        "PublicWebMediaCatalog.isDecorativeImageUrl(finalUrl)" in image
+        and "Dekorative Badge-Weiterleitung erkannt" in image
+        and "blocked_before_body" in image
+        and 'message.contains("badge-weiterleitung")' in image,
+    "persisted image search diagnostics never leave provider/query labels blank":
+        'if (bootstrapHistory.length() > 0) "Gespeicherte Suchhistorie" else "Persistierter Quellenkatalog"' in image
+        and 'if (bootstrapHistory.length() > 0) "Letzte gespeicherte Suchanfrage" else "Keine neue Suchanfrage in diesem Lauf"' in image
+        and '.put("bootstrapSearchHistory", bootstrapHistory)' in image,
     "pinned connections are released from the shared active-request registry":
         "disconnectPublicConnection(connection)" in image
         and "disconnectPublicConnection(connection)" in video

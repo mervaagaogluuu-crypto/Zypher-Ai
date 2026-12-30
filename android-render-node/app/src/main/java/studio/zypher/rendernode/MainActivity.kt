@@ -323,10 +323,13 @@ class MainActivity : Activity() {
         val elapsed: TextView,
         val progress: ProgressBar,
         val details: TextView,
-        val stop: Button
+        val stop: Button,
+        val activity: TextView?,
+        val downloadProgress: ProgressBar?
     )
     private val workerDashboardViews = mutableMapOf<String, WorkerDashboardViews>()
     private var nightRunStatusView: TextView? = null
+    private var learningStepsView: TextView? = null
     private var trainingStatusPollsRemaining = 0
     private val trainingStatusPoll = object : Runnable {
         override fun run() {
@@ -466,6 +469,7 @@ class MainActivity : Activity() {
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
         refreshWorkerDashboards(trainingPrefs, imagePrefs, researchPrefs)
+        refreshLifetimeLearningSteps()
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
         val titleText = if (isUnifiedRun) {
@@ -556,7 +560,7 @@ class MainActivity : Activity() {
             "completed" -> "Abgeschlossen"
             "completed_without_training", "completed_without_learning" -> "Abgeschlossen · kein neuer Lernschritt"
             "paused" -> "Pausiert"
-            "stopping", "cancelling" -> "Wird beendet"
+            "stopping", "cancelling" -> "Wird sofort abgebrochen"
             "stopped", "stopped_partial" -> "Gestoppt"
             "partial", "failed_partial", "interrupted_partial" -> "Teilweise abgeschlossen"
             "failed" -> "Fehlgeschlagen"
@@ -594,6 +598,25 @@ class MainActivity : Activity() {
             views.elapsed.text = "Laufzeit: $timerText / $targetText"
             views.progress.progress = ((elapsedMs * 100L) / requestedDurationMs).toInt().coerceIn(0, 100)
             views.details.text = details
+            if (key == "images") {
+                val currentImageTitle = prefs.getString("current_image_title", "").orEmpty()
+                val currentImageStatus = prefs.getString("current_image_download_status", "idle").orEmpty()
+                val currentImagePercent = prefs.getInt("current_image_download_percent", -1)
+                val currentImageIndex = prefs.getInt("current_image_index", 0)
+                val currentImageTotal = prefs.getInt("current_image_total", 0)
+                val currentImageLine = if (currentImageTitle.isNotBlank()) {
+                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus"
+                } else {
+                    "Aktuelles Bild: noch keines"
+                }
+                views.activity?.text = currentImageLine
+                views.downloadProgress?.apply {
+                    val downloading = currentImageStatus == "downloading"
+                    isIndeterminate = downloading && currentImagePercent < 0
+                    progress = currentImagePercent.coerceIn(0, 100)
+                    visibility = if (currentImageTitle.isNotBlank() && currentImageStatus in setOf("downloading", "analyzing", "training", "trained", "cleanup_complete")) View.VISIBLE else View.GONE
+                }
+            }
             views.stop.visibility = if (active) View.VISIBLE else View.GONE
         }
 
@@ -612,11 +635,94 @@ class MainActivity : Activity() {
         val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
         val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
-        val imageDetails = "Dateien: $imageFiles\nDatenmenge: ${mb(imageBytes)}\n${cleanupLine(image)}"
+        val imageReport = runCatching { JSONObject(image.getString("latest_report", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
+        var imageParameterCount = 0
+        var imageChangedParameters = 0
+        for (index in 0 until imageItems.length()) {
+            val training = imageItems.optJSONObject(index)?.optJSONObject("training") ?: continue
+            imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
+            imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
+        }
+        val imageRunActive = image.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")
+        val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")
+        val imageTrainingSteps = if (imageRunActive) {
+            image.getLong("live_training_steps", 0L)
+        } else if (imageReportMatchesRun) {
+            imageReport.optLong("trainingSteps", image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L)))
+        } else {
+            image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L))
+        }
+        val imageOptimizerUpdates = if (imageRunActive) image.getLong("live_optimizer_updates", 0L)
+            else if (imageReportMatchesRun) imageReport.optLong("optimizerUpdates", image.getLong("live_optimizer_updates", 0L))
+            else image.getLong("live_optimizer_updates", 0L)
+        val imageLiveParameterCount = image.getInt("live_parameter_count", imageParameterCount)
+        val imageLiveChangedParameters = image.getInt("live_changed_parameters", imageChangedParameters)
+        val currentImageTrainingSteps = image.getLong("current_image_training_steps", 0L)
+        val currentImageChangedParameters = image.getInt("current_image_changed_parameters", 0)
+        val imageTrainingExamples = if (imageReportMatchesRun) imageReport.optInt("imagesProcessed", imageFiles) else imageFiles
+        val imageCheckpointReload = if (imageReportMatchesRun && imageReport.optBoolean("checkpointReloadVerified", false)) "bestätigt" else "nicht bestätigt"
+        val imageTempFilesDeleted = image.getInt("run_temp_files_deleted", image.getInt("last_cleanup_files", 0))
+        val imageTempBytesFreed = image.getLong("run_temp_bytes_freed", image.getLong("last_cleanup_bytes", 0L))
+        val currentImageStatus = image.getString("current_image_download_status", "idle").orEmpty()
+        val currentImageTitle = image.getString("current_image_title", "").orEmpty().take(72)
+        val currentImagePercent = image.getInt("current_image_download_percent", -1)
+        val currentImageBytes = image.getLong("current_image_downloaded_bytes", 0L)
+        val currentImageExpectedBytes = image.getLong("current_image_expected_bytes", 0L)
+        val currentImageIndex = image.getInt("current_image_index", 0)
+        val currentImageTotal = image.getInt("current_image_total", image.getInt("images_candidates_found", 0))
+        val currentImageLine = when (currentImageStatus) {
+            "downloading" -> if (currentImagePercent >= 0)
+                "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent % (${mb(currentImageBytes)} / ${mb(currentImageExpectedBytes)})"
+                else "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · ${mb(currentImageBytes)} geladen (Dateigröße unbekannt)"
+            "analyzing" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download fertig · Bild wird analysiert"
+            "training" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Training: Schritt $currentImageTrainingSteps · $currentImageChangedParameters / $imageLiveParameterCount Parameter geändert"
+            "trained" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · gelernt · $currentImageTrainingSteps Schritte · $currentImageChangedParameters Parameter geändert"
+            "cleanup_complete" -> "Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · verarbeitet · temporäre Datei bereinigt"
+            else -> "Suche nächste Bildquelle …"
+        }
+        val imageDetails = currentImageLine + "\n" +
+            "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
+            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
+            "Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Datenmenge: ${mb(imageBytes)}\n" +
+            "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
         val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
         update("video", video, videoDetails)
         update("images", image, imageDetails)
         update("research", research, researchDetails)
+    }
+
+    private fun refreshLifetimeLearningSteps() {
+        val persisted = TrainingStepLedger.read(filesDir)
+        // The image worker publishes the checkpoint's cumulative step count on every optimizer
+        // update. Prefer the larger live value while its current image is being trained.
+        val imageLiveSteps = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+            .getLong("live_training_steps", 0L).coerceAtLeast(0L)
+        val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+        val researchBase = researchPrefs.getLong("training_steps_base", -1L)
+        val researchLiveSteps = if (researchBase >= 0L) {
+            researchBase + researchPrefs.getLong("training_steps_delta", 0L).coerceAtLeast(0L)
+        } else 0L
+        val videoLiveSteps = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+            .getLong("live_video_training_steps", 0L).coerceAtLeast(0L)
+        val totals = persisted.copy(
+            image = persisted.image?.let { maxOf(it, imageLiveSteps) },
+            research = persisted.research?.let { maxOf(it, researchLiveSteps) },
+            video = persisted.video?.let { maxOf(it, videoLiveSteps) }
+        )
+        val total = totals.total
+        learningStepsView?.text = if (total != null) {
+            "Lernschritte: " + String.format(Locale.GERMANY, "%,d", total)
+        } else {
+            "Lernschritte: Datenprüfung"
+        }
+        learningStepsView?.contentDescription = buildString {
+            append("Gesamte Lernschritte aus den drei Modell-Checkpoints. ")
+            append("Bilder: ").append(totals.image ?: "nicht lesbar").append(", ")
+            append("KI-Forschung: ").append(totals.research ?: "nicht lesbar").append(", ")
+            append("Video: ").append(totals.video ?: "nicht lesbar")
+        }
     }
 
     private fun formatElapsedTime(elapsedMs: Long): String {
@@ -940,7 +1046,20 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(20))
         }
-        trainingContent.addView(title("Training"))
+        val trainingHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val trainingHeading = title("Training").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        learningStepsView = text("Lernschritte: werden geladen …", 13f, 0xFFB8C6D8.toInt()).apply {
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(2), 0)
+        }
+        trainingHeader.addView(trainingHeading)
+        trainingHeader.addView(learningStepsView)
+        trainingContent.addView(trainingHeader)
 
         // Three isolated training tabs. Each tab owns its timer, progress and three requested counters.
         val trainingTabs = LinearLayout(this).apply {
@@ -961,23 +1080,41 @@ class MainActivity : Activity() {
             val elapsedView = text("Laufzeit: 00:00 / 05:00", 14f)
             val progressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
             val statsView = text("Dateien: 0\nDatenmenge: 0,0 MB\nTemporär gelöscht: 0 Dateien · 0,0 MB", 13f)
+            val activityView = if (key == "images") text("Warte auf Bildquelle …", 13f) else null
+            val downloadProgressView = if (key == "images") ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 } else null
             panel.addView(stateView)
             panel.addView(elapsedView)
             panel.addView(progressView)
+            activityView?.let { panel.addView(it) }
+            downloadProgressView?.let { panel.addView(it) }
             panel.addView(statsView)
             val stopButton = action("Lauf abbrechen") {
-                val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-                if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
+                val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                val workerPrefsName = when (key) {
+                    "images" -> "zypher_autonomous_image_training"
+                    "research" -> "zypher_research_runs"
+                    else -> "zypher_ondevice_training"
+                }
+                val worker = getSharedPreferences(workerPrefsName, MODE_PRIVATE)
+                val activeStates = setOf("starting", "running", "cancelling", "stopping")
+                val unifiedActive = unified.getString("status", "idle") in activeStates
+                val workerActive = worker.getString("status", "idle") in activeStates
+                // A worker dashboard can still be active after the unified ledger
+                // has been marked partial. Never make its visible Stop button a no-op.
+                if (unifiedActive || workerActive) {
                     UnifiedAutonomousTrainingCoordinator.stop(this)
                     startTrainingStatusPolling()
                     refreshOnDeviceStatus()
-                    Toast.makeText(this, "Abbruch angefordert. Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Abbruchsignal gesendet. Laufende Arbeit wird sofort beendet.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Kein aktiver Lernlauf gefunden.", Toast.LENGTH_SHORT).show()
+                    refreshOnDeviceStatus()
                 }
             }.apply { visibility = View.GONE }
             panel.addView(stopButton)
             page.addView(panel)
             trainingTabPages[key] = page
-            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton)
+            workerDashboardViews[key] = WorkerDashboardViews(stateView, elapsedView, progressView, statsView, stopButton, activityView, downloadProgressView)
             trainingTabHost.addView(page, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
@@ -1028,7 +1165,7 @@ class MainActivity : Activity() {
             }
             val learned = when {
                 isResearch -> researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0))
-                isImage -> report.optInt("images_processed", prefs.getInt("images_processed", 0))
+                isImage -> report.optInt("imagesProcessed", report.optInt("images_processed", prefs.getInt("images_processed", 0)))
                 else -> report.optInt("videos_trained", prefs.getInt("autonomous_videos_trained", 0))
             }
             val skipped = when {
@@ -1041,8 +1178,8 @@ class MainActivity : Activity() {
                 isImage -> report.optInt("images_failed", prefs.getInt("images_failed", 0))
                 else -> report.optInt("failures", prefs.getInt("autonomous_videos_failed", 0))
             }
-            val downloaded = if (isResearch) report.optLong("downloadedBytes", prefs.getLong("downloaded_bytes", 0L))
-                else if (isImage) unified.getLong("downloaded_media_bytes_image", 0L)
+            val downloaded = if (isResearch || isImage) report.optLong("downloadedBytes",
+                if (isResearch) prefs.getLong("downloaded_bytes", 0L) else unified.getLong("downloaded_media_bytes_image", 0L))
                 else unified.getLong("downloaded_media_bytes_video", 0L)
             val researchErrors = report.optJSONArray("errors") ?: JSONArray()
             val providerCycles = report.optJSONArray("providerDiagnostics") ?: JSONArray()
@@ -1053,7 +1190,53 @@ class MainActivity : Activity() {
             val lastResearchError = (0 until researchErrors.length())
                 .map { researchErrors.optString(it) }.lastOrNull { it.isNotBlank() }
                 .orEmpty().ifBlank { report.optString("last_failure", report.optString("last_error", "")) }
-            val searchDiagnostics = JSONObject()
+            val imageItems = report.optJSONArray("items") ?: JSONArray()
+            val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
+                .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
+                .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
+            // Keep one actionable failed/skipped example in the compact report.
+            // Full per-image records remain in the private on-device JSON report.
+            val imageSamples = JSONArray().apply {
+                (imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }
+                    ?: imageOutcomeItems.firstOrNull())?.let { item ->
+                    put(JSONObject()
+                        .put("name", item.optString("title").take(48))
+                        .put("quelle", item.optString("sourcePage").take(80))
+                        .put("bild_url", item.optString("mediaUrl").ifBlank { item.optString("finalMediaUrl") }.take(100))
+                        .put("camo_ziel_url", item.optString("decodedMediaUrl").take(120))
+                        .put("auflösung", item.optString("resolution", "unbekannt").take(20))
+                        .put("format", item.optString("mimeType", "unbekannt").take(32))
+                        .put("http_format", item.optString("httpMimeType", "unbekannt").take(32))
+                        .put("download_status", item.optString("downloadStatus", "").take(24))
+                        .put("bytes", item.optLong("downloadedBytes", 0L))
+                        .put("http_status", item.optInt("httpStatus", 0))
+                        .put("status", item.optString("outcome"))
+                        .put("fehlerart", item.optString("errorType").ifBlank { item.optString("skipCategory") }.take(32))
+                        .put("fehlerklasse", item.optString("errorClass").take(64))
+                        .put("fehler", (item.optString("error").ifBlank { item.optString("reason") } +
+                            if (item.optString("causeChain").isNotBlank()) " | " + item.optString("causeChain") else "").take(260)))
+                }
+            }
+            val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
+                ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
+            val searchDiagnostics = if (isImage) JSONObject()
+                .put("anbieter", report.optString("bootstrapSource", ""))
+                .put("suchanfrage", report.optString("bootstrapQuery", ""))
+                .put("start_urls", report.optInt("bootstrapResultCount", 0))
+                .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
+                .put("bootstrap_fehler", report.optString("bootstrapError", ""))
+                .put("bootstrap_seite", report.optInt("bootstrapPage", -1))
+                .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
+                .put("neue_links", report.optInt("discoveryLinksQueued", 0))
+                .put("frontier_offen", report.optInt("discoveryFrontierRemaining", 0))
+                .put("bootstrap_erforderlich", report.optBoolean("discoveryBootstrapRequired", false))
+                .put("gedrosselt", report.optBoolean("discoveryRateLimited", false))
+                .put("fehler_gesamt", report.optInt("discoveryErrorCount", 0))
+                .put("letzte_fehler", JSONArray().apply {
+                    val errors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+                    for (index in 0 until minOf(errors.length(), 2)) put(errors.optString(index).take(100))
+                })
+                else JSONObject()
                 .put("anbieter", lastProviderCycle.optString("bootstrapLastProvider", lastProviderCycle.optString("bootstrapSource", "")))
                 .put("suchanfrage", lastProviderCycle.optString("bootstrapLastQuery", ""))
                 .put("start_urls", lastProviderCycle.optInt("bootstrapResultCount", 0))
@@ -1068,33 +1251,178 @@ class MainActivity : Activity() {
                     .put("status", lastSearch.optString("status", ""))
                     .put("ergebnisse", lastSearch.optInt("resultCount", 0))
                     .put("fehler", lastSearch.optString("error", "")))
-            return JSONObject()
+            val compactPayload = JSONObject()
                 .put("schema", "zypher_compact_report_v1")
                 .put("bereich", label)
                 .put("status", prefs.getString("status", report.optString("status", "unbekannt")))
                 .put("lauf_id", report.optString("runId", report.optString("run_id", prefs.getString("run_id", "") ?: "")))
                 .put("laufzeit_sekunden", elapsed)
+                .put("laufzeit_ziel_sekunden", report.optLong("targetDurationMs", unified.getLong("run_duration_ms", 0L)) / 1000L)
                 .put("quellen_gefunden", found)
-                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)
-                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)
                 .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped + if (isResearch) lastProviderCycle.optInt("unsupportedContentTypeCount", 0) else 0)
-                .put("fehler", if (isResearch) maxOf(failed, researchErrors.length()) else failed)
+                .put("fehler", if (isResearch) maxOf(failed, researchErrors.length())
+                    else if (isImage) maxOf(failed, report.optInt("discoveryErrorCount", 0)) else failed)
+                .put("medientyp_ausgefiltert", if (isImage) report.optInt("discoveryMediaTypeSkipCount", 0) else JSONObject.NULL)
                 .put("download_bytes", downloaded)
                 .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
                 .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
-                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
-                .put("trainingsbeispiele", if (isResearch) researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0)) else 0)
-                .put("parameter_anzahl", if (isResearch) researchTraining.optInt("parameterCount", 0) else 0)
-                .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else 0)
-                .put("loss_vorher", if (isResearch) researchTraining.opt("lossBefore") else JSONObject.NULL)
-                .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else JSONObject.NULL)
-                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else "")
-                .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else false)
-                .put("letzter_fehler", lastResearchError.ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
-                .put("suchdiagnose", if (isResearch) searchDiagnostics else JSONObject.NULL)
-                .toString(2).take(2400)
+                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else if (isImage) report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
+                .put("trainingsbeispiele", if (isResearch) researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0)) else if (isImage) learned else 0)
+                .put("parameter_anzahl", if (isResearch) researchTraining.optInt("parameterCount", 0) else if (isImage) report.optInt("parameterCount", 0) else 0)
+                .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else if (isImage) report.optInt("changedParametersMaxPerImage", 0) else 0)
+                .put("loss_vorher", if (isResearch) researchTraining.opt("lossBefore") else if (isImage) report.opt("averageLossBefore") ?: JSONObject.NULL else JSONObject.NULL)
+                .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else if (isImage) report.opt("averageLossAfter") ?: JSONObject.NULL else JSONObject.NULL)
+                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else if (isImage) report.optString("modelSha256", "") else "")
+                .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else if (isImage) report.optBoolean("checkpointReloadVerified", false) else false)
+                .put("letzter_fehler", (if (isImage) imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }?.optString("error").orEmpty() else lastResearchError).ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
+                .put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)
+                .put("bilddiagnose", if (isImage) JSONObject()
+                    .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
+                    .put("netzwerk", imageNetworkDiagnostics)
+                    .put("entdeckungsfehler", JSONArray().apply {
+                        val allErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+                        for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
+                    })
+                    .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
+                    .put("richtlinien_uebersprungen", report.optInt("policySkipCount", report.optInt("discoveryPolicySkipCount", (report.optJSONArray("discoveryPolicySkips") ?: JSONArray()).length())))
+                    .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
+                    .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
+                    .put("lizenzpruefung_offen", report.optInt("licenseReviewOpen", 0))
+                    .put("trainingsfaehige_quellen", report.optInt("trainingEligibleSources", 0))
+                    .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length()))
+                    .put("beispiele", imageSamples)
+                    .put("trainingsschritte", report.optLong("trainingSteps", 0L))
+                    .put("optimizer_updates", report.optLong("optimizerUpdates", 0L))
+                    .put("parameter_anzahl", report.optInt("parameterCount", 0))
+                    .put("parameter_geaendert_max_pro_bild", report.optInt("changedParametersMaxPerImage", 0))
+                    .put("checkpoint_reload_verifiziert", report.optBoolean("checkpointReloadVerified", false))
+                    else JSONObject.NULL)
+            if (isImage) {
+                val imageDiagnostics = compactPayload.optJSONObject("bilddiagnose")
+                val network = imageDiagnostics?.optJSONObject("netzwerk")
+                network?.remove("connectedNetworkInventory")
+                var encoded = compactPayload.toString()
+                val samples = imageDiagnostics?.optJSONArray("beispiele")
+                val discoveryErrors = imageDiagnostics?.optJSONArray("entdeckungsfehler")
+                while (encoded.length > 2400 && discoveryErrors != null && discoveryErrors.length() > 0) {
+                    discoveryErrors.remove(discoveryErrors.length() - 1)
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("netzwerk", JSONObject()
+                        .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
+                        .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
+                        .put("activeCellular", network?.optBoolean("activeCellular", false) ?: false)
+                        .put("activeValidated", network?.optBoolean("activeValidated", false) ?: false)
+                        .put("allowed", network?.optBoolean("allowed", false) ?: false)
+                        .put("reason", network?.optString("reason", "").orEmpty()))
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400) {
+                    val sample = imageDiagnostics?.optJSONArray("beispiele")?.optJSONObject(0)
+                    sample?.let { it.put("fehler", it.optString("fehler").take(100)) }
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400) imageDiagnostics?.remove("beispiele")
+                encoded = compactPayload.toString()
+                if (encoded.length > 2400 && imageDiagnostics != null) {
+                    imageDiagnostics.put("skip_arten", JSONObject())
+                    imageDiagnostics.put("entdeckungsfehler", JSONArray())
+                    imageDiagnostics.put("letzte_fehler", JSONArray())
+                    encoded = compactPayload.toString()
+                }
+                if (encoded.length > 2400) {
+                    // Last-resort compact fallback preserves every core learning metric
+                    // and the 2,400-character copy contract, dropping only verbose diagnostics.
+                    compactPayload.remove("bilddiagnose")
+                    compactPayload.put("suchdiagnose", JSONObject.NULL)
+                    encoded = compactPayload.toString()
+                }
+                return encoded.take(2400)
+            }
+            return compactPayload.toString(2).take(2400)
+        }
+
+        fun imageSourceDetails(raw: String): String {
+            val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            val sourceItems = report.optJSONArray("items") ?: JSONArray()
+            // Surface real failures first; discovery-level diagnostics are stored separately.
+            val items = JSONArray().apply {
+                val ordered = (0 until sourceItems.length()).mapNotNull { sourceItems.optJSONObject(it) }
+                    .sortedBy { item ->
+                        when (item.optString("outcome")) {
+                            "failed" -> 0
+                            "skipped" -> 1
+                            "not_attempted" -> 2
+                            "processed" -> 3
+                            else -> 4
+                        }
+                    }
+                ordered.forEach { put(it) }
+            }
+            val out = StringBuilder()
+            out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\n")
+            out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
+                .append(" · gelernt: ").append(report.optInt("imagesProcessed", 0))
+                .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
+                .append(" · Fehler: ").append(maxOf(report.optInt("imagesFailed", 0), report.optInt("discoveryErrorCount", 0))).append("\n")
+            val mediaTypeSkips = report.optJSONArray("discoveryMediaTypeSkips") ?: JSONArray()
+            if (mediaTypeSkips.length() > 0) {
+                out.append("Vor Download gefilterte Nicht-Bildmedien: ").append(report.optInt("discoveryMediaTypeSkipCount", mediaTypeSkips.length())).append("\n")
+                for (index in 0 until minOf(mediaTypeSkips.length(), 6)) {
+                    out.append("• ").append(mediaTypeSkips.optString(index).take(180)).append("\n")
+                }
+                if (mediaTypeSkips.length() > 6) out.append("… weitere gefilterte Medien stehen im lokalen Laufbericht.\n")
+                out.append("\n")
+            }
+            val discoveryErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
+            if (discoveryErrors.length() > 0) {
+                out.append("Such-/Crawlerfehler: ").append(discoveryErrors.length()).append("\n")
+                for (index in 0 until minOf(discoveryErrors.length(), 2)) {
+                    out.append("• ").append(discoveryErrors.optString(index).take(220)).append("\n")
+                }
+                out.append("\n")
+            }
+            var included = 0
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val outcome = item.optString("outcome", "unbekannt")
+                val title = item.optString("title").ifBlank { "(ohne Titel)" }
+                val source = item.optString("sourcePage").ifBlank { item.optString("mediaUrl") }
+                val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }
+                val resolution = item.optString("resolution").ifBlank {
+                    val width = item.optInt("width", 0)
+                    val height = item.optInt("height", 0)
+                    if (width > 0 && height > 0) "${width}x${height}" else "unbekannt"
+                }
+                val mime = item.optString("httpMimeType").ifBlank { item.optString("mimeType", "unbekannt") }
+                val detail = when (outcome) {
+                    "failed" -> {
+                        val message = item.optString("error").ifBlank { item.optString("reason", "Unbekannter Fehler") }
+                        val cause = item.optString("causeChain").take(180)
+                        if (cause.isBlank()) message.take(420) else message.take(300) + " | Ursache: " + cause
+                    }
+                    "skipped" -> item.optString("reason").ifBlank { item.optString("skipCategory", "Übersprungen") }
+                    "processed" -> "Erfolgreich gelernt"
+                    else -> item.optString("reason", outcome)
+                }
+                val decoded = item.optString("decodedMediaUrl")
+                val entry = "[$outcome] $title\nQuelle: $source\nBild: $media" +
+                    (if (decoded.isNotBlank() && decoded != media) "\nZiel: $decoded" else "") +
+                    "\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
+                if (out.length + entry.length > 2250) break
+                out.append(entry)
+                included++
+            }
+            if (included < items.length()) {
+                out.append("… ").append(items.length() - included)
+                    .append(" weitere Quelldatensätze bleiben vollständig im lokalen Laufbericht gespeichert.\n")
+            }
+            return out.toString().take(2400)
         }
 
         fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
@@ -1102,9 +1430,15 @@ class MainActivity : Activity() {
                 try {
                     val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
                     val raw = prefs.getString(reportKey, "").orEmpty()
-                    // The UI and clipboard share the same bounded diagnostic payload.
-                    // Full source records remain in the private on-device report/catalog.
-                    val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })
+                    val reportPath = prefs.getString("latest_report_path", "").orEmpty()
+                    val fullReport = if (prefsName == "zypher_autonomous_image_training" &&
+                        reportPath.isNotBlank() && java.io.File(reportPath).isFile) {
+                        java.io.File(reportPath).readText(Charsets.UTF_8)
+                    } else raw.ifBlank { "{}" }
+                    // Details show per-source provenance and outcomes, not the compact completion summary.
+                    val details = if (prefsName == "zypher_autonomous_image_training") {
+                        imageSourceDetails(fullReport)
+                    } else compactLearningReport(label, prefsName, fullReport)
                     val reportView = TextView(this).apply {
                         text = details
                         textSize = 12f
@@ -1116,10 +1450,10 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle(label + " · Quellen- & Fehlerdetails")
                         .setView(scroll)
-                        .setNeutralButton("Bericht kopieren") { _, _ ->
+                        .setNeutralButton("Details kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details))
-                            Toast.makeText(this, "Kompakte Diagnose kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Quelldetails kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
                         }
                         .setPositiveButton("Schließen", null)
                         .show()

@@ -56,7 +56,11 @@
         <service
             android:name=".AutonomousImageTrainingService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started autonomous on-device image model training with public-web image discovery and temporary media ingestion." />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true">

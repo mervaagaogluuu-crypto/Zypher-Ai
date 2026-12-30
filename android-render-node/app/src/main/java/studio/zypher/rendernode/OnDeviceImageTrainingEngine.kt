@@ -105,14 +105,24 @@ internal class OnDeviceImageTrainingEngine(
         if (!load()) initialize()
     }
 
-    fun train(bitmap: Bitmap, epochs: Int = 12): Report {
+    fun train(
+        bitmap: Bitmap,
+        epochs: Int = 12,
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): Report {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
         require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
-        return trainFeatures(extractFeatures(bitmap), epochs)
+        return trainFeatures(extractFeatures(bitmap, shouldStop), epochs, onProgress, shouldStop)
     }
 
     /** Reuses the same existing 64-feature trainable model for non-image feature vectors. */
-    fun trainFeatures(target: FloatArray, epochs: Int = 4): Report {
+    fun trainFeatures(
+        target: FloatArray,
+        epochs: Int = 4,
+        onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): Report {
         require(target.size == FEATURES && target.all { it.isFinite() && it in -1f..1f }) {
             "Trainingsmerkmale müssen aus 64 endlichen Werten im Bereich [-1, 1] bestehen."
         }
@@ -123,10 +133,16 @@ internal class OnDeviceImageTrainingEngine(
         val beforeBias = bias.clone()
         val beforeLoss = loss(target)
         var changed = 0
+        fun checkStop() {
+            if (shouldStop()) throw InterruptedException("Bildtraining durch manuellen Abbruch sofort beendet.")
+        }
+        try {
         repeat(epochs) {
+            checkStop()
             val gradients = FloatArray(weights.size + bias.size)
             var cursor = 0
             for (row in 0 until FEATURES) {
+                checkStop()
                 val base = row * FEATURES
                 var activation = bias[row]
                 for (column in 0 until FEATURES) activation += weights[base + column] * target[column]
@@ -147,13 +163,19 @@ internal class OnDeviceImageTrainingEngine(
             lastGradientL2 = sqrt(gradients.sumOf { it.toDouble() * it.toDouble() })
             trainingSteps++
             optimizerUpdates++
+            changed = 0
+            for (index in weights.indices) if (weights[index] != beforeWeights[index]) changed++
+            for (index in bias.indices) if (bias[index] != beforeBias[index]) changed++
+            onProgress?.invoke(trainingSteps, optimizerUpdates, changed, weights.size + bias.size)
         }
+        checkStop()
         val afterHash = modelHash()
         for (i in weights.indices) if (weights[i] != beforeWeights[i]) changed++
         for (i in bias.indices) if (bias[i] != beforeBias[i]) changed++
         require(beforeHash != afterHash) { "Optimizer hat keine nachweisbare Parameteränderung erzeugt." }
         val afterLoss = loss(target)
-        save(inputHash)
+        checkStop()
+        save(inputHash, shouldStop)
         val reloaded = OnDeviceImageTrainingEngine(directory, checkpoint.name, modelName, trainingScope)
         val reloadedHash = reloaded.modelHash()
         val verified = afterHash == reloadedHash && reloaded.trainingSteps == trainingSteps
@@ -175,6 +197,13 @@ internal class OnDeviceImageTrainingEngine(
             checkpointReloadVerified = verified,
             scope = trainingScope
         )
+        } catch (error: Throwable) {
+            if (error is InterruptedException || shouldStop()) {
+                beforeWeights.copyInto(weights)
+                beforeBias.copyInto(bias)
+            }
+            throw error
+        }
     }
 
     private fun initialize() {
@@ -183,9 +212,10 @@ internal class OnDeviceImageTrainingEngine(
         bias.fill(0f)
     }
 
-    private fun extractFeatures(bitmap: Bitmap): FloatArray {
+    private fun extractFeatures(bitmap: Bitmap, shouldStop: () -> Boolean): FloatArray {
         val result = FloatArray(FEATURES)
         for (gy in 0 until SIDE) for (gx in 0 until SIDE) {
+            if (shouldStop()) throw InterruptedException("Bildanalyse durch manuellen Abbruch sofort beendet.")
             val left = gx * bitmap.width / SIDE
             val right = (((gx + 1) * bitmap.width) / SIDE).coerceAtLeast(left + 1)
             val top = gy * bitmap.height / SIDE
@@ -251,19 +281,35 @@ internal class OnDeviceImageTrainingEngine(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun save(inputHash: String) {
-        val temporary = File(checkpoint.absolutePath + ".tmp")
-        DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
-            output.writeInt(MAGIC)
-            output.writeInt(VERSION)
-            output.writeLong(trainingSteps)
-            output.writeLong(optimizerUpdates)
-            output.writeUTF(inputHash)
-            weights.forEach(output::writeFloat)
-            bias.forEach(output::writeFloat)
-            output.flush()
+    private fun save(inputHash: String, shouldStop: () -> Boolean) {
+        fun checkStop() {
+            if (shouldStop()) throw InterruptedException("Checkpoint-Speicherung durch manuellen Abbruch sofort beendet.")
         }
-        Files.move(temporary.toPath(), checkpoint.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        val temporary = File(checkpoint.absolutePath + ".tmp")
+        try {
+            DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
+                checkStop()
+                output.writeInt(MAGIC)
+                output.writeInt(VERSION)
+                output.writeLong(trainingSteps)
+                output.writeLong(optimizerUpdates)
+                output.writeUTF(inputHash)
+                weights.forEachIndexed { index, value ->
+                    if (index % 64 == 0) checkStop()
+                    output.writeFloat(value)
+                }
+                bias.forEachIndexed { index, value ->
+                    if (index % 16 == 0) checkStop()
+                    output.writeFloat(value)
+                }
+                output.flush()
+            }
+            checkStop()
+            Files.move(temporary.toPath(), checkpoint.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (error: Throwable) {
+            temporary.delete()
+            throw error
+        }
     }
 
     private fun load(): Boolean {

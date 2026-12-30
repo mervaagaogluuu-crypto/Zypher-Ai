@@ -14,6 +14,25 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
+        assertEquals(6L * 60L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
+        assertEquals(15L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderCooldownMs("HTTP 429"))
+        assertNull(PublicWebMediaCatalog.searchProviderCooldownMs("DNS lookup failed"))
+    }
+
+    @Test
+    fun freshBootstrapResultsArePlacedAheadOfStaleFrontier() {
+        val existing = listOf("https://old.example/a", "https://old.example/b")
+        val fresh = listOf("https://fresh.example/image", "https://old.example/b")
+        assertEquals(
+            listOf("https://fresh.example/image", "https://old.example/a", "https://old.example/b"),
+            PublicWebMediaCatalog.prioritizeBootstrapFrontier(existing, fresh)
+        )
+    }
+
+    @Test
     fun robotsUnavailableFourHundredResponsesDoNotBlockPublicDiscovery() {
         assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(400))
         assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(403))
@@ -305,4 +324,68 @@ class PublicWebMediaCatalogPolicyTest {
         assertNotNull(address)
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
+    @Test
+    fun imageTrainingRejectsSmallThumbnailsAndAcceptsUsefulResolutions() {
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(32, 32))
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(128, 128))
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(540, 234))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(256, 256))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(1280, 720))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(720, 1280))
+    }
+
+    @Test
+    fun imageSearchDoesNotBorrowResearchCatalogQueries() {
+        assertFalse(PublicWebMediaCatalog.usesLearnedCatalogQueries("images"))
+        assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("research"))
+        assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("videos"))
+    }
+
+    @Test
+    fun imageDiscoveryRejectsVideoFilesAndKeepsRasterImageUrls() {
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.mp4"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.webm?download=1"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/stream.m3u8"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.ogv"))
+        assertFalse(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/frame.webp"))
+        assertFalse(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/photo.jpg?size=large"))
+    }
+
+    @Test
+    fun decorativeBadgesAreExcludedIncludingGithubCamoWrappedShields() {
+        val badge = "https://img.shields.io/static/v1?label=build&message=passing"
+        val encoded = badge.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+        val camo = "https://camo.githubusercontent.com/${"a".repeat(40)}/$encoded"
+        val realImage = "https://cdn.example.org/public-artwork.jpg"
+        val encodedRealImage = realImage.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+        val camoRealImage = "https://camo.githubusercontent.com/${"b".repeat(40)}/$encodedRealImage"
+
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(badge))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(camo))
+        assertEquals(badge, PublicWebMediaCatalog.decodedCamoTargetUrl(camo))
+
+        // Real GitHub Camo + shields.io URL observed in device report.
+        // Its label contains a literal space, which must not bypass filtering.
+        val reportedCamo = "https://camo.githubusercontent.com/e50b8528d6f39fed7e0a067b7d2e34e0ecd8ce2e04647464a91beae42b69177c/68747470733a2f2f696d672e736869656c64732e696f2f7374617469632f76313f6c6162656c3d5069784172742d5369676d6120436f6465266d6573736167653d47697468756226636f6c6f723d626c7565266c6f676f3d6769746875622d7061676573"
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(reportedCamo))
+        assertEquals(
+            "https://img.shields.io/static/v1?label=PixArt-Sigma%20Code&message=Github&color=blue&logo=github-pages",
+            PublicWebMediaCatalog.decodedCamoTargetUrl(reportedCamo)
+        )
+        assertEquals(realImage, PublicWebMediaCatalog.decodedCamoTargetUrl(camoRealImage))
+        assertNull(PublicWebMediaCatalog.decodedCamoTargetUrl(realImage))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(camoRealImage))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/image.jpg"))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://github.githubassets.com/images/modules/site/icons/footer/linkedin.svg"
+        ))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.svg"))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.webp"))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://github.githubassets.com/images/modules/site/icons/footer/linkedin.svg"
+        ))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.svg"))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl("https://cdn.example.org/vector-art.webp"))
+    }
+
 }

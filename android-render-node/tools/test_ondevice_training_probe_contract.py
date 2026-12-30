@@ -23,7 +23,7 @@ def main() -> None:
     assert "export_zypher_training_probe.py" in workflow
     assert "zypher_training_probe.pte" in workflow
     assert "python train_zypher_video_v001.py" not in workflow, "Retired legacy video trainer must not be reintroduced"
-    print("Core 0.45 on-device ExecuTorch training probe contract: PASS")
+    print("On-device ExecuTorch training probe contract: PASS")
 
 if __name__ == "__main__":
     main()

@@ -78,6 +78,7 @@ class ResearchRunService : Service() {
             val runId = intent?.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val runPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             val runStartedElapsed = android.os.SystemClock.elapsedRealtime()
+            val researchTrainingStepsBase = TrainingStepLedger.read(filesDir).research ?: -1L
             runPrefs.edit().putString("run_id", runId).putString("status", "running").putInt("progress", 0)
                 .putLong("run_started_elapsed_ms", runStartedElapsed).putLong("run_finished_elapsed_ms", 0L)
                 .putString("message", "Öffentliche KI-Forschung gestartet.")
@@ -85,6 +86,7 @@ class ResearchRunService : Service() {
                 .putString("latest_report", "")
                 .putInt("sources_found", 0).putInt("sources_reviewed", 0).putInt("sources_rejected", 0)
                 .putInt("training_examples_created", 0).putLong("training_steps_delta", 0L)
+                .putLong("training_steps_base", researchTrainingStepsBase)
                 .putInt("training_parameters_changed", 0).putString("training_checkpoint_sha256", "")
                 .putBoolean("training_checkpoint_reload_verified", false)
                 .putLong("downloaded_bytes", 0L)

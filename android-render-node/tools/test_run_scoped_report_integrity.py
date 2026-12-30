@@ -46,7 +46,7 @@ assert '.put("run_id", prefs.getString("run_id", "") ?: "")' in video
 assert '.put("catalog_candidates_found"' in video
 assert '.put("training_steps_delta"' in video
 
-print("Core 0.46 run-scoped report integrity contract: PASS")
+print("Run-scoped report integrity contract: PASS")
 
 
 # Unified reports expose worker-report availability and run-ID matching.
@@ -75,7 +75,11 @@ assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
 assert '"images" -> listOf(' in catalog
 assert '"videos" -> listOf(' in catalog
-assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
+assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+assert 'searchProfile = kind' in catalog
+assert 'val refreshBootstrap = frontier.isEmpty()' in catalog
+assert 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
+assert 'pagesScanned++' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
 assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
 assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog

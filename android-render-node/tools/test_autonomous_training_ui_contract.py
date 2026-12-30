@@ -9,6 +9,8 @@ video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="ut
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+image_catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
+manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 
 # Training exposes exactly three independent learning tabs.
 for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
@@ -71,16 +73,37 @@ assert 'wird heruntergeladen:' not in image_service
 for required in (
     'zypher_compact_report_v1',
     'fun compactLearningReport(label: String, prefsName: String, raw: String): String',
-    '.setNeutralButton("Bericht kopieren")',
+    '.setNeutralButton("Details kopieren")',
     'ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details)',
-    'val details = compactLearningReport(label, prefsName, raw.ifBlank { "{}" })',
-    'Kompakte Diagnose kopiert (max. 2.400 Zeichen).',
-    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else JSONObject.NULL)',
-    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else JSONObject.NULL)',
+    'val reportPath = prefs.getString("latest_report_path", "").orEmpty()',
+    'imageSourceDetails(fullReport)',
+    'val sourceItems = report.optJSONArray("items") ?: JSONArray()',
+    'when (item.optString("outcome")) {',
+    '"failed" -> 0',
+    'item.optString("causeChain").take(180)',
+    'val details = if (prefsName == "zypher_autonomous_image_training") {',
+    'else compactLearningReport(label, prefsName, fullReport)',
+    'latest_report_path',
+
+    'Quelldetails kopiert (max. 2.400 Zeichen).',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)',
+    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
+    'imageOutcomeItems.firstOrNull()',
+    'item.optString("causeChain")',
+    'item.optString("errorClass")',
+    'item.optString("httpMimeType", "unbekannt")',
+    '"http_format"',
+    '"download_status"',
+    'return encoded',
 ):
     assert required in activity, required
+
+assert 'report.optJSONArray("discoveryMediaTypeSkips")' in activity
+assert 'Vor Download gefilterte Nicht-Bildmedien:' in activity
+assert 'report.optJSONArray("discoveryErrors")' in activity
+assert 'report.optInt("discoveryErrorCount", 0)' in activity
 
 # One global stop stops every selected worker, and finalization waits for terminal worker states.
 assert 'putBoolean("stop_requested", true)' in coordinator
@@ -88,10 +111,13 @@ assert 'putString("status", "stopping")' in coordinator
 assert "tryFinalizeManual" in coordinator
 assert "cleanupReady" in coordinator
 assert "postDelayed" in coordinator
-assert "8_000L" in coordinator
+assert "1_500L" in coordinator
 assert "context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))" in coordinator
 assert "context.stopService(Intent(context, ResearchRunService::class.java))" in coordinator
+# Image cancellation is immediate; force-stop is a fallback if ACTION_STOP stalls.
 assert "context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
+assert "if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))" in coordinator
+assert "Image cancellation is immediate too" in coordinator
 assert "reconcileOrphanedRun(context)" in coordinator
 assert "getRunningServices(Int.MAX_VALUE)" in coordinator
 assert "interrupted_partial" in coordinator
@@ -103,8 +129,20 @@ assert 'if (runVideo) video.edit().putString("status", "stopped")' in coordinato
 assert 'if (runResearch) research.edit().putString("status", "stopped")' in coordinator
 assert 'if (runImages) image.edit().putString("status", "stopped")' in coordinator
 assert "workerThread?.interrupt()" in video_service
-assert "thread?.interrupt()" in image_service
 assert "worker.shutdownNow()" in research_service
+assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in image_service
+
+# Image learning is a user-started, long-running local training task. It must not
+# inherit Android's six-hour-per-24h dataSync quota, which can cut off an active file.
+image_service_declaration = manifest[
+    manifest.index('<service\n            android:name=".AutonomousImageTrainingService"'):
+    manifest.index('</service>', manifest.index('<service\n            android:name=".AutonomousImageTrainingService"')) + len('</service>')
+]
+assert 'android:foregroundServiceType="specialUse"' in image_service_declaration
+assert 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE' in image_service_declaration
+assert "User-started autonomous on-device image model training" in image_service_declaration
+assert 'android:name=".ResearchRunService"' in manifest and 'android:name=".OnDeviceVideoTrainingService"' in manifest
+assert 'android:foregroundServiceType="dataSync"' in manifest
 
 # Independent download allowances remain scoped per worker and duration.
 assert "durationBudgetBytes(safeDuration)" in coordinator
@@ -139,4 +177,47 @@ archive = ROOT / "docs/archive/CORE_040_EXPERIMENTS_106_115.md"
 assert archive.is_file()
 assert (ROOT / "docs/archive/Core040AdvancedExperimentRunner.kt.txt").is_file()
 
-print("Core 0.45 independent training UI/stop/cleanup contract: PASS")
+print("Current independent training UI/stop/cleanup contract: PASS")
+
+
+# Image cancellation is cooperative even if Android drops/delays ACTION_STOP delivery.
+assert "private fun stopRequested(): Boolean" in image_service
+assert 'workerState in setOf("stopping", "cancelling")' in image_service
+assert 'unified.getString("run_id", "") == runId && unified.getBoolean("stop_requested", false)' in image_service
+assert 'shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }' in image_service
+
+# Completed image metrics come from the matching final report, not reset live counters.
+assert 'val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")' in activity
+assert 'else if (imageReportMatchesRun)' in activity
+assert '.putLong("training_steps_delta", totalTrainingSteps)' in image_service
+assert '.putInt("training_examples_created", processed)' in image_service
+assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in activity
+
+
+# Manual image cancellation is immediate, including an active HTTP download.
+assert 'cancelled.set(true)' in image_service
+assert 'activeConnection?.disconnect()' in image_service
+assert 'thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()' in image_service
+assert 'cancelActiveRequestsFor(thread)' in image_service
+assert 'fun cancelActiveRequestsFor(owner: Thread?)' in image_catalog
+assert 'activeConnectionsByThread' in image_catalog
+assert 'shouldStop = { stopRequested() }' in image_service
+assert 'stopRequested() -> "stopped_partial"' in image_service
+assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
+assert 'Bildlernen abgebrochen' in image_service
+# Android's shade notification must expose the current phase and a native remaining-time chronometer.
+assert 'setUsesChronometer(true)' in image_service
+assert 'setChronometerCountDown(true)' in image_service
+assert 'setWhen(deadlineEpoch)' in image_service
+assert '            acquire()' in image_service
+assert 'wakeLock?.let { if (it.isHeld) it.release() }' in image_service
+assert 'acquire(6L * 60L * 60L * 1000L + 60_000L)' not in image_service
+assert 'builder.addAction(android.R.drawable.ic_media_pause, "Abbrechen", pendingStop)' in image_service
+assert 'publishNotification("Öffentliche Bildquellen werden gesucht", force = true)' in image_service
+assert 'publishNotification(imagePhase, force = true)' in image_service
+
+# A visible worker Stop button must not be gated only by the unified ledger.
+assert 'val workerActive = worker.getString("status", "idle") in activeStates' in activity
+assert 'if (unifiedActive || workerActive)' in activity
+assert 'val shouldStop = recorded || workerActive' in coordinator
+assert 'if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()' in coordinator

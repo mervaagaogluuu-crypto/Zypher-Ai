@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app/src/main/java/studio/zypher/rendernode"
 COORDINATOR = (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
 IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+CATALOG = (JAVA / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
 NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
@@ -52,9 +53,9 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,",
-        "shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline }",
-        "while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,",
+        "shouldStop = { stopRequested() }",
+        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
         "attemptedUrls",
         "candidates = emptyList()",
         "LicenseShortName",
@@ -77,28 +78,89 @@ def main() -> None:
         '"attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty()',
         "discovery.linksQueued",
         "discovery.bootstrapRequired",
+        "excludedMediaUrls = attemptedUrls",
+        "current_image_download_percent",
+        "current_image_downloaded_bytes",
+        "current_image_expected_bytes",
+        "current_image_download_status",
+        "onProgress = { downloaded, expected ->",
+        "SkippedImageException",
+        "Bild wird analysiert und dekodiert",
         "discovery.rateLimited",
         "totalCandidatesFound",
-        "discovery.errors.forEach",
+        "allDiscoveryErrors.addAll(discovery.errors)",
         "PublicWebMediaCatalog.openPublicConnection",
         "cancelled.get()",
         "activeConnection?.disconnect()",
         "consumeMediaBytes",
         "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
-        "downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })",
-        'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")',
+        "val download = downloadImage(",
+        "shouldStop = { stopRequested() },",
+        "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
+        "shouldStop = { stopRequested() }",
+        "publishNotification(imagePhase, force = true)",
+        "setChronometerCountDown(true)",
+        "builder.addAction(android.R.drawable.ic_media_pause, \"Abbrechen\", pendingStop)",
         "temp.delete()",
         "cleanupImageTempFiles()",
         "requestedStopRunId != currentRunId",
         "generationReady",
-        "allowMobile && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)",
+        "networkDiagnostics(allowMobile)",
+        "activeVpn",
+        "underlyingCellular",
+        "activeValidated",
+        "connectedNetworkInventory",
+        "NET_CAPABILITY_INTERNET",
+        "(activeCellular && allowMobile && activeHasInternet)",
+        "(activeVpn && ((allowMobile && underlyingCellular) || underlyingWifi))",
+        "(active == null && (underlyingWifi || (allowMobile && underlyingCellular)))",
+        "classifyImageFailure(error)",
+        '"resolution", "${imageWidth}x${imageHeight}"',
+        '"mimeType", imageMime',
+        '"errorType", classifyImageFailure(error)',
+        "putBoolean(\"allow_mobile_data\", allowMobile)",
+        "run_temp_bytes_freed",
+        "allDiscoveryErrors.addAll(discovery.errors)",
+        "trainingEligibleSources",
+        "licenseReviewOpen",
+        "skipReasonCounts",
+        "failureTypeCounts",
+        "classifyImageSkip(error)",
+        "imageDownloadStatus = when {",
+        'mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"',
+        '!mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"',
+        "expectedMime = info.optString(\"mime\").orEmpty()",
+        "val effectiveMime = if (genericMime && sourceMime.startsWith(\"image/\")) sourceMime else mime",
+        "decodeImageWithPlatformFallback(temp)",
+        "fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }",
+        "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
+        "\"httpMimeType\", imageHttpMime)",
     ), "autonomous image worker")
-    image_download = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImage("))]
+    image_engine = (JAVA / "OnDeviceImageTrainingEngine.kt").read_text(encoding="utf-8")
+    assert "shouldStop: () -> Boolean" in image_engine
+    assert "Bildtraining durch manuellen Abbruch sofort beendet." in image_engine
+    assert "beforeWeights.copyInto(weights)" in image_engine and "beforeBias.copyInto(bias)" in image_engine
+    assert "save(inputHash, shouldStop)" in image_engine
+    assert 'Checkpoint-Speicherung durch manuellen Abbruch sofort beendet.' in image_engine
+    image_failure_message_index = IMAGE.index("val failureMessage = error.message")
+    image_catch_start = IMAGE.rindex("} catch (error: Throwable) {", 0, image_failure_message_index)
+    image_catch = IMAGE[image_catch_start:IMAGE.index("\n        } finally {", image_failure_message_index)]
+    assert "val durableEngine = runCatching" in image_catch
+    assert 'putLong("live_training_steps", totalTrainingSteps)' in image_catch
+    assert 'putString("current_image_download_status", if (stopRequested()) "aborted" else "failed")' in image_catch
+    image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
+    retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
-    assert "if (shouldStop()) throw InterruptedException" in image_download, "manual cancellation must still interrupt an active image download"
+    assert "if (shouldStop())" in image_download, "manual stop must interrupt the active image file"
+    assert "error.status == 429" in retry_wrapper and "error.status in 500..599" in retry_wrapper, "transient HTTP image responses must use bounded retries"
+    assert "imageErrorCauseChain(error)" in IMAGE and '"errorClass", error.javaClass.name' in IMAGE, "image failures must retain root-cause diagnostics"
+    stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
+    start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
+    stop_block = IMAGE[stop_start:start_start]
+    assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
@@ -114,6 +176,16 @@ def main() -> None:
         "ccLicenseUrlMatches",
     ):
         assert obsolete_license_gate not in IMAGE, obsolete_license_gate
+    require(CATALOG, (
+        'fun discoverImages(',
+        'maxCandidates: Int = 1',
+        'pageBudget = 1, mediaKind = "image"',
+        '.take(maxCandidates.coerceAtLeast(1))',
+        'item.mediaUrl in excludedMediaUrls',
+        'onRejected: (String, String) -> Unit',
+        'robots.txt verbietet den Seitenabruf',
+        'robots.txt verbietet den Medienabruf',
+    ), "one-at-a-time image catalog discovery")
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
@@ -159,7 +231,12 @@ def main() -> None:
     ), "night/manual coordinator integration")
     require(IMAGE, (
         "coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
-    ), "image runtime is clamped to 5 minutes through 6 hours")
+        "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
+        "Lauf wird sofort abgebrochen · aktiver Download und Verarbeitung werden beendet",
+        "networkDiagnostics(allowMobile)",
+    ), "image runtime and immediate manual stop")
+    assert "Graceful stop: once this image download starts" not in IMAGE, "manual stop must not drain the active image download"
+    assert "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen" not in IMAGE, "manual stop must not finish the active image"
     require(VIDEO, (
         "durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
         "autonomousDeadlineElapsedRealtime = startedAt + boundedDurationMs",
@@ -185,6 +262,16 @@ def main() -> None:
         'Laufzeit: 5 Minuten',
         'var selectedMinutes = 5',
         'views.elapsed.text = "Laufzeit: $timerText / $targetText"',
+        '"bilddiagnose"',
+        '"skip_arten"',
+        '"fehler_arten"',
+        '"trainingsfaehige_quellen"',
+        '"lizenzpruefung_offen"',
+        '"auflösung"',
+        '"parameter_geaendert_max_pro_bild"',
+        'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
+        '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
+        'image.getInt("current_image_download_percent", -1)',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",

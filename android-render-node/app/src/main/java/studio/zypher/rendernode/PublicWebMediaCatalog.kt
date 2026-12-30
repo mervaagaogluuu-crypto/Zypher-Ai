@@ -44,7 +44,9 @@ internal object PublicWebMediaCatalog {
         val bootstrapRequired: Boolean,
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
-        val bootstrapPage: Int = -1
+        val bootstrapPage: Int = -1,
+        val policySkips: List<String> = emptyList(),
+        val mediaTypeSkips: List<String> = emptyList()
     )
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
@@ -78,14 +80,54 @@ internal object PublicWebMediaCatalog {
         val bootstrapRequired: Boolean,
         val rateLimited: Boolean,
         val bootstrapSource: String = "",
-        val bootstrapPage: Int = -1
+        val bootstrapPage: Int = -1,
+        val policySkips: List<String> = emptyList(),
+        val mediaTypeSkips: List<String> = emptyList()
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
     private const val MAX_PAGE_BYTES = 1_500_000
+    private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+    private val activeConnectionsByThread = ConcurrentHashMap<Thread, MutableSet<HttpURLConnection>>()
+    private val connectionOwners = ConcurrentHashMap<HttpURLConnection, Thread>()
+
+    private fun trackActiveConnection(connection: HttpURLConnection) {
+        val owner = Thread.currentThread()
+        if (owner.isInterrupted) {
+            connection.disconnect()
+            throw InterruptedException("Öffentlicher Webabruf wurde vor dem Verbindungsstart abgebrochen.")
+        }
+        activeConnections.add(connection)
+        connectionOwners[connection] = owner
+        activeConnectionsByThread.computeIfAbsent(owner) { ConcurrentHashMap.newKeySet<HttpURLConnection>() }.add(connection)
+        // Close the race where cancellation lands between the first check and registration.
+        if (owner.isInterrupted) {
+            untrackActiveConnection(connection)
+            connection.disconnect()
+            throw InterruptedException("Öffentlicher Webabruf wurde beim Verbindungsstart abgebrochen.")
+        }
+    }
+
+    private fun untrackActiveConnection(connection: HttpURLConnection) {
+        activeConnections.remove(connection)
+        val owner = connectionOwners.remove(connection) ?: return
+        val owned = activeConnectionsByThread[owner] ?: return
+        owned.remove(connection)
+        if (owned.isEmpty()) activeConnectionsByThread.remove(owner, owned)
+    }
+
+    fun cancelActiveRequestsFor(owner: Thread?) {
+        if (owner == null) return
+        val connections = activeConnectionsByThread.remove(owner)?.toList().orEmpty()
+        connections.forEach { connection ->
+            connectionOwners.remove(connection)
+            activeConnections.remove(connection)
+            runCatching { connection.disconnect() }
+        }
+    }
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
 
     /**
@@ -96,6 +138,8 @@ internal object PublicWebMediaCatalog {
     private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
+    private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
+    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 8
 
     /**
      * Discover independent SearXNG search instances from the public live-status
@@ -118,7 +162,7 @@ internal object PublicWebMediaCatalog {
         val instances = runCatching { JSONObject(body).optJSONObject("instances") }.getOrNull() ?: return
         var discovered = 0
         val keys = instances.keys()
-        while (keys.hasNext() && !shouldStop()) {
+        while (keys.hasNext() && !shouldStop() && discovered < MAX_DIRECTORY_SEARCH_PROVIDERS) {
             val instanceUrl = keys.next()
             val item = instances.optJSONObject(instanceUrl) ?: continue
             val http = item.optJSONObject("http") ?: continue
@@ -136,11 +180,19 @@ internal object PublicWebMediaCatalog {
 
     private fun defaultSearchProviders() = listOf(
         SearchProvider("ddg-html", "https://html.duckduckgo.com/html/?q={searchTerms}"),
-        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50")
+        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50"),
+        SearchProvider("google-html", "https://www.google.com/search?q={searchTerms}&num=50"),
+        SearchProvider("brave-html", "https://search.brave.com/search?q={searchTerms}&source=web"),
+        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}")
     )
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
+        // Built-in providers must stay ahead of directory-discovered SearXNG hosts.
+        // Older state files may contain hundreds of SearXNG instances; loading them
+        // first starved DuckDuckGo/Bing/Google/Brave/Mojeek for entire short runs.
         val result = linkedMapOf<String, SearchProvider>()
+        defaultSearchProviders().forEach { result[it.id] = it }
         val saved = state.optJSONArray("searchProviders") ?: JSONArray()
+        var supplementalCount = 0
         for (i in 0 until saved.length()) {
             val item = saved.optJSONObject(i) ?: continue
             val template = item.optString("template")
@@ -149,12 +201,23 @@ internal object PublicWebMediaCatalog {
                 .replace("{language}", "en").replace("{inputEncoding}", "UTF-8").replace("{outputEncoding}", "UTF-8")
             if (template.contains("{searchTerms}") && normalizePublicUrl(probe) != null) {
                 val id = item.optString("id", "opensearch-$i")
-                result[id] = SearchProvider(id, template, item.optString("descriptorUrl"))
+                if (id !in result && supplementalCount < MAX_DIRECTORY_SEARCH_PROVIDERS) {
+                    result[id] = SearchProvider(id, template, item.optString("descriptorUrl"))
+                    supplementalCount++
+                }
             }
         }
-        defaultSearchProviders().forEach { result.putIfAbsent(it.id, it) }
         return result.values.toMutableList()
     }
+
+    internal fun searchProviderCooldownMs(reason: String): Long? = when {
+        reason.contains("robots.txt", ignoreCase = true) -> SEARCH_PROVIDER_POLICY_COOLDOWN_MS
+        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) -> 15L * 60L * 1000L
+        else -> null
+    }
+
+    internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
+        (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
@@ -208,7 +271,7 @@ internal object PublicWebMediaCatalog {
             .replace(Regex("(?i)\\{count\\}"), "50").replace(Regex("(?i)\\{startIndex\\}"), "1")
             .replace(Regex("(?i)\\{startPage\\}"), "1").replace(Regex("(?i)\\{language\\}"), "en")
             .replace(Regex("(?i)\\{inputEncoding\\}"), "UTF-8").replace(Regex("(?i)\\{outputEncoding\\}"), "UTF-8")
-        require(!Regex("\\{[^}]+}").containsMatchIn(expanded))
+        require(!Regex("""\{[^}]+\}""").containsMatchIn(expanded))
         return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
     }
 
@@ -220,6 +283,21 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 2) {
+            // Earlier image runs mixed research-catalog phrases into image queries and
+            // accumulated a large stale frontier. Start a clean image-only discovery
+            // profile once, while retaining the media catalog and historical diagnostics.
+            state.put("imageDiscoveryProfileVersion", 2)
+                .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
+                .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
+                .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
+                .put("providerCooldowns", JSONObject())
+                .put("lastQuery", "").put("lastEngine", "")
+            listOf("images-frontier.json", "images-state-v2.json").forEach { name ->
+                writeAtomic(File(root, name), "[]")
+            }
+            writeAtomic(File(root, "images-bootstrap-refresh-state-v1.json"), "{}")
+        }
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         val urls = linkedSetOf<String>()
@@ -232,7 +310,18 @@ internal object PublicWebMediaCatalog {
         val pending = ArrayDeque<String>()
         state.optJSONArray("pendingQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { pending.addLast(it) } }
         val seeds = when (searchProfile) {
-            "images" -> listOf("AI generated images generative art", "text to image generated artwork", "AI illustration collection", "generative image model outputs")
+            "images" -> listOf(
+                "AI generated images generative art",
+                "text to image generated artwork",
+                "AI illustration collection high resolution",
+                "generative image model outputs",
+                "public domain high resolution artwork images",
+                "Creative Commons illustration collection",
+                "open access computer vision image dataset",
+                "Wikimedia Commons featured pictures",
+                "CC0 digital art and illustration",
+                "open licensed concept art collection"
+            )
             "videos" -> listOf("AI generated animation video", "text to video generative AI", "AI animated short films", "image to video motion")
             else -> listOf("artificial intelligence research methods", "generative AI model architecture", "machine learning research datasets",
                 "deep learning algorithms", "neural network training optimization", "transformer attention research",
@@ -250,7 +339,9 @@ internal object PublicWebMediaCatalog {
                 }
             }
         }
-        listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json")).forEach { file ->
+        (if (usesLearnedCatalogQueries(searchProfile)) {
+            listOf(File(root, "$searchProfile-catalog-v2.json"), File(File(filesDir, "zypher-research"), "research-catalog.json"))
+        } else emptyList()).forEach { file ->
             if (!file.isFile) return@forEach
             runCatching {
                 val a = if (file.name == "research-catalog.json") JSONObject(file.readText()).optJSONArray("candidates") ?: JSONArray() else JSONArray(file.readText())
@@ -357,7 +448,7 @@ internal object PublicWebMediaCatalog {
                 failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
                 history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
                     .put("timestampEpochMs", now).put("status", "error").put("error", failure))
-                if (failure.contains("429") || failure.contains("503")) cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)
+                searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }
             }
             cursor++
             save()
@@ -413,7 +504,7 @@ internal object PublicWebMediaCatalog {
                 val value = part.substringAfter("=", "")
                 if (key.isBlank() || value.isBlank()) null else key to value
             }.toMap()
-            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")
+            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")
             for (key in keys) {
                 val encoded = params[key] ?: continue
                 val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
@@ -435,10 +526,12 @@ internal object PublicWebMediaCatalog {
     fun cancelActiveRequests() {
         activeConnections.toList().forEach { runCatching { it.disconnect() } }
         activeConnections.clear()
+        activeConnectionsByThread.clear()
+        connectionOwners.clear()
     }
 
     fun disconnectPublicConnection(connection: HttpURLConnection) {
-        activeConnections.remove(connection)
+        untrackActiveConnection(connection)
         runCatching { connection.disconnect() }
     }
 
@@ -475,17 +568,17 @@ internal object PublicWebMediaCatalog {
                 setRequestProperty("Accept-Encoding", "identity")
                 requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
             }
-            activeConnections += connection
+            trackActiveConnection(connection)
             onConnection(connection)
             val code = try { connection.responseCode } catch (error: Throwable) {
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 throw error
             }
             if (code in setOf(301, 302, 303, 307, 308)) {
                 val location = connection.getHeaderField("Location")
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 if (location.isNullOrBlank()) throw IllegalStateException("Weiterleitung ohne Location-Header.")
@@ -497,7 +590,7 @@ internal object PublicWebMediaCatalog {
             if (code in setOf(429, 503) && retries < 3) {
                 val retryAfterMs = retryAfterDelayMs(connection.getHeaderField("Retry-After"))
                 val waitMs = (retryAfterMs ?: ((2L shl retries) * 1_000L)).coerceIn(2_000L, 300_000L)
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 onConnection(null)
                 connection.disconnect()
                 retries++
@@ -723,17 +816,45 @@ internal object PublicWebMediaCatalog {
     }
 
 
-    fun discoverImages(filesDir: File, maxCandidates: Int = 500, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<JSONObject> {
-        val crawl = crawl(filesDir, "images", pageBudget = 30, maxCandidates = maxCandidates.coerceAtLeast(1), mediaKind = "image", shouldStop = shouldStop)
-        val candidates = crawl.items.filter { !shouldStop() && isAllowedByRobots(it.mediaUrl, shouldStop) }
-        return Discovery(candidates.map(::toImagePage), crawl.pagesVisited, crawl.linksQueued,
-            crawl.remainingFrontier, crawl.errors, crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage)
+    internal fun usesLearnedCatalogQueries(searchProfile: String): Boolean = searchProfile != "images"
+
+    internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
+        width >= 256 && height >= 256
+
+    fun discoverImages(
+        filesDir: File,
+        maxCandidates: Int = 1,
+        excludedMediaUrls: Set<String> = emptySet(),
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): Discovery<JSONObject> {
+        // Discover one source page and return only the next unattempted image.
+        // The worker asks for another candidate only after processing and deleting this image.
+        val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        val rejectedByRobots = mutableListOf<String>()
+        val candidates = crawl.items.asSequence()
+            .filter { item ->
+                if (shouldStop() || item.mediaUrl in excludedMediaUrls ||
+                    isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
+                    item.mime.startsWith("video/", ignoreCase = true)) false
+                else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+                    if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
+                    false
+                } else true
+            }
+            .distinctBy { it.mediaUrl }
+            .take(maxCandidates.coerceAtLeast(1))
+            .map(::toImagePage)
+            .toList()
+        val discoveryErrors = crawl.errors.distinct().take(100)
+        val policySkips = (crawl.policySkips + rejectedByRobots).distinct().take(100)
+        return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
+            crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
+            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
         val crawl = crawl(filesDir, "videos", pageBudget = pageBudget.coerceAtLeast(1),
-            maxCandidates = Int.MAX_VALUE, mediaKind = "video", shouldStop = shouldStop)
+            mediaKind = "video", shouldStop = shouldStop)
         val sizeErrors = mutableListOf<String>()
         val candidates = crawl.items.mapNotNull { item ->
             if (shouldStop()) return@mapNotNull null
@@ -806,7 +927,6 @@ internal object PublicWebMediaCatalog {
         filesDir: File,
         kind: String,
         pageBudget: Int,
-        maxCandidates: Int,
         mediaKind: String,
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): CrawlResult {
@@ -818,21 +938,43 @@ internal object PublicWebMediaCatalog {
         val stateFile = File(root, "$kind-state-v2.json")
         val catalogFile = File(root, "$kind-catalog-v2.json")
         val frontier = linkedSetOf<String>()
+        val refreshStateFile = File(root, "$kind-bootstrap-refresh-state-v1.json")
+        val refreshState = runCatching {
+            JSONObject(refreshStateFile.readText(StandardCharsets.UTF_8))
+        }.getOrElse { JSONObject() }
+        var pagesSinceBootstrap = refreshState.optInt("pagesSinceBootstrap", 0).coerceAtLeast(0)
         var bootstrapSource = ""
         var bootstrapPage = -1
-        var bootstrapError = ""
+        val errors = mutableListOf<String>()
+        val policySkips = mutableListOf<String>()
+        val mediaTypeSkips = mutableListOf<String>()
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
         }
-        if (frontier.isEmpty()) {
-            // Each worker performs its own thematic public-web search when its
-            // durable frontier is exhausted. No user-entered seed list is required.
-            val bootstrap = discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)
-            frontier.addAll(bootstrap.urls)
+        // A large persisted frontier must not starve fresh search-engine queries for
+        // hours. Image learning refreshes its independent query cursor after every
+        // bounded batch of source pages, even while older pages remain queued.
+        val refreshBootstrap = frontier.isEmpty() ||
+            (mediaKind == "image" && pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+        if (refreshBootstrap) {
+            val bootstrap = discoverBootstrapUrls(
+                filesDir,
+                maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                searchProfile = kind,
+                shouldStop = shouldStop
+            )
+            if (bootstrap.urls.isNotEmpty()) {
+                val prioritized = prioritizeBootstrapFrontier(frontier.toList(), bootstrap.urls)
+                frontier.clear()
+                frontier.addAll(prioritized)
+            }
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
-            bootstrapError = bootstrap.error
+            if (bootstrap.error.isNotBlank()) errors += bootstrap.error
+            // Reset the page interval after an actual query/cache batch. If no
+            // results are available and the frontier is empty, the next call retries.
+            if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0
             // Image and video workers never borrow another worker's or research's frontier.
         }
         val visited = linkedSetOf<String>()
@@ -842,24 +984,39 @@ internal object PublicWebMediaCatalog {
         }
         val batch = frontier.filter { it !in visited }.take(pageBudget)
         val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
-        val errors = mutableListOf<String>()
-        if (bootstrapError.isNotBlank()) errors += bootstrapError
         val found = linkedMapOf<String, PageMedia>()
+        val fresh = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
             val saved = JSONArray(catalogFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) {
                 val item = saved.optJSONObject(index) ?: continue
                 val media = fromJson(item) ?: continue
+                // Revalidate persisted candidates with the current image policy.
+                // Older catalogs may contain GitHub Camo-wrapped status badges
+                // that were cached before decorative-image filtering was added.
+                if (mediaKind == "image" && (
+                    isDecorativeImageUrl(media.mediaUrl) ||
+                    isVideoMediaUrl(media.mediaUrl) ||
+                    media.mime.startsWith("video/", ignoreCase = true)
+                )) {
+                    if (mediaTypeSkips.size < 100 && (isVideoMediaUrl(media.mediaUrl) || media.mime.startsWith("video/", ignoreCase = true))) {
+                        mediaTypeSkips += "${media.mediaUrl}: persistierter Video-Kandidat aus Bildkatalog entfernt"
+                    }
+                    continue
+                }
                 found[media.mediaUrl] = media
             }
         }
         var linksQueued = 0
         var pagesVisited = 0
+        var pagesScanned = 0
         var rateLimited = false
         var newCandidatesAdded = 0
         for (pageUrl in batch) {
             if (shouldStop()) break
+            pagesScanned++
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
+                if (mediaKind == "image" && policySkips.size < 100) policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"
                 visited += pageUrl
                 continue
             }
@@ -886,9 +1043,22 @@ internal object PublicWebMediaCatalog {
                 writeAtomic(providerStateFile, providerState.toString(2))
                 visited += pageUrl
                 pagesVisited++
-                val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop)
+                val pageItems = extractMedia(pageUrl, html, mediaKind, shouldStop) { rejectedUrl, reason ->
+                    if (mediaKind == "image") {
+                        when {
+                            reason.contains("robots.txt", ignoreCase = true) ->
+                                if (policySkips.size < 100) policySkips += "$rejectedUrl: $reason"
+                            reason.startsWith("Bild-Medienfilter:", ignoreCase = true) ->
+                                if (mediaTypeSkips.size < 100) mediaTypeSkips += "$rejectedUrl: $reason"
+                            else -> if (errors.size < 100) errors += "$rejectedUrl: $reason"
+                        }
+                    }
+                }
                 for (item in pageItems) {
-                    if (found.putIfAbsent(item.mediaUrl, item) == null) newCandidatesAdded++
+                    if (found.putIfAbsent(item.mediaUrl, item) == null) {
+                        fresh.putIfAbsent(item.mediaUrl, item)
+                        newCandidatesAdded++
+                    }
                 }
                 for (link in extractLinks(pageUrl, html)) {
                     if (link !in visited && frontier.add(link)) linksQueued++
@@ -910,11 +1080,20 @@ internal object PublicWebMediaCatalog {
             }
         }
         val remaining = frontier.filter { it !in visited }.distinct()
+        if (mediaKind == "image") {
+            pagesSinceBootstrap = (pagesSinceBootstrap + pagesScanned)
+                .coerceAtMost(IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+            refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)
+                .put("lastBootstrapAttemptAtEpochMs", if (refreshBootstrap) System.currentTimeMillis() else refreshState.optLong("lastBootstrapAttemptAtEpochMs", 0L))
+                .put("lastBootstrapSource", bootstrapSource.ifBlank { refreshState.optString("lastBootstrapSource", "") })
+            writeAtomic(refreshStateFile, refreshState.toString(2))
+        }
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
-        return CrawlResult(found.values.toList(), pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage)
+        val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
+        return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
+            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
@@ -923,13 +1102,69 @@ internal object PublicWebMediaCatalog {
         return status in 400..499 && status !in setOf(408, 425, 429)
     }
 
+    /** Return the original HTTPS target encoded in a GitHub Camo URL, for diagnostics only. */
+    internal fun decodedCamoTargetUrl(rawUrl: String): String? {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+        if (!uri.host.equals("camo.githubusercontent.com", ignoreCase = true)) return null
+        val encodedTarget = uri.rawPath.orEmpty().substringAfterLast('/')
+        if (encodedTarget.length < 8 || encodedTarget.length % 2 != 0 ||
+            !encodedTarget.all { it in "0123456789abcdefABCDEF" }) return null
+        val decoded = runCatching {
+            val bytes = ByteArray(encodedTarget.length / 2) { index ->
+                encodedTarget.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }
+            String(bytes, StandardCharsets.UTF_8)
+        }.getOrNull() ?: return null
+        // Camo hex-decodes the original URL verbatim. Query values may contain
+        // legal URL spaces (for example shields.io badge labels); URI rejects
+        // those until they are percent-encoded, which previously bypassed the
+        // decorative-host filter and let the Camo proxy reach the downloader.
+        val target = runCatching { URI(decoded.replace(" ", "%20")) }.getOrNull() ?: return null
+        if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank()) return null
+        return target.toString()
+    }
+
+    /** Reject decorative status badges so they are not mistaken for training images. */
+    internal fun isDecorativeImageUrl(rawUrl: String): Boolean {
+        val classifiedUrl = decodedCamoTargetUrl(rawUrl) ?: rawUrl
+        val uri = runCatching { URI(classifiedUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.rawPath.orEmpty()
+        val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val badgeHosts = setOf(
+            "img.shields.io", "badgen.net", "codecov.io", "coveralls.io",
+            "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
+        )
+        if (host in badgeHosts) return true
+        // SVGs are not decodable by the current raster-image training pipeline.
+        // Exclude them before downloading, including GitHub footer/social icons.
+        if (extension == "svg" || extension == "ico" || extension == "icns") return true
+        return (host == "github.com" &&
+            (path.contains("/badge/", ignoreCase = true) ||
+                path.endsWith("/badge.svg", ignoreCase = true) ||
+                (path.contains("/actions/workflows/", ignoreCase = true) && path.endsWith(".svg", ignoreCase = true)))) ||
+            (host == "githubassets.com" && path.contains("/icons/", ignoreCase = true))
+    }
+
+    internal fun isVideoMediaUrl(rawUrl: String): Boolean {
+        val path = runCatching { URI(rawUrl).path }.getOrNull().orEmpty()
+        val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return extension in setOf("mp4", "m4v", "mov", "webm", "ogv", "ogg", "mkv", "avi", "mpeg", "mpg", "3gp", "m3u8", "mpd", "ts")
+    }
+
     private fun isDirectMediaUrl(url: String, kind: String): Boolean {
         val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff", "svg")
+        return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
-    private fun extractMedia(pageUrl: String, html: String, kind: String, shouldStop: () -> Boolean): List<PageMedia> {
+    private fun extractMedia(
+        pageUrl: String,
+        html: String,
+        kind: String,
+        shouldStop: () -> Boolean,
+        onRejected: (String, String) -> Unit = { _, _ -> }
+    ): List<PageMedia> {
         val structured = extractStructuredMedia(html, kind)
         val title = meta(html, "og:title", "twitter:title", "title")
             .ifBlank { Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty() }
@@ -942,11 +1177,42 @@ internal object PublicWebMediaCatalog {
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
         if (kind == "image") {
-            for (tag in Regex("(?is)<(?:img|source)\\b[^>]*>").findAll(html)) {
+            // Only <img> elements are unconditional image candidates. A generic
+            // <source> element also appears inside <video> and was previously
+            // leaking MP4/WebM files into the image catalog.
+            for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
                 if (value.isNotBlank()) mediaUrls += value to null
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
+            }
+            // Record explicit <video> sources as media-type filters instead of
+            // silently treating them as image candidates or attempting downloads.
+            for (video in Regex("(?is)<video\\b[^>]*>").findAll(html)) {
+                val raw = attribute(video.value, "src")
+                if (raw.isNotBlank()) {
+                    resolve(pageUrl, raw)?.let { onRejected(it, "Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen") }
+                }
+            }
+            for (video in Regex("(?is)<video\\b[^>]*>(.*?)</video>").findAll(html)) {
+                for (source in Regex("(?is)<source\\b[^>]*>").findAll(video.groupValues[1])) {
+                    val raw = attribute(source.value, "src").ifBlank { attribute(source.value, "data-src") }
+                    if (raw.isNotBlank()) {
+                        resolve(pageUrl, raw)?.let { onRejected(it, "Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen") }
+                    }
+                }
+            }
+            // Responsive image sources inside <picture> remain supported, but
+            // explicitly video-typed sources are never considered for image learning.
+            for (picture in Regex("(?is)<picture\\b[^>]*>(.*?)</picture>").findAll(html)) {
+                for (tag in Regex("(?is)<source\\b[^>]*>").findAll(picture.groupValues[1])) {
+                    val declaredType = attribute(tag.value, "type").substringBefore(';').trim()
+                    if (declaredType.isNotBlank() && !declaredType.startsWith("image/", ignoreCase = true)) continue
+                    val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
+                    if (value.isNotBlank()) mediaUrls += value to null
+                    val srcset = attribute(tag.value, "srcset")
+                    srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
+                }
             }
             for (key in listOf("og:image", "og:image:url", "twitter:image", "image_src")) {
                 val value = meta(html, key)
@@ -970,7 +1236,22 @@ internal object PublicWebMediaCatalog {
         }
         return mediaUrls.mapNotNull { (raw, structuredMedia) ->
             val mediaUrl = resolve(pageUrl, raw) ?: return@mapNotNull null
-            if (shouldStop() || !isPublicHttpsUrl(mediaUrl) || !isAllowedByRobots(mediaUrl, shouldStop)) return@mapNotNull null
+            if (shouldStop()) return@mapNotNull null
+            if (!isPublicHttpsUrl(mediaUrl)) {
+                onRejected(mediaUrl, "nicht öffentliche oder nicht HTTPS-Medien-URL verworfen")
+                return@mapNotNull null
+            }
+            if (kind == "image" && isVideoMediaUrl(mediaUrl)) {
+                onRejected(mediaUrl, "Bild-Medienfilter: Videoformat aus Bildkandidaten ausgeschlossen")
+                return@mapNotNull null
+            }
+            if (kind == "image" && isDecorativeImageUrl(mediaUrl)) {
+                return@mapNotNull null
+            }
+            if (!isAllowedByRobots(mediaUrl, shouldStop)) {
+                onRejected(mediaUrl, "robots.txt verbietet den Medienabruf")
+                return@mapNotNull null
+            }
             val itemLicenseUrl = structuredMedia?.licenseUrl?.takeIf { it.isNotBlank() }?.let { resolve(pageUrl, it) }.orEmpty()
                 .ifBlank { licenseUrl }
             val itemLicense = normalizeLicenseName(
@@ -1244,7 +1525,7 @@ internal object PublicWebMediaCatalog {
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9")
                 setRequestProperty("Accept-Encoding", "identity")
             }
-            activeConnections += connection
+            trackActiveConnection(connection)
             try {
                 if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                 val code = connection.responseCode
@@ -1273,7 +1554,7 @@ internal object PublicWebMediaCatalog {
                 }
                 return output.toString("UTF-8")
             } finally {
-                activeConnections.remove(connection)
+                untrackActiveConnection(connection)
                 connection.disconnect()
             }
         }

@@ -303,11 +303,23 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putString("status", "stopping")
             .putString("phase", "Abbruchsignal an alle ausgewählten Worker gesendet")
             .apply()
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        // Recover selected workers from their own durable state. The unified
+        // ledger can be partial/stale while an individual worker is still active.
         val selected = listOf(
-            "zypher_ondevice_training" to unified.getBoolean("selected_video", true),
-            "zypher_research_runs" to unified.getBoolean("selected_research", true),
-            "zypher_autonomous_image_training" to unified.getBoolean("selected_images", true)
-        )
+            Triple("zypher_ondevice_training", "selected_video",
+                unified.getBoolean("selected_video", false)),
+            Triple("zypher_research_runs", "selected_research",
+                unified.getBoolean("selected_research", false)),
+            Triple("zypher_autonomous_image_training", "selected_images",
+                unified.getBoolean("selected_images", false))
+        ).map { (prefsName, selectedKey, recorded) ->
+            val workerActive = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                .getString("status", "idle") in activeStates
+            val shouldStop = recorded || workerActive
+            if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()
+            prefsName to shouldStop
+        }
         selected.filter { it.second }.forEach { (name, _) ->
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
                 .putString("status", "stopping").apply()
@@ -339,10 +351,12 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 unified.getBoolean("stop_requested", false)) {
                 if (stopVideo) context.stopService(Intent(context, OnDeviceVideoTrainingService::class.java))
                 if (stopResearch) context.stopService(Intent(context, ResearchRunService::class.java))
+                // Image cancellation is immediate too: onDestroy disconnects I/O and interrupts
+                // the worker if its ACTION_STOP callback was not delivered or the worker is stuck.
                 if (stopImages) context.stopService(Intent(context, AutonomousImageTrainingService::class.java))
                 reconcileOrphanedRun(context)
             }
-        }, 8_000L)
+        }, 1_500L)
     }
 
 
@@ -502,6 +516,11 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("discoveryPagesVisited", imageReport.optInt("discoveryPagesVisited", 0))
                 .put("discoveryLinksQueued", imageReport.optInt("discoveryLinksQueued", 0))
                 .put("discoveryFrontierRemaining", imageReport.optInt("discoveryFrontierRemaining", 0))
+                .put("discoveryErrors", imageReport.optJSONArray("discoveryErrors") ?: JSONArray())
+                .put("allowMobileData", imageReport.optBoolean("allowMobileData", image.getBoolean("allow_mobile_data", false)))
+                .put("networkDiagnostics", imageReport.optJSONObject("networkDiagnostics")
+                    ?: runCatching { JSONObject(image.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
+                .put("lastError", imageReport.optString("lastError", image.getString("last_error", "")))
                 .put("temporaryCleanupStatus", image.getString("last_cleanup_status", "not_run"))
                 .put("temporaryFilesDeleted", image.getInt("last_cleanup_files", 0))
                 .put("temporaryBytesFreed", image.getLong("last_cleanup_bytes", 0L))

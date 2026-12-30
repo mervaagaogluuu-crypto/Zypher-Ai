@@ -19,7 +19,8 @@ def main():
     # The image slice must execute an actual differentiable training update,
     # measure the resulting parameters, persist atomically, and reload afresh.
     for token in (
-        "fun train(bitmap: Bitmap",
+        "fun train(",
+        "bitmap: Bitmap",
         "val prediction = tanh(activation)",
         "val derivative = (2f / FEATURES)",
         "weights[index] -= LEARNING_RATE * gradient",

@@ -7,6 +7,9 @@ RESEARCH = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 RESEARCH_SERVICE = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
 IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+COORDINATOR = (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 
 checks = {
     "no arbitrary per-run query-attempt ceiling": "while (!shouldStop() && urls.size < target)" in CATALOG
@@ -23,8 +26,9 @@ checks = {
         'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
     "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
-        "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(",
-        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u")'))
+        "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(raw: String, providerHost: String)",
+        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")',
+        "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")"))
         and 'when (providerId)' not in CATALOG,
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
         and 'trimJsonArray(history, 300)' not in CATALOG,
@@ -47,7 +51,7 @@ checks = {
     "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
         and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
     "image and video workers retry after temporary source throttling": all(x in IMAGE for x in (
-        "if (discovery.rateLimited)", "Thread.sleep(1_000L)"))
+        "if (discovery.rateLimited)", "waitForDiscoveryRetry(30_000L)"))
         and all(x in VIDEO for x in ("discovery.rateLimited && candidates.isEmpty()", "Thread.sleep(1_000L)")),
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
         'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
@@ -79,11 +83,13 @@ checks = {
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
-        'while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = Int.MAX_VALUE,', 'attemptedUrls', 'candidates = emptyList()')),
-    "image download drains the active file on runtime expiry and stops on manual cancellation": (
-        'downloadImage(imageUrl, temp, runId, perFileLimit, shouldStop = { cancelled.get() })' in IMAGE
-        and 'if (shouldStop()) throw InterruptedException("Bilddownload wegen manuellem Stopp abgebrochen.")' in IMAGE
+        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
+        'discoverImages(filesDir, maxCandidates = 1,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+    "image download drains the active file on runtime expiry and checks cancellation before the next image": (
+        'val download = downloadImage(' in IMAGE
+        and 'shouldStop = { stopRequested() }' in IMAGE
+        and 'if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
+        and 'shouldStop = shouldStop' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'private fun downloadImage(' in IMAGE
         and 'while (true)' in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
         and 'elapsedRealtime() >= deadline' not in IMAGE[IMAGE.index('private fun downloadImage('):IMAGE.index('\n    private fun readText(', IMAGE.index('private fun downloadImage('))]
@@ -111,8 +117,65 @@ checks = {
         'lastFailure, 10, "running"', 'failureMessage = error.message')),
     "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
-    "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
-        and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
+    "rate limits are recorded and not evaded": all(x in CATALOG for x in (
+        'searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }',
+        'reason.contains("HTTP 429", ignoreCase = true)',
+        'reason.contains("HTTP 503", ignoreCase = true)',
+        'else -> null',
+    )) and "15L * 60L * 1000L" in CATALOG,
+    "image search refreshes its query cursor while old frontier entries remain": all(x in CATALOG for x in (
+        "IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20",
+        'val refreshStateFile = File(root, "$kind-bootstrap-refresh-state-v1.json")',
+        'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL',
+        'if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0',
+        'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)',
+        'pagesScanned++',
+        'pagesSinceBootstrap + pagesScanned',
+    )) and "val refreshBootstrap = frontier.isEmpty()" in CATALOG,
+    "image discovery excludes video elements and cached video records": all(x in CATALOG for x in (
+        'Regex("(?is)<img\\\\b[^>]*>")',
+        'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")',
+        'isVideoMediaUrl(mediaUrl)',
+        'isVideoMediaUrl(media.mediaUrl)',
+        'media.mime.startsWith("video/", ignoreCase = true)',
+        'crawl.mediaTypeSkips',
+        'Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen',
+        'Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen',
+    )) and 'Regex("(?is)<(?:img|source)\\\\b[^>]*>")' not in CATALOG,
+    "image HTTP MIME is classified before body download instead of left as downloading": all(x in IMAGE for x in (
+        'mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"',
+        '!mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"',
+    )),
+    "empty image bootstrap retries within the selected deadline instead of ending early": all(x in IMAGE for x in (
+        "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
+        "if (!waitForDiscoveryRetry(5_000L)) break",
+        "if (!waitForDiscoveryRetry(retryDelay)) break",
+        "discovery.bootstrapRequired || discovery.rateLimited",
+    )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
+    "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
+        "allDiscoveryMediaTypeSkips",
+        '"discoveryMediaTypeSkips"',
+        '"discoveryMediaTypeSkipCount"',
+        "initialBootstrapSearchHistoryCount",
+        'bootstrapHistory.length() - initialBootstrapSearchHistoryCount',
+    )),
+    "six-hour image runtime flows from the slider to the worker deadline without a five-minute cap": all(x in ACTIVITY for x in (
+        "selectedMinutes = 5 + progress",
+        "max = 355",
+        "selectedMinutes.toLong() * 60_000L",
+        '"laufzeit_ziel_sekunden"',
+    )) and all(x in NIGHT for x in (
+        "requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+        "durationMs = duration",
+    )) and all(x in COORDINATOR for x in (
+        'putLong("run_duration_ms", safeDuration)',
+        '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
+    )) and all(x in IMAGE for x in (
+        'intent.getLongExtra(EXTRA_DURATION_MS',
+        'val deadline = started + duration',
+        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
+        '.put("targetDurationMs", duration)',
+    )) and 'duration.coerceAtMost(5L * 60_000L)' not in IMAGE,
 }
 
 failed = [name for name, ok in checks.items() if not ok]
