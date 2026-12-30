@@ -54,8 +54,8 @@ def main() -> None:
     ), "unified coordinator")
     require(IMAGE, (
         "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,",
-        "shouldStop = { cancelled.get() || android.os.SystemClock.elapsedRealtime() >= deadline }",
-        "while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline",
+        "shouldStop = { stopRequested() }",
+        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
         "attemptedUrls",
         "candidates = emptyList()",
         "LicenseShortName",
@@ -137,7 +137,7 @@ def main() -> None:
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
     retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
-    assert "if (shouldStop())" not in image_download, "manual stop must drain the active image file"
+    assert "if (shouldStop())" in image_download, "manual stop must interrupt the active image file"
     assert "error.status == 429" in retry_wrapper and "error.status in 500..599" in retry_wrapper, "transient HTTP image responses must use bounded retries"
     assert "imageErrorCauseChain(error)" in IMAGE and '"errorClass", error.javaClass.name' in IMAGE, "image failures must retain root-cause diagnostics"
     stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
