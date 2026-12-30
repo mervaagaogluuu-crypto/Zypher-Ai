@@ -340,19 +340,16 @@ internal object PublicWebMediaCatalog {
      * Query volume is intentionally small and sequential.
      */
     internal fun imageLicenseFirstApiSearchUrls(): List<String> {
-        val topics = listOf(
-            "portrait", "landscape", "architecture", "botanical illustration",
-            "animals", "textiles pattern", "still life", "human figure"
+        // Put the two institutional, item-level rights registries first. One bounded
+        // broad request per institution avoids spending the five-minute run on many
+        // near-identical queries before the first eligible records can be trained.
+        val results = mutableListOf(
+            "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&randomize=1&fields=id,title,share_license_status,creators,url,images",
+            "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&fields=id,title,artist_title,image_id,is_public_domain"
         )
-        val results = mutableListOf<String>()
-        // Openverse returns per-record license, version, creator and landing-page
-        // evidence. Its anonymous API is public but rate-limited, so keep requests bounded.
+        // Openverse remains a secondary broad source. Its per-record rights evidence
+        // is independently checked before any image can be downloaded or trained.
         results += openverseApiSearchUrls()
-        for (topic in topics) {
-            val encoded = java.net.URLEncoder.encode(topic, "UTF-8")
-            results += "https://openaccess-api.clevelandart.org/api/artworks/?q=$encoded&cc0&has_image=1&limit=20&fields=id,title,share_license_status,creators,url,images"
-            results += "https://api.artic.edu/api/v1/artworks/search?q=$encoded&query%5Bterm%5D%5Bis_public_domain%5D=true&limit=20&fields=id,title,artist_title,image_id,is_public_domain"
-        }
         return results
     }
 
@@ -383,7 +380,7 @@ internal object PublicWebMediaCatalog {
                 if (!item.optString("share_license_status").equals("CC0", true)) continue
                 val images = item.optJSONObject("images") ?: continue
                 val image = images.optJSONObject("web") ?: images.optJSONObject("print") ?: continue
-                val mediaUrl = image.optString("url")
+                val mediaUrl = image.optString("url").ifBlank { image.optString("uri") }
                 val landing = item.optString("url")
                 val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
                 val landingUri = runCatching { URI(landing) }.getOrNull()
@@ -417,10 +414,13 @@ internal object PublicWebMediaCatalog {
         return try {
             val root = JSONObject(jsonText)
             val config = root.optJSONObject("config") ?: JSONObject()
+            // The documented API normally returns config.iiif_url. Keep a
+            // verified official fallback for older search responses that omit config.
             val iiifBase = config.optString("iiif_url")
+                .ifBlank { "https://www.artic.edu/iiif/2" }
             val baseUri = runCatching { URI(iiifBase) }.getOrNull()
             if (!baseUri?.scheme.equals("https", true) ||
-                !baseUri?.host.equals("www.artic.edu", true) ||
+                baseUri?.host?.lowercase(Locale.ROOT) !in setOf("www.artic.edu", "artic.edu") ||
                 baseUri?.path.orEmpty().trimEnd('/') != "/iiif/2") return emptyList()
             val records = root.optJSONArray("data") ?: JSONArray()
             val result = mutableListOf<PageMedia>()
