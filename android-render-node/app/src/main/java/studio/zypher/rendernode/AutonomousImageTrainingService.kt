@@ -179,6 +179,7 @@ internal class AutonomousImageTrainingService : Service() {
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
+            val permanentlyUnavailableImageUrls = prefs.getStringSet("permanently_unavailable_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             val initialBootstrapSearchHistoryCount = runCatching {
                 val state = JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
@@ -192,7 +193,7 @@ internal class AutonomousImageTrainingService : Service() {
                 return info?.optString("thumburl").orEmpty().ifBlank { info?.optString("url").orEmpty() }
                     .ifBlank { page.optString("sourcePage") }
             }
-            val attemptedUrls = (seen + permanentlyExcludedLicenseUrls).toMutableSet()
+            val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                 excludedMediaUrls = attemptedUrls,
                 shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
@@ -565,6 +566,11 @@ internal class AutonomousImageTrainingService : Service() {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
+                    if (imageHttpStatus in setOf(401, 403, 404, 410)) {
+                        permanentlyUnavailableImageUrls.add(imageUrl)
+                        attemptedUrls.add(imageUrl)
+                        prefs.edit().putStringSet("permanently_unavailable_image_urls", permanentlyUnavailableImageUrls).apply()
+                    }
                     if (error is SkippedImageException) {
                         val terminalSkip = classifyImageSkip(error) in setOf(
                             "low_resolution", "unsupported_format", "unsupported_mime",
