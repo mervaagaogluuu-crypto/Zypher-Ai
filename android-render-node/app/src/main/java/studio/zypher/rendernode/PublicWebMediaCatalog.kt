@@ -779,7 +779,9 @@ internal object PublicWebMediaCatalog {
         val rejectedByRobots = mutableListOf<String>()
         val candidates = crawl.items.asSequence()
             .filter { item ->
-                if (shouldStop() || item.mediaUrl in excludedMediaUrls || isDecorativeImageUrl(item.mediaUrl)) false
+                if (shouldStop() || item.mediaUrl in excludedMediaUrls ||
+                    isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
+                    item.mime.startsWith("video/", ignoreCase = true)) false
                 else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
                     if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
                     false
@@ -889,7 +891,6 @@ internal object PublicWebMediaCatalog {
         var pagesSinceBootstrap = refreshState.optInt("pagesSinceBootstrap", 0).coerceAtLeast(0)
         var bootstrapSource = ""
         var bootstrapPage = -1
-        var bootstrapError = ""
         val errors = mutableListOf<String>()
         val policySkips = mutableListOf<String>()
         val mediaTypeSkips = mutableListOf<String>()
@@ -912,7 +913,6 @@ internal object PublicWebMediaCatalog {
             bootstrap.urls.forEach { frontier.add(it) }
             bootstrapSource = bootstrap.source
             bootstrapPage = bootstrap.page
-            bootstrapError = bootstrap.error
             if (bootstrap.error.isNotBlank()) errors += bootstrap.error
             // Reset the page interval after an actual query/cache batch. If no
             // results are available and the frontier is empty, the next call retries.
@@ -935,7 +935,11 @@ internal object PublicWebMediaCatalog {
                 // Revalidate persisted candidates with the current image policy.
                 // Older catalogs may contain GitHub Camo-wrapped status badges
                 // that were cached before decorative-image filtering was added.
-                if (mediaKind == "image" && isDecorativeImageUrl(media.mediaUrl)) continue
+                if (mediaKind == "image" && (
+                    isDecorativeImageUrl(media.mediaUrl) ||
+                    isVideoMediaUrl(media.mediaUrl) ||
+                    media.mime.startsWith("video/", ignoreCase = true)
+                )) continue
                 found[media.mediaUrl] = media
             }
         }
