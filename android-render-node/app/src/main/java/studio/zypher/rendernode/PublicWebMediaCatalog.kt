@@ -1009,7 +1009,11 @@ internal object PublicWebMediaCatalog {
             }
             String(bytes, StandardCharsets.UTF_8)
         }.getOrNull() ?: return null
-        val target = runCatching { URI(decoded) }.getOrNull() ?: return null
+        // Camo hex-decodes the original URL verbatim. Query values may contain
+        // legal URL spaces (for example shields.io badge labels); URI rejects
+        // those until they are percent-encoded, which previously bypassed the
+        // decorative-host filter and let the Camo proxy reach the downloader.
+        val target = runCatching { URI(decoded.replace(" ", "%20")) }.getOrNull() ?: return null
         if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank()) return null
         return target.toString()
     }
