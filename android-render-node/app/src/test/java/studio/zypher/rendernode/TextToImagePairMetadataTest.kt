@@ -20,8 +20,10 @@ class TextToImagePairMetadataTest {
         val image = "https://cdn.example.org/sample.png"
         val unknown = """<script type="application/ld+json">{"image":"$image","prompt":"a detailed fantasy city at dusk"}</script>"""
         val nonCommercial = """<script type="application/ld+json">{"image":"$image","prompt":"a detailed fantasy city at dusk","license":"CC BY-NC 4.0"}</script>"""
+        val shareAlike = """<script type="application/ld+json">{"image":"$image","prompt":"a detailed fantasy city at dusk","license":"CC BY-SA 4.0"}</script>"""
         assertNull(TextToImagePairMetadata.extractForImage(unknown, image))
         assertNull(TextToImagePairMetadata.extractForImage(nonCommercial, image))
+        assertNull(TextToImagePairMetadata.extractForImage(shareAlike, image))
     }
 
     @Test fun pairSourceDetectionIsAdditiveAndOpenEnded() {
