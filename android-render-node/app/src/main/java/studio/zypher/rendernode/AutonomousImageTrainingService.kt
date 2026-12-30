@@ -178,6 +178,7 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
+            val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             val initialBootstrapSearchHistoryCount = runCatching {
                 val state = JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
@@ -191,7 +192,7 @@ internal class AutonomousImageTrainingService : Service() {
                 return info?.optString("thumburl").orEmpty().ifBlank { info?.optString("url").orEmpty() }
                     .ifBlank { page.optString("sourcePage") }
             }
-            val attemptedUrls = seen.toMutableSet()
+            val attemptedUrls = (seen + permanentlyExcludedLicenseUrls).toMutableSet()
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                 excludedMediaUrls = attemptedUrls,
                 shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
@@ -284,16 +285,42 @@ internal class AutonomousImageTrainingService : Service() {
                     publishProgress(index)
                     continue
                 }
-                // License, creator and copyright data are provenance only. Publicly
-                // reachable media is not excluded merely because this metadata is absent,
-                // unknown or restrictive; access controls and robots policy are enforced upstream.
+                // Preserve provenance, but permanently exclude a specific media URL when
+                // its declared terms explicitly conflict with Zypher's intended use. Unknown
+                // or ambiguous metadata remains review-open and is not misrepresented as cleared.
                 val meta = info.optJSONObject("extmetadata") ?: JSONObject()
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
                 val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+                val copyrighted = meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().stripHtml()
+                val usageTerms = meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml()
+                val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
+                    license, normalizedLicenseUrl, copyrighted, usageTerms
+                )
                 attemptedUrls.add(imageUrl)
+                if (licenseDecision == "explicitly_restricted") {
+                    permanentlyExcludedLicenseUrls.add(imageUrl)
+                    prefs.edit().putStringSet("permanently_excluded_image_license_urls", permanentlyExcludedLicenseUrls).apply()
+                    skipped++
+                    licenseReviewOpen++
+                    reports.put(JSONObject()
+                        .put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
+                        .put("license", license)
+                        .put("licenseUrl", normalizedLicenseUrl)
+                        .put("usageTerms", usageTerms)
+                        .put("copyrighted", copyrighted)
+                        .put("licenseReviewStatus", "explicitly_restricted")
+                        .put("skipCategory", "license_restricted_permanent")
+                        .put("downloadStatus", "not_started")
+                        .put("reason", "Explizite Lizenz-/Nutzungsbedingungen schließen Zyphers vorgesehene Nutzung aus; Medien-URL dauerhaft ausgeschlossen"))
+                    publishProgress(index)
+                    continue
+                }
                 if (!imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
@@ -514,7 +541,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("creator", creator)
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
                             .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
-                            .put("licenseReviewStatus", if (license.isBlank() || normalizedLicenseUrl.isBlank()) "open" else "metadata_present")
+                            .put("licenseReviewStatus", if (licenseDecision == "permissive_metadata") "permissive_metadata" else "open")
+                            .put("licenseDecision", licenseDecision)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
                             .put("mimeType", imageMime)
@@ -531,7 +559,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seenHashes.add(mediaSha256)
                         processed++
                         trainingEligibleSources++
-                        if (license.isBlank() || normalizedLicenseUrl.isBlank()) licenseReviewOpen++
+                        if (licenseDecision != "permissive_metadata") licenseReviewOpen++
                         prefs.edit().putInt("images_processed", processed).apply()
                     } finally {
                         bitmap.recycle()
