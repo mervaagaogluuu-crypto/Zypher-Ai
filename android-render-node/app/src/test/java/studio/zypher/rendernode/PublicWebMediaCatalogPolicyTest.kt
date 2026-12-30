@@ -306,6 +306,23 @@ class PublicWebMediaCatalogPolicyTest {
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
     @Test
+    fun imageTrainingRejectsSmallThumbnailsAndAcceptsUsefulResolutions() {
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(32, 32))
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(128, 128))
+        assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(540, 234))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(256, 256))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(1280, 720))
+        assertTrue(PublicWebMediaCatalog.isTrainingImageResolution(720, 1280))
+    }
+
+    @Test
+    fun imageSearchDoesNotBorrowResearchCatalogQueries() {
+        assertFalse(PublicWebMediaCatalog.usesLearnedCatalogQueries("images"))
+        assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("research"))
+        assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("videos"))
+    }
+
+    @Test
     fun imageDiscoveryRejectsVideoFilesAndKeepsRasterImageUrls() {
         assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.mp4"))
         assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.webm?download=1"))
