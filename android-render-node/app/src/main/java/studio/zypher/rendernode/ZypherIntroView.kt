@@ -240,8 +240,15 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = scale * 0.145f
             paint.color = violet
-            paint.alpha = (titleAlpha * 0.24f).toInt()
+            paint.alpha = (titleAlpha * 0.34f).toInt()
             canvas.drawText("ZAIpher", cx, cy + scale * 0.035f, paint)
+            val glitch = sin(elapsed * 0.031f) * scale * 0.0022f
+            paint.color = ice
+            paint.alpha = (titleAlpha * 0.42f).toInt()
+            canvas.drawText("ZAIpher", cx + glitch, cy + scale * 0.035f, paint)
+            paint.color = Color.rgb(255, 54, 118)
+            paint.alpha = (titleAlpha * 0.30f).toInt()
+            canvas.drawText("ZAIpher", cx - glitch, cy + scale * 0.035f, paint)
             paint.color = white
             paint.alpha = titleAlpha
             canvas.drawText("ZAIpher", cx, cy + scale * 0.035f, paint)
