@@ -141,6 +141,8 @@ def main() -> None:
     assert "shouldStop: () -> Boolean" in image_engine
     assert "Bildtraining durch manuellen Abbruch sofort beendet." in image_engine
     assert "beforeWeights.copyInto(weights)" in image_engine and "beforeBias.copyInto(bias)" in image_engine
+    assert "save(inputHash, shouldStop)" in image_engine
+    assert 'Checkpoint-Speicherung durch manuellen Abbruch sofort beendet.' in image_engine
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
     retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
     assert "elapsedRealtime() >= deadline" not in image_download, "runtime deadline must not interrupt an active image download"
