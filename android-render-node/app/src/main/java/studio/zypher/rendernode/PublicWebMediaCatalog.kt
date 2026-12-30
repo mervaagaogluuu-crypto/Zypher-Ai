@@ -253,7 +253,7 @@ internal object PublicWebMediaCatalog {
             .replace(Regex("(?i)\\{count\\}"), "50").replace(Regex("(?i)\\{startIndex\\}"), "1")
             .replace(Regex("(?i)\\{startPage\\}"), "1").replace(Regex("(?i)\\{language\\}"), "en")
             .replace(Regex("(?i)\\{inputEncoding\\}"), "UTF-8").replace(Regex("(?i)\\{outputEncoding\\}"), "UTF-8")
-        require(!Regex("""\\{[^}]+\\}""").containsMatchIn(expanded))
+        require(!Regex("""\{[^}]+\}""").containsMatchIn(expanded))
         return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
     }
 
