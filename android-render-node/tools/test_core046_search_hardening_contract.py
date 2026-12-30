@@ -7,6 +7,9 @@ RESEARCH = (JAVA / "ResearchEngine.kt").read_text(encoding="utf-8")
 RESEARCH_SERVICE = (JAVA / "ResearchRunService.kt").read_text(encoding="utf-8")
 IMAGE = (JAVA / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
 VIDEO = (JAVA / "OnDeviceVideoTrainingService.kt").read_text(encoding="utf-8")
+ACTIVITY = (JAVA / "MainActivity.kt").read_text(encoding="utf-8")
+COORDINATOR = (JAVA / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
+NIGHT = (JAVA / "NightRunCoordinator.kt").read_text(encoding="utf-8")
 
 checks = {
     "no arbitrary per-run query-attempt ceiling": "while (!shouldStop() && urls.size < target)" in CATALOG
@@ -115,6 +118,47 @@ checks = {
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
     "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
         and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
+    "image search refreshes its query cursor while old frontier entries remain": all(x in CATALOG for x in (
+        "IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20",
+        'val refreshStateFile = File(root, "$kind-bootstrap-refresh-state-v1.json")',
+        'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL',
+        'if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0',
+        'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)',
+    )) and "val refreshBootstrap = frontier.isEmpty()" in CATALOG,
+    "image discovery excludes video elements and cached video records": all(x in CATALOG for x in (
+        'Regex("(?is)<img\\\\b[^>]*>")',
+        'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")',
+        'isVideoMediaUrl(mediaUrl)',
+        'isVideoMediaUrl(media.mediaUrl)',
+        'media.mime.startsWith("video/", ignoreCase = true)',
+        'crawl.mediaTypeSkips',
+    )) and 'Regex("(?is)<(?:img|source)\\\\b[^>]*>")' not in CATALOG,
+    "image HTTP MIME is classified before body download instead of left as downloading": all(x in IMAGE for x in (
+        'mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"',
+        '!mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"',
+    )),
+    "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
+        "allDiscoveryMediaTypeSkips",
+        '"discoveryMediaTypeSkips"',
+        '"discoveryMediaTypeSkipCount"',
+    )),
+    "six-hour image runtime flows from the slider to the worker deadline without a five-minute cap": all(x in ACTIVITY for x in (
+        "selectedMinutes = 5 + progress",
+        "max = 355",
+        "selectedMinutes.toLong() * 60_000L",
+        '"laufzeit_ziel_sekunden"',
+    )) and all(x in NIGHT for x in (
+        "requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+        "durationMs = duration",
+    )) and all(x in COORDINATOR for x in (
+        'putLong("run_duration_ms", safeDuration)',
+        '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
+    )) and all(x in IMAGE for x in (
+        'intent.getLongExtra(EXTRA_DURATION_MS',
+        'val deadline = started + duration',
+        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
+        '.put("targetDurationMs", duration)',
+    )) and 'duration.coerceAtMost(5L * 60_000L)' not in IMAGE,
 }
 
 failed = [name for name, ok in checks.items() if not ok]
