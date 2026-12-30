@@ -306,6 +306,16 @@ class PublicWebMediaCatalogPolicyTest {
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
     @Test
+    fun imageDiscoveryRejectsVideoFilesAndKeepsRasterImageUrls() {
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.mp4"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.webm?download=1"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/stream.m3u8"))
+        assertTrue(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/clip.ogv"))
+        assertFalse(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/frame.webp"))
+        assertFalse(PublicWebMediaCatalog.isVideoMediaUrl("https://cdn.example.org/photo.jpg?size=large"))
+    }
+
+    @Test
     fun decorativeBadgesAreExcludedIncludingGithubCamoWrappedShields() {
         val badge = "https://img.shields.io/static/v1?label=build&message=passing"
         val encoded = badge.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
