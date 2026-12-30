@@ -499,7 +499,7 @@ internal class AutonomousImageTrainingService : Service() {
                             }
                         }
                     )
-                    imageBytes = download.downloadedBytes
+                    imageBytes = if (localImagePath != null) 0L else download.downloadedBytes
                     imageMime = download.contentType
                     imageHttpMime = download.contentType
                     imageDownloadStatus = "downloaded"
@@ -599,6 +599,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("mediaUrl", imageUrl)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
+                            .put("archiveEntryBytes", if (page.optString("archiveEntryPath").isNotBlank()) info.optLong("size", 0L) else 0L)
                             .put("mimeType", imageMime)
                             .put("httpMimeType", imageHttpMime)
                             .put("width", imageWidth)
