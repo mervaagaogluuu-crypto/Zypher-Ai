@@ -194,3 +194,9 @@ assert 'setWhen(deadlineEpoch)' in image_service
 assert 'builder.addAction(android.R.drawable.ic_media_pause, "Abbrechen", pendingStop)' in image_service
 assert 'publishNotification("Öffentliche Bildquellen werden gesucht", force = true)' in image_service
 assert 'publishNotification(imagePhase, force = true)' in image_service
+
+# A visible worker Stop button must not be gated only by the unified ledger.
+assert 'val workerActive = worker.getString("status", "idle") in activeStates' in activity
+assert 'if (unifiedActive || workerActive)' in activity
+assert 'val shouldStop = recorded || workerActive' in coordinator
+assert 'if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()' in coordinator
