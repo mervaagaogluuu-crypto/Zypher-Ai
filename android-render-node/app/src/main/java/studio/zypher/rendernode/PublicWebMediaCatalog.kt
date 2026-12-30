@@ -93,9 +93,19 @@ internal object PublicWebMediaCatalog {
 
     private fun trackActiveConnection(connection: HttpURLConnection) {
         val owner = Thread.currentThread()
+        if (owner.isInterrupted) {
+            connection.disconnect()
+            throw InterruptedException("Öffentlicher Webabruf wurde vor dem Verbindungsstart abgebrochen.")
+        }
         activeConnections.add(connection)
         connectionOwners[connection] = owner
         activeConnectionsByThread.computeIfAbsent(owner) { ConcurrentHashMap.newKeySet<HttpURLConnection>() }.add(connection)
+        // Close the race where cancellation lands between the first check and registration.
+        if (owner.isInterrupted) {
+            untrackActiveConnection(connection)
+            connection.disconnect()
+            throw InterruptedException("Öffentlicher Webabruf wurde beim Verbindungsstart abgebrochen.")
+        }
     }
 
     private fun untrackActiveConnection(connection: HttpURLConnection) {
