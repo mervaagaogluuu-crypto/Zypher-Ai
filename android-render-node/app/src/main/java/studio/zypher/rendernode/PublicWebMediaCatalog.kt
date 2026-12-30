@@ -275,6 +275,54 @@ internal object PublicWebMediaCatalog {
         return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
     }
 
+    /**
+     * Broad, intentionally interleaved image-discovery themes. Search results are only
+     * candidate pages: every media URL still passes robots, MIME, resolution and license
+     * policy before it can enter the on-device training pipeline.
+     */
+    internal fun imageSearchSeedQueries(): List<String> = listOf(
+        "open access text to image diffusion model generated artwork examples",
+        "CC0 anime inspired original character design illustration collection",
+        "public domain portrait photography facial expressions reference images",
+        "open license digital painting concept art environment collection",
+        "public domain architecture buildings perspective photography collection",
+        "CC BY lighting shadow color theory photography examples",
+        "CC0 material texture surface samples fabric metal wood stone",
+        "open access manga illustration sequential composition examples",
+        "public domain landscape nature environment high resolution photographs",
+        "open license 3D rendered objects materials lighting examples",
+        "CC0 character turnaround model sheet pose anatomy illustration",
+        "open access image super resolution restoration before after examples",
+        "Creative Commons fantasy creature creature design concept art",
+        "public domain still life object photography composition examples",
+        "CC BY color palette gradients atmosphere visual design images",
+        "open license urban architecture interior design reference photography",
+        "CC0 hand gesture body pose drawing reference collection",
+        "open access generative adversarial network image synthesis examples",
+        "public domain botanical illustration flowers plants scientific images",
+        "open license landscape matte painting environment concept art",
+        "CC0 face portrait expression sheet illustration reference",
+        "open access image segmentation object recognition visual datasets",
+        "Creative Commons anime manga background scenery illustration",
+        "public domain macro photography natural textures surfaces details",
+        "open license cinematic composition camera angle framing examples",
+        "CC0 stylized 3D character design model renders",
+        "open access diffusion model latent image generation visual examples",
+        "public domain historical paintings art movements high resolution",
+        "open license typography graphic design poster composition examples",
+        "CC BY architectural materials facade concrete glass wood textures",
+        "CC0 animal anatomy wildlife pose reference photography",
+        "open access image-to-image translation style transfer examples",
+        "public domain skies clouds weather atmospheric lighting photography",
+        "open license product photography reflective transparent materials",
+        "CC0 fantasy architecture cityscape environment illustration",
+        "open access image generation evaluation prompt image benchmark examples",
+        "Creative Commons illustration line art shading perspective drawing",
+        "public domain maps diagrams scientific visualization image examples",
+        "open license textile clothing folds fabric texture reference images",
+        "CC0 abstract art geometry color composition visual examples"
+    )
+
     @Synchronized
     fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research",
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): BootstrapResult {
@@ -283,11 +331,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 2) {
-            // Earlier image runs mixed research-catalog phrases into image queries and
-            // accumulated a large stale frontier. Start a clean image-only discovery
-            // profile once, while retaining the media catalog and historical diagnostics.
-            state.put("imageDiscoveryProfileVersion", 2)
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 3) {
+            // Replace the narrow first-generation image seed set with a deliberately
+            // broad visual-learning profile. Preserve search history and source provenance,
+            // but discard stale image query/frontier caches so the new themes are searched first.
+            state.put("imageDiscoveryProfileVersion", 3)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -310,18 +358,7 @@ internal object PublicWebMediaCatalog {
         val pending = ArrayDeque<String>()
         state.optJSONArray("pendingQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { pending.addLast(it) } }
         val seeds = when (searchProfile) {
-            "images" -> listOf(
-                "AI generated images generative art",
-                "text to image generated artwork",
-                "AI illustration collection high resolution",
-                "generative image model outputs",
-                "public domain high resolution artwork images",
-                "Creative Commons illustration collection",
-                "open access computer vision image dataset",
-                "Wikimedia Commons featured pictures",
-                "CC0 digital art and illustration",
-                "open licensed concept art collection"
-            )
+            "images" -> imageSearchSeedQueries()
             "videos" -> listOf("AI generated animation video", "text to video generative AI", "AI animated short films", "image to video motion")
             else -> listOf("artificial intelligence research methods", "generative AI model architecture", "machine learning research datasets",
                 "deep learning algorithms", "neural network training optimization", "transformer attention research",
@@ -1391,6 +1428,10 @@ internal object PublicWebMediaCatalog {
             json.optString("license"), json.optString("licenseUrl"), json.optString("copyrighted"),
             json.getString("mediaUrl"), json.optString("mime"))
     }.getOrNull()
+
+    /** Only positively identified permissive metadata may enter training; unknown and SA stay review-open. */
+    internal fun isImageLicenseApprovedForTraining(decision: String): Boolean =
+        decision == "permissive_metadata"
 
     /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
     internal fun imageLicenseDecision(
