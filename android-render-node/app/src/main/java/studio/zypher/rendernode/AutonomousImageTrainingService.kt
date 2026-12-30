@@ -858,7 +858,8 @@ internal class AutonomousImageTrainingService : Service() {
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
-                        // Graceful stop: once this image download starts, drain the full file.
+                        // Manual cancellation is immediate: never read or write another chunk.
+                        if (shouldStop()) throw InterruptedException("Bilddownload durch manuellen Abbruch sofort beendet.")
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (downloaded + count > maxImage) throw IllegalStateException("Bild überschreitet das laufzeitabhängige Einzeldatei-Limit von " + (maxImage / (1024L * 1024L)) + " MiB.")
