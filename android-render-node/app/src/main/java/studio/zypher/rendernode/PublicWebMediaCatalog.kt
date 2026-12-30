@@ -282,6 +282,12 @@ internal object PublicWebMediaCatalog {
      */
     internal fun imageSearchSeedQueries(): List<String> = listOf(
         "open access text to image diffusion model generated artwork examples",
+        "open licensed text image paired prompt dataset generation prompt image records",
+        "CC0 image prompt pairs text-to-image training dataset samples",
+        "public domain diffusion prompt image pair benchmark dataset",
+        "open access text image pair corpus image generation prompts metadata",
+        "Creative Commons prompt image aligned dataset text to image examples",
+        "Hugging Face image prompt dataset openly licensed image caption prompt pairs",
         "CC0 anime inspired original character design illustration collection",
         "public domain portrait photography facial expressions reference images",
         "open license digital painting concept art environment collection",
