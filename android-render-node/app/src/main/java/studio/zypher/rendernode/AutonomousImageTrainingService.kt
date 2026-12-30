@@ -428,20 +428,25 @@ internal class AutonomousImageTrainingService : Service() {
                     publishNotification("Bild wird trainiert", force = true)
                     try {
                         val imageParameterSnapshot = engine.captureParameterSnapshot()
-                        val trainingReport = engine.train(bitmap, epochs = 4, shouldStop = { stopRequested() }) { steps, updates, changed, parameterCount ->
-                            prefs.edit()
-                                .putLong("live_training_steps", steps)
-                                .putLong("live_optimizer_updates", updates)
-                                .putInt("live_parameter_count", parameterCount)
-                                .putInt("live_changed_parameters", changed)
-                                .putLong("current_image_training_steps", steps)
-                                .putInt("current_image_changed_parameters", changed)
-                                .putString("current_image_download_status", "training")
-                                .putString("phase", "Bildtraining · Schritt $steps · $changed / $parameterCount Parameter geändert")
-                                .putString("message", "Bildtraining · Schritt $steps · $changed / 4160 Parameter geändert")
-                                .apply()
-                            publishNotification("Bildtraining · Schritt $steps")
-                        }.toJson()
+                        val trainingReport = engine.train(
+                            bitmap,
+                            epochs = 4,
+                            onProgress = { steps, updates, changed, parameterCount ->
+                                prefs.edit()
+                                    .putLong("live_training_steps", steps)
+                                    .putLong("live_optimizer_updates", updates)
+                                    .putInt("live_parameter_count", parameterCount)
+                                    .putInt("live_changed_parameters", changed)
+                                    .putLong("current_image_training_steps", steps)
+                                    .putInt("current_image_changed_parameters", changed)
+                                    .putString("current_image_download_status", "training")
+                                    .putString("phase", "Bildtraining · Schritt $steps · $changed / $parameterCount Parameter geändert")
+                                    .putString("message", "Bildtraining · Schritt $steps · $changed / 4160 Parameter geändert")
+                                    .apply()
+                                publishNotification("Bildtraining · Schritt $steps")
+                            },
+                            shouldStop = { stopRequested() }
+                        ).toJson()
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
                         imageParameterCount = trainingReport.optInt("parameter_count", imageParameterCount)
