@@ -77,11 +77,7 @@ internal object ArchiveImageExtractor {
     }
 
     private fun extractGzip(archive: File, destination: File, perFileLimit: Long, shouldStop: () -> Boolean): Result {
-        val name = archive.name.removeSuffix(".gz")
-        if (!isImageName(name) && !name.endsWith(".tar", true)) {
-            return Result("gzip", emptyList(), 1, 1, 0L, mapOf("gzip_payload_not_image_or_tar" to 1))
-        }
-        if (name.endsWith(".tar", true)) {
+        if (isGzipTar(archive)) {
             val expandedTar = File(destination, "archive-payload.tar")
             GZIPInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
                 copyBounded(input, expandedTar, archive.length(), perFileLimit, 0L, destination, shouldStop)
@@ -201,6 +197,19 @@ internal object ArchiveImageExtractor {
             throw error
         }
     }
+
+    private fun isGzipTar(file: File): Boolean = runCatching {
+        GZIPInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
+            val header = ByteArray(512)
+            var offset = 0
+            while (offset < header.size) {
+                val n = input.read(header, offset, header.size - offset)
+                if (n < 0) return@use false
+                offset += n
+            }
+            String(header, 257, 5, Charsets.US_ASCII) == "ustar"
+        }
+    }.getOrDefault(false)
 
     private fun isTar(file: File): Boolean = runCatching {
         FileInputStream(file).use { input ->
