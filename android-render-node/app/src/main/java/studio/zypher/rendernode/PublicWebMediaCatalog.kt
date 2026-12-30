@@ -52,7 +52,7 @@ internal object PublicWebMediaCatalog {
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
 
-    private data class PageMedia(
+    internal data class PageMedia(
         val pageUrl: String,
         val title: String,
         val creator: String,
@@ -297,6 +297,70 @@ internal object PublicWebMediaCatalog {
      * candidate pages: every media URL still passes robots, MIME, resolution and license
      * policy before it can enter the on-device training pipeline.
      */
+    internal fun wikimediaApiSearchUrls(): List<String> {
+        // Query Wikimedia Commons directly instead of depending exclusively on
+        // general search engines. The API returns each file's own extmetadata,
+        // including LicenseShortName and LicenseUrl, alongside its image URL.
+        val queries = listOf(
+            "\"CC BY 4.0\" illustration",
+            "\"CC BY 4.0\" portrait",
+            "\"CC BY 4.0\" architecture",
+            "\"CC BY 4.0\" texture",
+            "\"CC BY 4.0\" landscape",
+            "\"CC BY 4.0\" lighting",
+            "\"CC0\" character design",
+            "\"CC0\" manga illustration",
+            "\"CC0\" botanical illustration",
+            "\"CC0\" historical painting",
+            "\"Public domain\" painting",
+            "\"Public domain\" photograph",
+            "\"CC BY 3.0\" artwork",
+            "\"CC BY 2.0\" photograph",
+            "\"CC0\" abstract art",
+            "\"CC BY 4.0\" 3D render"
+        )
+        return queries.map { query ->
+            "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+                "&gsrsearch=" + java.net.URLEncoder.encode(query, "UTF-8") +
+                "&gsrnamespace=6&gsrlimit=50&prop=imageinfo" +
+                "&iiprop=url%7Cextmetadata&iiurlwidth=1280&format=json&formatversion=2"
+        }
+    }
+
+    internal fun isWikimediaApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.host.equals("commons.wikimedia.org", ignoreCase = true) &&
+            uri.path == "/w/api.php" &&
+            uri.rawQuery.orEmpty().contains("generator=search") &&
+            uri.rawQuery.orEmpty().contains("prop=imageinfo")
+    }
+
+    internal fun extractWikimediaApiMedia(jsonText: String): List<PageMedia> = runCatching {
+        val root = JSONObject(jsonText)
+        val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()
+        buildList {
+            for (pageIndex in 0 until pages.length()) {
+                val page = pages.optJSONObject(pageIndex) ?: continue
+                val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val metadata = imageInfo.optJSONObject("extmetadata") ?: JSONObject()
+                fun value(key: String): String = metadata.optJSONObject(key)
+                    ?.optString("value").orEmpty().let(::decodeHtml)
+                        .replace(Regex("<[^>]+>"), " ")
+                        .replace(Regex("\\s+"), " ").trim()
+                val mediaUrl = imageInfo.optString("thumburl").ifBlank { imageInfo.optString("url") }
+                if (!mediaUrl.startsWith("https://", ignoreCase = true)) continue
+                val title = page.optString("title").ifBlank { mediaUrl.substringAfterLast('/') }
+                val sourcePage = page.optString("fullurl").ifBlank {
+                    "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_")
+                }
+                add(PageMedia(
+                    sourcePage, title, value("Artist"), value("LicenseShortName"),
+                    value("LicenseUrl"), value("Copyrighted"), mediaUrl, imageInfo.optString("mime")
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+
     internal fun imageSearchSeedQueries(): List<String> = listOf(
         // License-first discovery: the search result should expose a usable rights record,
         // not merely mention "open access" somewhere in an unrelated article.
@@ -389,11 +453,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 4) {
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 5) {
             // Prioritize license-bearing source collections before general visual queries.
             // Preserve search history and provenance, but clear stale pending queries and
             // frontier state so the rights-first probes are searched first.
-            state.put("imageDiscoveryProfileVersion", 4)
+            state.put("imageDiscoveryProfileVersion", 5)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -471,6 +535,12 @@ internal object PublicWebMediaCatalog {
             if (q.length >= 8 && q !in seen && q !in pending) pending.addLast(q)
         }
         seeds.forEach(::enqueue)
+        if (searchProfile == "images") {
+            // Put API searches ahead of general web results. Commons provides per-file
+            // license metadata, avoiding the false assumption that a repository/page
+            // license automatically covers every embedded image.
+            wikimediaApiSearchUrls().forEach { urls += it }
+        }
         learned.forEach { enqueue(it); enqueue("$it open access"); enqueue("$it dataset implementation") }
         val modifiers = listOf("examples","dataset","technical report","source code","benchmark","tutorial","implementation","open access","case study","recent methods","method comparison","public collection")
         var ordinal = state.optLong("generatedQueryOrdinal", 0L).coerceAtLeast(0L)
@@ -1155,6 +1225,17 @@ internal object PublicWebMediaCatalog {
                 val html = fetchText(pageUrl, shouldStop = shouldStop)
                 if (html == null) {
                     visited += pageUrl
+                    continue
+                }
+                if (mediaKind == "image" && isWikimediaApiSearchUrl(pageUrl)) {
+                    visited += pageUrl
+                    pagesVisited++
+                    for (item in extractWikimediaApiMedia(html)) {
+                        if (found.putIfAbsent(item.mediaUrl, item) == null) {
+                            fresh.putIfAbsent(item.mediaUrl, item)
+                            newCandidatesAdded++
+                        }
+                    }
                     continue
                 }
                 val providerStateFile = File(root, "public-web-bootstrap-$kind-state.json")
