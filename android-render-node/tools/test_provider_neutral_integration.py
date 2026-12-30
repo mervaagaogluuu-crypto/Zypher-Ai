@@ -331,6 +331,26 @@ checks["image failure reports preserve durable parameter diagnostics"] = (
     and 'imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }' in image
 )
 
+checks["pending image candidates are resumed before any new discovery request"] = (
+    "if (savedPendingCandidates.isEmpty())" in image
+    and "var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates" in image
+    and image.indexOf("if (savedPendingCandidates.isEmpty())") < image.indexOf("var candidates = if (savedPendingCandidates.isNotEmpty())")
+)
+checks["compact image license and skip counters are derived from per-source outcomes"] = all(token in activity for token in (
+    "val imageLicenseReviewOpen = imageOutcomeItems.count",
+    'it.optString("skipCategory") == "license_review_open"',
+    "val imageTrainingEligibleSources = imageOutcomeItems.count",
+    "val imageSkipReasonCounts = JSONObject()",
+    '.put("lizenzpruefung_offen", imageLicenseReviewOpen)',
+    '.put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts',
+))
+checks["terminal and oversized source pages cannot monopolize the durable crawler frontier"] = all(token in catalog for token in (
+    "val terminalSourcePage = isTerminalHttpFailure(message)",
+    'message.contains("Webseite überschreitet das Größenlimit"',
+    "if (terminalSourcePage) {",
+    "visited += pageUrl",
+))
+
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " · " + name)
