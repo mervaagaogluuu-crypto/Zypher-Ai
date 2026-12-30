@@ -309,63 +309,82 @@ internal object PublicWebMediaCatalog {
      * candidate pages: every media URL still passes robots, MIME, resolution and license
      * policy before it can enter the on-device training pipeline.
      */
-    internal fun wikimediaApiSearchUrls(): List<String> {
-        // Query Wikimedia Commons directly instead of depending exclusively on
-        // general search engines. The API returns each file's own extmetadata,
-        // including LicenseShortName and LicenseUrl, alongside its image URL.
-        // Search the structured copyright-license statement itself (P275), not
-        // free text that merely mentions a license in a caption or description.
-        // Q6938433 = CC0; Q20007257 = CC BY 4.0 International.
-        // ShareAlike, NC and ND license QIDs are deliberately never queried.
-        val licenseStatements = listOf(
-            "haswbstatement:P275=Q6938433",
-            "haswbstatement:P275=Q20007257"
-        )
+    /**
+     * Openverse offers a documented image-search API with explicit license filters.
+     * Keep the query set focused and small: each response returns multiple independently
+     * attributed records. The result is still revalidated locally before any download.
+     */
+    internal fun openverseApiSearchUrls(): List<String> {
         val topics = listOf(
-            "portrait", "architecture", "landscape", "texture",
-            "illustration", "painting", "lighting", "3D"
+            "anime character illustration",
+            "fantasy architecture environment",
+            "landscape concept art",
+            "portrait lighting photography",
+            "material texture close up",
+            "digital painting illustration",
+            "3D environment render",
+            "botanical illustration"
         )
-        val queries = licenseStatements.flatMap { license ->
-            topics.map { topic -> "$license $topic" } + license
-        }
-        return queries.map { query ->
-            "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
-                "&gsrsearch=" + java.net.URLEncoder.encode(query, "UTF-8") +
-                "&gsrnamespace=6&gsrlimit=50&prop=imageinfo" +
-                "&iiprop=url%7Cextmetadata&iiurlwidth=1280&format=json&formatversion=2"
+        return topics.map { query ->
+            "https://api.openverse.org/v1/images/?q=" +
+                java.net.URLEncoder.encode(query, "UTF-8") +
+                "&license=cc0%2Cby%2Cpdm&license_type=commercial%2Cmodification" +
+                "&mature=false&filter_dead=true&page_size=20"
         }
     }
 
-    internal fun isWikimediaApiSearchUrl(rawUrl: String): Boolean {
+    internal fun isOpenverseApiSearchUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
-        return uri.host.equals("commons.wikimedia.org", ignoreCase = true) &&
-            uri.path == "/w/api.php" &&
-            uri.rawQuery.orEmpty().contains("generator=search") &&
-            uri.rawQuery.orEmpty().contains("prop=imageinfo")
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals("api.openverse.org", ignoreCase = true) &&
+            uri.path == "/v1/images/" &&
+            uri.rawQuery.orEmpty().contains("license=") &&
+            uri.rawQuery.orEmpty().contains("license_type=")
     }
 
-    internal fun extractWikimediaApiMedia(jsonText: String): List<PageMedia> {
+    /**
+     * Parse Openverse records without treating its search filter as legal proof.
+     * The exact license code, version, license deed, creator and original landing
+     * page are retained for the separate fail-closed training decision and report.
+     */
+    internal fun extractOpenverseApiMedia(jsonText: String): List<PageMedia> {
         return try {
             val root = JSONObject(jsonText)
-            val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()
+            val records = root.optJSONArray("results") ?: JSONArray()
             val result = mutableListOf<PageMedia>()
-            for (pageIndex in 0 until pages.length()) {
-                val page = pages.optJSONObject(pageIndex) ?: continue
-                val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                val metadata = imageInfo.optJSONObject("extmetadata") ?: JSONObject()
-                fun value(key: String): String = metadata.optJSONObject(key)
-                    ?.optString("value").orEmpty().let(::decodeHtml)
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                val mediaUrl = item.optString("url")
+                if (!mediaUrl.startsWith("https://", ignoreCase = true)) continue
+                val id = item.optString("id")
+                val landing = item.optString("foreign_landing_url")
+                    .takeIf { it.startsWith("https://", ignoreCase = true) }
+                    ?: "https://openverse.org/image/" + java.net.URLEncoder.encode(id, "UTF-8")
+                val code = item.optString("license").trim().lowercase(Locale.ROOT)
+                val version = item.optString("license_version").trim()
+                val license = when (code) {
+                    "by" -> "CC BY" + if (version.isNotBlank()) " $version" else ""
+                    "cc0" -> "CC0" + if (version.isNotBlank()) " $version" else ""
+                    "pdm" -> "Public Domain Mark" + if (version.isNotBlank()) " $version" else ""
+                    "by-sa" -> "CC BY-SA" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc" -> "CC BY-NC" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc-sa" -> "CC BY-NC-SA" + if (version.isNotBlank()) " $version" else ""
+                    "by-nd" -> "CC BY-ND" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc-nd" -> "CC BY-NC-ND" + if (version.isNotBlank()) " $version" else ""
+                    else -> code
+                }
+                fun clean(value: String): String = decodeHtml(value)
                     .replace(Regex("<[^>]+>"), " ")
                     .replace(Regex("\\s+"), " ").trim()
-                val mediaUrl = imageInfo.optString("thumburl").ifBlank { imageInfo.optString("url") }
-                if (!mediaUrl.startsWith("https://", ignoreCase = true)) continue
-                val title = page.optString("title").ifBlank { mediaUrl.substringAfterLast('/') }
-                val sourcePage = page.optString("fullurl").ifBlank {
-                    "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_")
-                }
                 result += PageMedia(
-                    sourcePage, title, value("Artist"), value("LicenseShortName"),
-                    value("LicenseUrl"), value("Copyrighted"), mediaUrl, imageInfo.optString("mime")
+                    pageUrl = landing,
+                    title = clean(item.optString("title")).ifBlank { "Openverse image $id" },
+                    creator = clean(item.optString("creator")).ifBlank { clean(item.optString("attribution")) },
+                    license = license,
+                    licenseUrl = item.optString("license_url").trim(),
+                    copyrighted = "",
+                    mediaUrl = mediaUrl,
+                    mime = item.optString("filetype").ifBlank { "image/unknown" }
                 )
             }
             result
@@ -552,7 +571,7 @@ internal object PublicWebMediaCatalog {
             // Put API searches ahead of general web results. Commons provides per-file
             // license metadata, avoiding the false assumption that a repository/page
             // license automatically covers every embedded image.
-            wikimediaApiSearchUrls().forEach { urls += it }
+            openverseApiSearchUrls().forEach { urls += it }
         }
         learned.forEach { enqueue(it); enqueue("$it open access"); enqueue("$it dataset implementation") }
         val modifiers = listOf("examples","dataset","technical report","source code","benchmark","tutorial","implementation","open access","case study","recent methods","method comparison","public collection")
@@ -1232,10 +1251,14 @@ internal object PublicWebMediaCatalog {
                     visited += pageUrl
                     continue
                 }
-                if (mediaKind == "image" && isWikimediaApiSearchUrl(pageUrl)) {
+                if (mediaKind == "image" && isOpenverseApiSearchUrl(pageUrl)) {
                     visited += pageUrl
                     pagesVisited++
-                    for (item in extractWikimediaApiMedia(html)) {
+                    val apiItems = extractOpenverseApiMedia(html)
+                    if (apiItems.isEmpty() && errors.size < 100) {
+                        errors += "$pageUrl: Openverse lieferte keine verwertbaren, strukturierten Bilddatensätze."
+                    }
+                    for (item in apiItems) {
                         if (found.putIfAbsent(item.mediaUrl, item) == null) {
                             fresh.putIfAbsent(item.mediaUrl, item)
                             newCandidatesAdded++
@@ -1278,8 +1301,11 @@ internal object PublicWebMediaCatalog {
                 // Terminal source responses and pages beyond the bounded parser limit
                 // are not transient crawler failures. Mark them visited so one oversized
                 // or access-denied page cannot consume every later five-minute run.
+                val openverseTransientFailure = isOpenverseApiSearchUrl(pageUrl) &&
+                    Regex("HTTP 5\\d\\d|timed out|timeout|stream was reset", RegexOption.IGNORE_CASE).containsMatchIn(message)
                 val terminalSourcePage = isTerminalHttpFailure(message) ||
-                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
+                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true) ||
+                    openverseTransientFailure
                 if (terminalSourcePage) {
                     visited += pageUrl
                     if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
