@@ -50,7 +50,7 @@ checks = {
     "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
         and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
     "image and video workers retry after temporary source throttling": all(x in IMAGE for x in (
-        "if (discovery.rateLimited)", "Thread.sleep(1_000L)"))
+        "if (discovery.rateLimited)", "waitForDiscoveryRetry(30_000L)"))
         and all(x in VIDEO for x in ("discovery.rateLimited && candidates.isEmpty()", "Thread.sleep(1_000L)")),
     "content crawler has no fixed destination-domain allowlist": all(x in CATALOG for x in (
         'extractLinks(pageUrl, html)', 'normalizePublicUrl(URI(base).resolve(cleaned).toString())',
