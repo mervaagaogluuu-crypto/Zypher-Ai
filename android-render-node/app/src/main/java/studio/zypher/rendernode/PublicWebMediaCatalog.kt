@@ -301,24 +301,21 @@ internal object PublicWebMediaCatalog {
         // Query Wikimedia Commons directly instead of depending exclusively on
         // general search engines. The API returns each file's own extmetadata,
         // including LicenseShortName and LicenseUrl, alongside its image URL.
-        val queries = listOf(
-            "\"CC BY 4.0\" illustration",
-            "\"CC BY 4.0\" portrait",
-            "\"CC BY 4.0\" architecture",
-            "\"CC BY 4.0\" texture",
-            "\"CC BY 4.0\" landscape",
-            "\"CC BY 4.0\" lighting",
-            "\"CC0\" character design",
-            "\"CC0\" manga illustration",
-            "\"CC0\" botanical illustration",
-            "\"CC0\" historical painting",
-            "\"Public domain\" painting",
-            "\"Public domain\" photograph",
-            "\"CC BY 3.0\" artwork",
-            "\"CC BY 2.0\" photograph",
-            "\"CC0\" abstract art",
-            "\"CC BY 4.0\" 3D render"
+        // Search the structured copyright-license statement itself (P275), not
+        // free text that merely mentions a license in a caption or description.
+        // Q6938433 = CC0; Q20007257 = CC BY 4.0 International.
+        // ShareAlike, NC and ND license QIDs are deliberately never queried.
+        val licenseStatements = listOf(
+            "haswbstatement:P275=Q6938433",
+            "haswbstatement:P275=Q20007257"
         )
+        val topics = listOf(
+            "portrait", "architecture", "landscape", "texture",
+            "illustration", "painting", "lighting", "3D"
+        )
+        val queries = licenseStatements.flatMap { license ->
+            topics.map { topic -> "$license $topic" } + license
+        }
         return queries.map { query ->
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
                 "&gsrsearch=" + java.net.URLEncoder.encode(query, "UTF-8") +
