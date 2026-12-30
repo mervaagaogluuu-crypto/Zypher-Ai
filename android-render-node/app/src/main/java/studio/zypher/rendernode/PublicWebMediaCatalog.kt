@@ -1301,11 +1301,14 @@ internal object PublicWebMediaCatalog {
                 // Terminal source responses and pages beyond the bounded parser limit
                 // are not transient crawler failures. Mark them visited so one oversized
                 // or access-denied page cannot consume every later five-minute run.
-                val openverseTransientFailure = isOpenverseApiSearchUrl(pageUrl) &&
-                    Regex("HTTP 5\\d\\d|timed out|timeout|stream was reset", RegexOption.IGNORE_CASE).containsMatchIn(message)
+                // Openverse has had intermittent 5xx/timeouts. These are transient
+                // service failures, not terminal source exclusions: retain the URL,
+                // report the error and retry after a bounded cooldown.
+                val openverseCooldownMs = if (isOpenverseApiSearchUrl(pageUrl)) {
+                    openverseTransientCooldownMs(message)
+                } else null
                 val terminalSourcePage = isTerminalHttpFailure(message) ||
-                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true) ||
-                    openverseTransientFailure
+                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
                 if (terminalSourcePage) {
                     visited += pageUrl
                     if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
@@ -1318,6 +1321,11 @@ internal object PublicWebMediaCatalog {
                     errors += "$pageUrl: $message"
                 }
                 // A throttled page stays durable but is cooled down so other hosts can run.
+                if (openverseCooldownMs != null) {
+                    rateLimited = true
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + openverseCooldownMs)
+                    continue
+                }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
                     rateLimitedPages.put(pageUrl, System.currentTimeMillis() + 15L * 60L * 1000L)
@@ -1342,6 +1350,15 @@ internal object PublicWebMediaCatalog {
         val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
         return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
             errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
+    }
+
+    /** Retry transient Openverse server and transport failures without retiring the source. */
+    internal fun openverseTransientCooldownMs(message: String): Long? {
+        val transient = Regex(
+            "HTTP 5(?!03)\\d\\d|timed out|timeout|stream was reset",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(message)
+        return if (transient) 5L * 60L * 1000L else null
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
