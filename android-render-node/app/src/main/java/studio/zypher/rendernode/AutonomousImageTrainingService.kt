@@ -1155,7 +1155,7 @@ internal class AutonomousImageTrainingService : Service() {
                 throw SkippedImageException("Nicht unterstütztes Bildformat: ${effectiveMime.ifBlank { extension }}.")
             }
             val rasterExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif")
-            if (!archiveResource && !effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
+            if (!archiveResource && !genericMime && !effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
                 throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}, Quell-MIME: ${sourceMime.ifBlank { "unbekannt" }}, URL-Endung: ${extension.ifBlank { "unbekannt" }}).")
             }
             val maxImage = maxImageBytes
