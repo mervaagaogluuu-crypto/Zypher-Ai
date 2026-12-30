@@ -72,10 +72,13 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return START_NOT_STICKY
             }
-            // Graceful stop: publish a durable boundary signal. Do not interrupt an active image download.
+            // Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.
+            cancelled.set(true)
             prefs.edit().putString("status", "stopping")
-                .putString("phase", "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen")
+                .putString("phase", "Lauf wird sofort abgebrochen · aktiver Download und Verarbeitung werden beendet")
                 .apply()
+            activeConnection?.disconnect()
+            thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()
             if (!active) {
                 cleanupImageTempFiles()
                 val runId = prefs.getString("run_id", "").orEmpty()
@@ -338,7 +341,7 @@ internal class AutonomousImageTrainingService : Service() {
                     val download = downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
-                        shouldStop = { cancelled.get() },
+                        shouldStop = { stopRequested() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
                             imageDownloadStatus = if (status in 200..299) "downloading" else "http_error"
@@ -586,7 +589,7 @@ internal class AutonomousImageTrainingService : Service() {
             // A deadline reached without processing an image is not a successful
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
-                stopRequested() -> "paused"
+                stopRequested() -> "stopped_partial"
                 processed > 0 && completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
@@ -692,14 +695,14 @@ internal class AutonomousImageTrainingService : Service() {
                 .putInt("training_examples_created", processed)
                 .putBoolean("training_checkpoint_reload_verified", processed > 0 && allCheckpointReloadsVerified)
                 .putString("last_error", diagnosticLastError)
-                .putString("phase", if (status == "completed") "Bildlernen abgeschlossen" else status)
+                .putString("phase", if (status == "completed") "Bildlernen abgeschlossen" else if (status == "stopped_partial") "Bildlernen abgebrochen" else status)
                 .putInt("progress", 100).apply()
             UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen abgeschlossen: $processed Bilder verarbeitet")
         } catch (error: Throwable) {
             val failureMessage = error.message ?: error.javaClass.simpleName
             val failureReport = JSONObject()
                 .put("runId", runId)
-                .put("status", if (stopRequested()) "paused" else "failed")
+                .put("status", if (stopRequested()) "stopped_partial" else "failed")
                 .put("sourceProvider", "Public web")
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
@@ -716,7 +719,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("items", reports)
             val failureFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
             runCatching { failureFile.writeText(failureReport.toString(2)) }
-            prefs.edit().putString("status", if (stopRequested()) "paused" else "failed")
+            prefs.edit().putString("status", if (stopRequested()) "stopped_partial" else "failed")
                 .putString("last_error", failureMessage)
                 .putString("latest_report_path", failureFile.absolutePath)
                 .putString("latest_report", failureReport.toString()).apply()
