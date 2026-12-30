@@ -1569,7 +1569,7 @@ internal object PublicWebMediaCatalog {
         val shortTag = Regex("""(?is)<([a-z0-9]+)\b(?=[^>]*class\s*=\s*["'][^"']*\blicensetpl_short\b[^"']*["'])[^>]*>(.*?)</\1>""")
             .find(block)
         val name = shortTag?.groupValues?.getOrNull(2)?.let(::decodeHtml)
-            ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\s+"), " ")?.trim().orEmpty()
+            ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
         val link = Regex("""(?is)<a\b(?=[^>]*class\s*=\s*["'][^"']*\blicensetpl_link\b[^"']*["'])[^>]*href\s*=\s*["']([^"']+)["'][^>]*>""")
             .find(block)?.groupValues?.getOrNull(1).orEmpty()
         val safeLicenseUrl = link.takeIf {
