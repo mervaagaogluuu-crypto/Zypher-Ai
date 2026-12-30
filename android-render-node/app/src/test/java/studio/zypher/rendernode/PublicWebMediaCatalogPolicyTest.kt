@@ -303,6 +303,24 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageLicensePolicyOnlyPermanentlyExcludesExplicitlyIncompatibleTerms() {
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY-NC 4.0", "", "", ""))
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("", "https://creativecommons.org/licenses/by-nd/4.0/", "", ""))
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("All rights reserved", "", "True", ""))
+        assertEquals("permissive_metadata",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("permissive_metadata",
+            PublicWebMediaCatalog.imageLicenseDecision("CC0 1.0", "", "", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("", "", "True", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("Some custom license", "https://example.org/license", "", ""))
+    }
+
+    @Test
     fun licenseLinkParserRecognizesAnchorAndLinkElements() {
         assertEquals(
             "https://creativecommons.org/licenses/by/4.0/",
