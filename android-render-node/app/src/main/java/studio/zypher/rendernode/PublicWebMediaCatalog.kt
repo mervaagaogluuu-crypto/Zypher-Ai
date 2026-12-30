@@ -1645,6 +1645,7 @@ internal object PublicWebMediaCatalog {
     private fun fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): String? {
         var current = normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Nur öffentliche HTTPS-Seiten sind erlaubt.")
         var redirects = 0
+        var timeoutRetries = 0
         while (true) {
             if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
             if (checkRobots && !isAllowedByRobots(current, shouldStop)) throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
@@ -1687,6 +1688,18 @@ internal object PublicWebMediaCatalog {
                     }
                 }
                 return output.toString("UTF-8")
+            } catch (error: java.net.SocketTimeoutException) {
+                // A single transient origin timeout must not retire an otherwise useful page.
+                // Keep retries bounded so slow hosts cannot consume the complete learning run.
+                if (timeoutRetries >= 1 || shouldStop()) throw error
+                timeoutRetries++
+                try {
+                    Thread.sleep(750L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedException("Öffentlicher Webabruf wurde während der Timeout-Wiederholung gestoppt.")
+                }
+                continue
             } finally {
                 untrackActiveConnection(connection)
                 connection.disconnect()
