@@ -303,11 +303,23 @@ internal object UnifiedAutonomousTrainingCoordinator {
             .putString("status", "stopping")
             .putString("phase", "Abbruchsignal an alle ausgewählten Worker gesendet")
             .apply()
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        // Recover selected workers from their own durable state. The unified
+        // ledger can be partial/stale while an individual worker is still active.
         val selected = listOf(
-            "zypher_ondevice_training" to unified.getBoolean("selected_video", true),
-            "zypher_research_runs" to unified.getBoolean("selected_research", true),
-            "zypher_autonomous_image_training" to unified.getBoolean("selected_images", true)
-        )
+            Triple("zypher_ondevice_training", "selected_video",
+                unified.getBoolean("selected_video", false)),
+            Triple("zypher_research_runs", "selected_research",
+                unified.getBoolean("selected_research", false)),
+            Triple("zypher_autonomous_image_training", "selected_images",
+                unified.getBoolean("selected_images", false))
+        ).map { (prefsName, selectedKey, recorded) ->
+            val workerActive = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                .getString("status", "idle") in activeStates
+            val shouldStop = recorded || workerActive
+            if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()
+            prefsName to shouldStop
+        }
         selected.filter { it.second }.forEach { (name, _) ->
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
                 .putString("status", "stopping").apply()
