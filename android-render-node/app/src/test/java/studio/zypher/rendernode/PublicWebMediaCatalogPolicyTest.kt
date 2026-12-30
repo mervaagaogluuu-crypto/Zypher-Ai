@@ -23,6 +23,25 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun rateLimitedPagesMoveBehindEligibleFrontierEntries() {
+        val throttled = "https://secondhang.art/"
+        val other = listOf("https://open.example/a", "https://open.example/b")
+        assertEquals(other + throttled,
+            PublicWebMediaCatalog.prioritizeAfterRateLimit(listOf(throttled) + other, setOf(throttled)))
+    }
+
+    @Test
+    fun crawlBatchSkipsPagesDuringTheirRateLimitCooldown() {
+        val throttled = "https://secondhang.art/"
+        val ready = "https://open.example/image"
+        val frontier = listOf(throttled, ready)
+        assertEquals(listOf(ready), PublicWebMediaCatalog.selectEligibleCrawlBatch(
+            frontier, emptySet(), mapOf(throttled to 20_000L), 10_000L, 1))
+        assertEquals(listOf(throttled), PublicWebMediaCatalog.selectEligibleCrawlBatch(
+            frontier, emptySet(), mapOf(throttled to 20_000L), 20_000L, 1))
+    }
+
+    @Test
     fun freshBootstrapResultsArePlacedAheadOfStaleFrontier() {
         val existing = listOf("https://old.example/a", "https://old.example/b")
         val fresh = listOf("https://fresh.example/image", "https://old.example/b")

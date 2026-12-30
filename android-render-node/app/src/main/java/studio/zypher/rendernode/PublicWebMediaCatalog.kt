@@ -218,6 +218,22 @@ internal object PublicWebMediaCatalog {
 
     internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
         (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
+
+    /** Keep throttled pages durable but move them behind all currently eligible pages. */
+    internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
+        (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
+
+    internal fun selectEligibleCrawlBatch(
+        frontier: List<String>,
+        visited: Set<String>,
+        cooldowns: Map<String, Long>,
+        nowMs: Long,
+        pageBudget: Int
+    ): List<String> = frontier.asSequence()
+        .filterNot { it in visited }
+        .filter { (cooldowns[it] ?: 0L) <= nowMs }
+        .take(pageBudget.coerceAtLeast(1))
+        .toList()
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
@@ -1008,8 +1024,22 @@ internal object PublicWebMediaCatalog {
         // A large persisted frontier must not starve fresh search-engine queries for
         // hours. Image learning refreshes its independent query cursor after every
         // bounded batch of source pages, even while older pages remain queued.
+        val rateLimitedPagesFile = File(root, "$kind-rate-limited-pages-v1.json")
+        val rateLimitedPages = runCatching {
+            JSONObject(rateLimitedPagesFile.readText(StandardCharsets.UTF_8))
+        }.getOrElse { JSONObject() }
+        val nowForCooldowns = System.currentTimeMillis()
+        val cooldownSnapshot = linkedMapOf<String, Long>()
+        val cooldownKeys = rateLimitedPages.keys()
+        while (cooldownKeys.hasNext()) {
+            val url = cooldownKeys.next()
+            val until = rateLimitedPages.optLong(url, 0L)
+            if (until > nowForCooldowns) cooldownSnapshot[url] = until
+            else rateLimitedPages.remove(url)
+        }
         val refreshBootstrap = frontier.isEmpty() ||
-            (mediaKind == "image" && pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+            (mediaKind == "image" && (pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
+                frontier.none { it !in cooldownSnapshot.keys }))
         if (refreshBootstrap) {
             val bootstrap = discoverBootstrapUrls(
                 filesDir,
@@ -1035,8 +1065,11 @@ internal object PublicWebMediaCatalog {
             val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
         }
-        val batch = frontier.filter { it !in visited }.take(pageBudget)
-        val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
+        val batch = selectEligibleCrawlBatch(frontier.toList(), visited, cooldownSnapshot,
+            System.currentTimeMillis(), pageBudget)
+        val onlyCoolingDown = batch.isEmpty() && frontier.any { it !in visited } &&
+            frontier.filterNot { it in visited }.all { (cooldownSnapshot[it] ?: 0L) > System.currentTimeMillis() }
+        val bootstrapRequired = batch.isEmpty() && (frontier.isEmpty() || onlyCoolingDown)
         val found = linkedMapOf<String, PageMedia>()
         val fresh = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
@@ -1126,13 +1159,16 @@ internal object PublicWebMediaCatalog {
                 }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
-                    // Preserve this URL in the frontier, but continue other queued
-                    // hosts/pages instead of treating one 429/503 as a run-wide stop.
+                    // Do not let one throttled host monopolize pageBudget=1 crawls.
+                    // Keep the URL durable, but cool it down while other sources run.
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + 15L * 60L * 1000L)
                     continue
                 }
             }
         }
-        val remaining = frontier.filter { it !in visited }.distinct()
+        val remaining = prioritizeAfterRateLimit(frontier.filter { it !in visited }.distinct(),
+            rateLimitedPages.keys().asSequence().filter { rateLimitedPages.optLong(it, 0L) > System.currentTimeMillis() }.toSet())
+        writeAtomic(rateLimitedPagesFile, rateLimitedPages.toString(2))
         if (mediaKind == "image") {
             pagesSinceBootstrap = (pagesSinceBootstrap + pagesScanned)
                 .coerceAtMost(IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
