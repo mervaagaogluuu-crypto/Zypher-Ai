@@ -209,6 +209,9 @@ assert 'Bildlernen abgebrochen' in image_service
 assert 'setUsesChronometer(true)' in image_service
 assert 'setChronometerCountDown(true)' in image_service
 assert 'setWhen(deadlineEpoch)' in image_service
+assert '            acquire()' in image_service
+assert 'wakeLock?.let { if (it.isHeld) it.release() }' in image_service
+assert 'acquire(6L * 60L * 60L * 1000L + 60_000L)' not in image_service
 assert 'builder.addAction(android.R.drawable.ic_media_pause, "Abbrechen", pendingStop)' in image_service
 assert 'publishNotification("Öffentliche Bildquellen werden gesucht", force = true)' in image_service
 assert 'publishNotification(imagePhase, force = true)' in image_service
