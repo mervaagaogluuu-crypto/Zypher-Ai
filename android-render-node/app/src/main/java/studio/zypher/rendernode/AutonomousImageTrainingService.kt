@@ -210,7 +210,12 @@ internal class AutonomousImageTrainingService : Service() {
                 "Bildtraining pausiert: weniger als 64 MB Speicherreserve plus 20 MB Downloadplatz."
             }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
+            // Report the durable checkpoint state even when this run learns zero images.
+            // A zero-step run must not rewrite the model's real lifetime counter as zero.
             initialTrainingSteps = engine.totalTrainingSteps
+            totalTrainingSteps = engine.totalTrainingSteps
+            totalOptimizerUpdates = engine.totalOptimizerUpdates
+            imageParameterCount = engine.captureParameterSnapshot().size
             val imageCheckpointFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
             initialCheckpointFileSha256 = if (imageCheckpointFile.isFile) sha256(imageCheckpointFile) else ""
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
