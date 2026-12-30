@@ -1455,7 +1455,10 @@ internal object PublicWebMediaCatalog {
             "personal use only", "no redistribution", "proprietary"
         ).any { evidence.contains(it) }
         if (restricted) return "explicitly_restricted"
-        val explicitCcBy = Regex("""\\bcc[\\s-]*by\\s+(?:1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)\\b""").containsMatchIn(evidence)
+        val explicitCcBy = listOf(
+            "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
+            "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0"
+        ).any { evidence.contains(it) }
         val knownPermissive = explicitCcBy || listOf(
             "cc0", "public domain", "creativecommons.org/publicdomain/zero/",
             "creativecommons.org/licenses/by/"
