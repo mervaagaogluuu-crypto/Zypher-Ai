@@ -532,7 +532,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("allowMobileData", imageReport.optBoolean("allowMobileData", image.getBoolean("allow_mobile_data", false)))
                 .put("networkDiagnostics", imageReport.optJSONObject("networkDiagnostics")
                     ?: runCatching { JSONObject(image.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
-                .put("lastError", imageReport.optString("lastError", image.getString("last_error", "")))
+                .put("lastError", imageReport.optString("lastError", image.getString("last_error", "").orEmpty()))
                 .put("temporaryCleanupStatus", image.getString("last_cleanup_status", "not_run"))
                 .put("temporaryFilesDeleted", image.getInt("last_cleanup_files", 0))
                 .put("temporaryBytesFreed", image.getLong("last_cleanup_bytes", 0L))
