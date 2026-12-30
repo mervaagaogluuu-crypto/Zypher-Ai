@@ -132,7 +132,6 @@ internal class OnDeviceImageTrainingEngine(
         val beforeWeights = weights.clone()
         val beforeBias = bias.clone()
         val beforeLoss = loss(target)
-        val beforeBias = bias.clone()
         var changed = 0
         fun checkStop() {
             if (shouldStop()) throw InterruptedException("Bildtraining durch manuellen Abbruch sofort beendet.")
