@@ -32,6 +32,21 @@ internal object ImageDownloadPolicy {
         return archiveMime || archivePath.containsMatchIn(path) || archivePath.containsMatchIn(disposition)
     }
 
+    /**
+     * Local files extracted from an archive retain the parent archive URL for provenance.
+     * They must be decoded as images, never recursively sent to the archive extractor.
+     */
+    fun shouldExtractArchive(
+        localFilePath: String?,
+        url: String,
+        contentType: String,
+        contentDisposition: String,
+        hasArchiveSignature: Boolean
+    ): Boolean {
+        if (!localFilePath.isNullOrBlank()) return false
+        return isArchiveResource(url, contentType, contentDisposition) || hasArchiveSignature
+    }
+
     fun isArchiveSignature(bytes: ByteArray, count: Int): Boolean {
         if (count >= 4) {
             val a = bytes[0].toInt() and 0xff
