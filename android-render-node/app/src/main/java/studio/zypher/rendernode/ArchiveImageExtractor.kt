@@ -62,8 +62,14 @@ internal object ArchiveImageExtractor {
                 inspected++
                 if (inspected > MAX_ENTRIES) throw IllegalStateException("Archiv enthält mehr als $MAX_ENTRIES Einträge.")
                 val name = entry.name
-                if (entry.isDirectory) { skipped++; bump(reasons, "directory"); zip.closeEntry(); continue }
-                if (!isImageName(name)) { skipped++; bump(reasons, "non_image_or_nested_archive"); zip.closeEntry(); continue }
+                if (entry.isDirectory) {
+                    drainZipEntry(zip, archive.length(), expanded, shouldStop)
+                    skipped++; bump(reasons, "directory"); zip.closeEntry(); continue
+                }
+                if (!isImageName(name)) {
+                    expanded += drainZipEntry(zip, archive.length(), expanded, shouldStop)
+                    skipped++; bump(reasons, "non_image_or_nested_archive"); zip.closeEntry(); continue
+                }
                 val output = File(destination, "archive-image-${images.size}.tmp")
                 val count = copyBounded(zip, output, archive.length(), perFileLimit, expanded, destination, shouldStop)
                 expanded += count
@@ -135,6 +141,28 @@ internal object ArchiveImageExtractor {
             }
         }
         return Result("tar", images, inspected, skipped, expanded, reasons)
+    }
+
+    private fun drainZipEntry(
+        input: InputStream,
+        compressedBytes: Long,
+        alreadyExpanded: Long,
+        shouldStop: () -> Boolean
+    ): Long {
+        val cap = minOf(MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES - alreadyExpanded)
+        var total = 0L
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            checkStop(shouldStop)
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > cap) throw IllegalStateException("Nichtbild-Eintrag überschreitet die Archiv-Expansionsgrenze.")
+            if (compressedBytes > 0L && total / compressedBytes.coerceAtLeast(1L) > MAX_COMPRESSION_RATIO) {
+                throw IllegalStateException("Archiv-Kompressionsverhältnis überschreitet die ZIP-Bomben-Schutzgrenze.")
+            }
+        }
+        return total
     }
 
     private fun copyBounded(
