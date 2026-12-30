@@ -1089,12 +1089,26 @@ class MainActivity : Activity() {
             downloadProgressView?.let { panel.addView(it) }
             panel.addView(statsView)
             val stopButton = action("Lauf abbrechen") {
-                val current = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
-                if (current.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")) {
+                val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+                val workerPrefsName = when (key) {
+                    "images" -> "zypher_autonomous_image_training"
+                    "research" -> "zypher_research_runs"
+                    else -> "zypher_ondevice_training"
+                }
+                val worker = getSharedPreferences(workerPrefsName, MODE_PRIVATE)
+                val activeStates = setOf("starting", "running", "cancelling", "stopping")
+                val unifiedActive = unified.getString("status", "idle") in activeStates
+                val workerActive = worker.getString("status", "idle") in activeStates
+                // A worker dashboard can still be active after the unified ledger
+                // has been marked partial. Never make its visible Stop button a no-op.
+                if (unifiedActive || workerActive) {
                     UnifiedAutonomousTrainingCoordinator.stop(this)
                     startTrainingStatusPolling()
                     refreshOnDeviceStatus()
-                    Toast.makeText(this, "Lauf wird sofort abgebrochen. Gespeicherte Checkpoints bleiben erhalten.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Abbruchsignal gesendet. Laufende Arbeit wird sofort beendet.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Kein aktiver Lernlauf gefunden.", Toast.LENGTH_SHORT).show()
+                    refreshOnDeviceStatus()
                 }
             }.apply { visibility = View.GONE }
             panel.addView(stopButton)
