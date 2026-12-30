@@ -506,12 +506,12 @@ internal class AutonomousImageTrainingService : Service() {
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
                     publishNotification("Bild wird trainiert", force = true)
                     try {
-                        val pair = if (TextToImagePairMetadata.looksLikePairSource(page.optString("title"), page.optString("sourcePage"))) {
-                            TextToImagePairMetadata.fetchForImage(
-                                page.optString("sourcePage"), imageUrl,
-                                shouldStop = { stopRequested() }
-                            )
-                        } else null
+                        // This is an additive metadata probe for every accepted image source.
+                        // A missing pair never prevents ordinary image training or the next search.
+                        val pair = TextToImagePairMetadata.fetchForImage(
+                            page.optString("sourcePage"), imageUrl,
+                            shouldStop = { stopRequested() }
+                        )
                         val imageParameterSnapshot = engine.captureParameterSnapshot()
                         val trainingReport = engine.train(
                             bitmap,
