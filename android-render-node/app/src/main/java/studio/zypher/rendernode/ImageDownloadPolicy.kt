@@ -24,7 +24,7 @@ internal object ImageDownloadPolicy {
             .getOrDefault(url.substringBefore('?').substringBefore('#'))
             .lowercase(Locale.ROOT)
         val disposition = contentDisposition.lowercase(Locale.ROOT)
-        val archivePath = Regex("""\.(zip|7z|rar|tar|tgz|gz|bz2|xz)(?:/|$|[;"'])""")
+        val archivePath = Regex("""\.(zip|tar|tgz|gz)(?:/|$|[;"'])""")
         val archiveMime = contentType.lowercase(Locale.ROOT).substringBefore(';').trim() in setOf(
             "application/zip", "application/x-zip-compressed", "application/x-tar",
             "application/gzip", "application/x-gzip"
