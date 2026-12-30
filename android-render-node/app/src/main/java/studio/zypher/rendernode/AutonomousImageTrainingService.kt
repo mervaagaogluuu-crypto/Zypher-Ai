@@ -892,7 +892,7 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val failureReport = JSONObject()
                 .put("runId", runId)
-                .put("status", if (stopRequested()) "stopped_partial" else "failed")
+                .put("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })
                 .put("sourceProvider", "Public web")
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
@@ -906,13 +906,13 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
                 .put("targetDurationMs", duration)
-                .put("completionReason", if (stopRequested()) "manual_stop" else "preflight_or_worker_failure")
+                .put("completionReason", when { stopRequested() -> "manual_stop"; deadlineReached() -> "time_limit_reached"; else -> "preflight_or_worker_failure" })
                 .put("lastError", failureMessage)
                 .put("items", reports)
             val failureFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
             runCatching { failureFile.writeText(failureReport.toString(2)) }
-            prefs.edit().putString("status", if (stopRequested()) "stopped_partial" else "failed")
-                .putString("last_error", failureMessage)
+            prefs.edit().putString("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })
+                .putString("last_error", if (deadlineReached() && !stopRequested()) "" else failureMessage)
                 .putString("latest_report_path", failureFile.absolutePath)
                 .putString("latest_report", failureReport.toString()).apply()
         } finally {
