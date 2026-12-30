@@ -157,3 +157,17 @@ assert archive.is_file()
 assert (ROOT / "docs/archive/Core040AdvancedExperimentRunner.kt.txt").is_file()
 
 print("Current independent training UI/stop/cleanup contract: PASS")
+
+
+# Image cancellation is cooperative even if Android drops/delays ACTION_STOP delivery.
+assert "private fun stopRequested(): Boolean" in image_service
+assert 'workerState in setOf("stopping", "cancelling")' in image_service
+assert 'unified.getString("run_id", "") == runId && unified.getBoolean("stop_requested", false)' in image_service
+assert 'shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }' in image_service
+
+# Completed image metrics come from the matching final report, not reset live counters.
+assert 'val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")' in activity
+assert 'else if (imageReportMatchesRun)' in activity
+assert '.putLong("training_steps_delta", totalTrainingSteps)' in image_service
+assert '.putInt("training_examples_created", processed)' in image_service
+assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in activity
