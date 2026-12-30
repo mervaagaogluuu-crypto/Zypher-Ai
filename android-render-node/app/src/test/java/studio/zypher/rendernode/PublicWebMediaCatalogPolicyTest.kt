@@ -14,6 +14,25 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
+        assertEquals(6L * 60L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
+        assertEquals(15L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderCooldownMs("HTTP 429"))
+        assertNull(PublicWebMediaCatalog.searchProviderCooldownMs("DNS lookup failed"))
+    }
+
+    @Test
+    fun freshBootstrapResultsArePlacedAheadOfStaleFrontier() {
+        val existing = listOf("https://old.example/a", "https://old.example/b")
+        val fresh = listOf("https://fresh.example/image", "https://old.example/b")
+        assertEquals(
+            listOf("https://fresh.example/image", "https://old.example/a", "https://old.example/b"),
+            PublicWebMediaCatalog.prioritizeBootstrapFrontier(existing, fresh)
+        )
+    }
+
+    @Test
     fun robotsUnavailableFourHundredResponsesDoNotBlockPublicDiscovery() {
         assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(400))
         assertTrue(PublicWebMediaCatalog.robotsHttpStatusAllowsCrawl(403))
