@@ -1269,7 +1269,7 @@ internal object PublicWebMediaCatalog {
             .let(::decodeHtml).replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(400)
         val creator = meta(html, "author", "dc.creator", "article:author", "creator").let(::decodeHtml).take(500)
         val copyright = meta(html, "copyrighted", "dc.rights.copyrighted").let(::decodeHtml)
-        val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright")
+        val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright", "og:license", "dc.rights.license", "dcterms.license")
         val licenseLink = extractLicenseLink(html).orEmpty()
         val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
@@ -1315,6 +1315,17 @@ internal object PublicWebMediaCatalog {
             for (key in listOf("og:image", "og:image:url", "twitter:image", "image_src")) {
                 val value = meta(html, key)
                 if (value.isNotBlank()) mediaUrls += value to null
+            }
+            // Public dataset and artwork collections often publish licensed ZIP/TAR bundles
+            // as ordinary download links rather than <img> elements. Discover only explicit
+            // archive suffixes; the download still needs page-level license evidence and
+            // the archive signature/entry checks before any extracted image can be trained.
+            for (tag in Regex("(?is)<a\\\\b[^>]*>").findAll(html)) {
+                val href = attribute(tag.value, "href").trim()
+                val path = href.substringBefore("?").substringBefore("#").lowercase(Locale.ROOT)
+                if (listOf(".zip", ".tar", ".tar.gz", ".tgz", ".gz").any(path::endsWith)) {
+                    mediaUrls += href to null
+                }
             }
         } else {
             for (tag in Regex("(?is)<(?:video|source)\\b[^>]*>").findAll(html)) {
@@ -1369,6 +1380,9 @@ internal object PublicWebMediaCatalog {
                 mediaUrl.substringBefore('?').endsWith(".gif", true) -> "image/gif"
                 mediaUrl.substringBefore('?').endsWith(".webp", true) -> "image/webp"
                 mediaUrl.substringBefore('?').endsWith(".avif", true) -> "image/avif"
+                mediaUrl.substringBefore('?').endsWith(".zip", true) -> "application/zip"
+                mediaUrl.substringBefore('?').endsWith(".tar", true) -> "application/x-tar"
+                mediaUrl.substringBefore('?').endsWith(".tgz", true) || mediaUrl.substringBefore('?').endsWith(".gz", true) -> "application/gzip"
                 else -> if (kind == "image") "image/unknown" else "video/unknown"
             }
             PageMedia(pageUrl, itemTitle, itemCreator, itemLicense, itemLicenseUrl,
@@ -1502,10 +1516,14 @@ internal object PublicWebMediaCatalog {
         if (restricted) return "explicitly_restricted"
         val explicitCcBy = listOf(
             "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
-            "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0"
+            "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0",
+            "creative commons attribution 1.0", "creative commons attribution 2.0",
+            "creative commons attribution 2.5", "creative commons attribution 3.0",
+            "creative commons attribution 4.0", "attribution 4.0 international"
         ).any { evidence.contains(it) }
         val knownPermissive = explicitCcBy || listOf(
-            "cc0", "public domain", "creativecommons.org/publicdomain/zero/",
+            "cc0", "cc0 1.0 universal", "public domain", "public domain mark 1.0",
+            "creativecommons.org/publicdomain/zero/", "creativecommons.org/publicdomain/mark/",
             "creativecommons.org/licenses/by/"
         ).any { evidence.contains(it) }
         if (knownPermissive) return "permissive_metadata"
@@ -1569,6 +1587,9 @@ internal object PublicWebMediaCatalog {
     internal fun normalizePublicUrl(raw: String): String? = runCatching {
         val uri = URI(raw.trim()).normalize()
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
+        // Reject malformed concatenations such as host.comhttps:/download/... rather
+        // than carrying a broken host through search and source diagnostics.
+        require(uri.rawAuthority?.contains("https:", ignoreCase = true) != true)
         require(uri.rawUserInfo == null)
         // Keep already-escaped path/query octets intact. The multi-argument URI
         // constructor accepts decoded components and would turn '%' into '%25'.
