@@ -81,8 +81,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("phase", "Lauf wird sofort abgebrochen · aktiver Download und Verarbeitung werden beendet")
                 .apply()
             activeConnection?.disconnect()
-            PublicWebMediaCatalog.cancelActiveRequestsFor(thread)
             thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()
+            PublicWebMediaCatalog.cancelActiveRequestsFor(thread)
             publishNotification("Bildlernen wird sofort abgebrochen", force = true)
             if (!active) {
                 cleanupImageTempFiles()
@@ -1112,8 +1112,8 @@ internal class AutonomousImageTrainingService : Service() {
     override fun onDestroy() {
         cancelled.set(true)
         activeConnection?.disconnect()
-        PublicWebMediaCatalog.cancelActiveRequestsFor(thread)
         thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()
+        PublicWebMediaCatalog.cancelActiveRequestsFor(thread)
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
