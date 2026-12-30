@@ -335,31 +335,35 @@ internal object PublicWebMediaCatalog {
             uri.rawQuery.orEmpty().contains("prop=imageinfo")
     }
 
-    internal fun extractWikimediaApiMedia(jsonText: String): List<PageMedia> = runCatching {
-        val root = JSONObject(jsonText)
-        val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()
-        buildList {
+    internal fun extractWikimediaApiMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val root = JSONObject(jsonText)
+            val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
             for (pageIndex in 0 until pages.length()) {
                 val page = pages.optJSONObject(pageIndex) ?: continue
                 val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
                 val metadata = imageInfo.optJSONObject("extmetadata") ?: JSONObject()
                 fun value(key: String): String = metadata.optJSONObject(key)
                     ?.optString("value").orEmpty().let(::decodeHtml)
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace(Regex("\\s+"), " ").trim()
+                    .replace(Regex("<[^>]+>"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
                 val mediaUrl = imageInfo.optString("thumburl").ifBlank { imageInfo.optString("url") }
                 if (!mediaUrl.startsWith("https://", ignoreCase = true)) continue
                 val title = page.optString("title").ifBlank { mediaUrl.substringAfterLast('/') }
                 val sourcePage = page.optString("fullurl").ifBlank {
                     "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_")
                 }
-                add(PageMedia(
+                result += PageMedia(
                     sourcePage, title, value("Artist"), value("LicenseShortName"),
                     value("LicenseUrl"), value("Copyrighted"), mediaUrl, imageInfo.optString("mime")
-                ))
+                )
             }
+            result
+        } catch (_: Throwable) {
+            emptyList()
         }
-    }.getOrDefault(emptyList())
+    }
 
     internal fun imageSearchSeedQueries(): List<String> = listOf(
         // License-first discovery: the search result should expose a usable rights record,
