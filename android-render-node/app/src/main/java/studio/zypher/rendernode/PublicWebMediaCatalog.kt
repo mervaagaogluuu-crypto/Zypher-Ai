@@ -1674,8 +1674,7 @@ internal object PublicWebMediaCatalog {
                 // Parse a bounded prefix instead of discarding an otherwise useful page
                 // solely because its declared or streamed body exceeds the parser budget.
                 // The connection is still closed immediately after MAX_PAGE_BYTES.
-                val output = ByteArrayOutputStream(minOf(connection.contentLengthLong
-                    .takeIf { it > 0L && it <= MAX_PAGE_BYTES }?.toInt() ?: 32_768, MAX_PAGE_BYTES))
+                val output = ByteArrayOutputStream(32_768)
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(8192)
                     while (output.size() < MAX_PAGE_BYTES) {
