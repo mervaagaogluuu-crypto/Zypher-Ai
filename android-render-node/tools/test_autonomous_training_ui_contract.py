@@ -86,7 +86,7 @@ for required in (
     'latest_report_path',
 
     'Quelldetails kopiert (max. 2.400 Zeichen).',
-    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)',
     '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
@@ -227,3 +227,12 @@ assert 'val workerActive = worker.getString("status", "idle") in activeStates' i
 assert 'if (unifiedActive || workerActive)' in activity
 assert 'val shouldStop = recorded || workerActive' in coordinator
 assert 'if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()' in coordinator
+
+
+# Image report counters are derived from the exact per-source outcomes used by details.
+assert "val imageLicenseReviewOpen = imageOutcomeItems.count" in activity
+assert "val imageTrainingEligibleSources = imageOutcomeItems.count" in activity
+assert "val imageSkipReasonCounts = JSONObject()" in activity
+assert '.put("lizenzpruefung_offen", imageLicenseReviewOpen)' in activity
+assert '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)' in activity
+assert '.put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts' in activity
