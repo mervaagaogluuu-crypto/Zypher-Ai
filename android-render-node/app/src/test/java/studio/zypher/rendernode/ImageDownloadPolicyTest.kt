@@ -48,6 +48,13 @@ class ImageDownloadPolicyTest {
     }
 
     @Test
+    fun tarAndGzipArchiveSuffixesAreRecognized() {
+        assertTrue(ImageDownloadPolicy.isArchiveResource("https://cdn.example.org/art.tar.gz", "application/octet-stream", ""))
+        assertTrue(ImageDownloadPolicy.isArchiveResource("https://cdn.example.org/art.tgz", "application/octet-stream", ""))
+        assertTrue(ImageDownloadPolicy.isArchiveResource("https://cdn.example.org/art.tar", "application/octet-stream", ""))
+    }
+
+    @Test
     fun archiveMagicBytesAreRecognized() {
         assertTrue(ImageDownloadPolicy.isArchiveSignature(
             byteArrayOf(0x50, 0x4b, 0x03, 0x04), 4
