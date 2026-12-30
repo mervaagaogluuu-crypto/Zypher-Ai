@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.PushbackInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -447,8 +448,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .putLong("current_image_expected_bytes", imageExpectedBytes).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     publishNotification(imagePhase, force = true)
-                    val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
-                        .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
+                    val perFileLimit = ImageDownloadPolicy.perFileLimitBytes(duration)
                     var lastProgressPercent = -2
                     var lastProgressAt = 0L
                     val download = downloadImage(
@@ -1066,6 +1066,10 @@ internal class AutonomousImageTrainingService : Service() {
                 val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L)
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
+            val contentDisposition = connection.getHeaderField("Content-Disposition").orEmpty()
+            if (ImageDownloadPolicy.isArchiveResource(finalUrl, mime, contentDisposition)) {
+                throw SkippedImageException("Archivdatei erkannt; ZIP-/Archivcontainer werden nicht als einzelnes Rasterbild verarbeitet.")
+            }
             val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
             val sourceMime = expectedMime.substringBefore(";").trim().lowercase(Locale.ROOT)
             val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
@@ -1082,7 +1086,14 @@ internal class AutonomousImageTrainingService : Service() {
             if (declared > maxImage) throw SkippedImageException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
             var downloaded = 0L
             onProgress(0L, declared)
-            connection.inputStream.use { input ->
+            connection.inputStream.use { rawInput ->
+                val input = PushbackInputStream(rawInput, 8)
+                val signature = ByteArray(8)
+                val signatureCount = input.read(signature)
+                if (ImageDownloadPolicy.isArchiveSignature(signature, signatureCount)) {
+                    throw SkippedImageException("Archivdatei anhand der Dateisignatur erkannt; kein einzelnes Rasterbild.")
+                }
+                if (signatureCount > 0) input.unread(signature, 0, signatureCount)
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
@@ -1218,6 +1229,7 @@ internal class AutonomousImageTrainingService : Service() {
                 message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
             message.contains("badge-weiterleitung") || message.contains("dekorative bildquelle") -> "decorative_image"
             message.contains("bereits bekannt") -> "duplicate"
+            message.contains("archivdatei") || message.contains("archivcontainer") -> "unsupported_container"
             message.contains("überschreitet") || message.contains("datei-limit") -> "size_limit"
             message.contains("svg") || message.contains("tiff") || message.contains("icon") -> "unsupported_format"
             message.contains("mime") || message.contains("rasterbild") -> "unsupported_mime"
