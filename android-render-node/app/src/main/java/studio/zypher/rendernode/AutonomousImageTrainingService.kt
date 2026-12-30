@@ -224,6 +224,9 @@ internal class AutonomousImageTrainingService : Service() {
                 excludedMediaUrls = attemptedUrls,
                 shouldStop = { stopRequested() || deadlineReached() })
             var candidates = savedPendingCandidates + discovery.candidates
+            prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                candidates.forEach { put(it) }
+            }.toString()).apply()
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
@@ -261,6 +264,9 @@ internal class AutonomousImageTrainingService : Service() {
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
                     candidates = discovery.candidates
+                    prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                        candidates.forEach { put(it) }
+                    }.toString()).apply()
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
                     totalDiscoveryLinks += discovery.linksQueued
