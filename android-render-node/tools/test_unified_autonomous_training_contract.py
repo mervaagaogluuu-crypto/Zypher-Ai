@@ -142,7 +142,7 @@ def main() -> None:
     stop_start = IMAGE.index('if (intent?.action == ACTION_STOP)')
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
-    assert "thread?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
+    assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
     # License metadata is provenance only, never a discovery or ingestion gate.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
