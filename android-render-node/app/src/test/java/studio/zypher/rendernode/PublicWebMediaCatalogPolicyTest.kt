@@ -486,6 +486,20 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun wikimediaApiSearchFiltersByStructuredPermissiveLicenseStatements() {
+        val decoded = PublicWebMediaCatalog.wikimediaApiSearchUrls().map {
+            java.net.URLDecoder.decode(it, "UTF-8")
+        }
+        assertEquals(18, decoded.size)
+        assertTrue(decoded.any { it.contains("haswbstatement:P275=Q6938433") })
+        assertTrue(decoded.any { it.contains("haswbstatement:P275=Q20007257") })
+        assertTrue(decoded.all { it.contains("generator=search") })
+        assertFalse(decoded.any { it.contains("Q18199165") }) // CC BY-SA 4.0
+        assertFalse(decoded.any { it.contains("Q34179348") }) // CC BY-NC 4.0
+        assertFalse(decoded.any { it.contains("Q36795408") }) // CC BY-ND 4.0
+    }
+
+    @Test
     fun imageTrainingRequiresPositivePermissiveLicenseDecision() {
         assertTrue(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("permissive_metadata"))
         assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("review_open"))
