@@ -100,6 +100,11 @@ for required in (
 ):
     assert required in activity, required
 
+assert 'report.optJSONArray("discoveryMediaTypeSkips")' in activity
+assert 'Vor Download gefilterte Nicht-Bildmedien:' in activity
+assert 'report.optJSONArray("discoveryErrors")' in activity
+assert 'report.optInt("discoveryErrorCount", 0)' in activity
+
 # One global stop stops every selected worker, and finalization waits for terminal worker states.
 assert 'putBoolean("stop_requested", true)' in coordinator
 assert 'putString("status", "stopping")' in coordinator
