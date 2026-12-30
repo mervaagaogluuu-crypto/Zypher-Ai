@@ -339,12 +339,15 @@ internal object PublicWebMediaCatalog {
      * Each endpoint is still subject to the same HTTPS, DNS-pinning and robots checks.
      * Query volume is intentionally small and sequential.
      */
-    internal fun institutionApiSearchUrls(): List<String> {
+    internal fun imageLicenseFirstApiSearchUrls(): List<String> {
         val topics = listOf(
             "portrait", "landscape", "architecture", "botanical illustration",
             "animals", "textiles pattern", "still life", "human figure"
         )
         val results = mutableListOf<String>()
+        // Openverse returns per-record license, version, creator and landing-page
+        // evidence. Its anonymous API is public but rate-limited, so keep requests bounded.
+        results += openverseApiSearchUrls()
         for (topic in topics) {
             val encoded = java.net.URLEncoder.encode(topic, "UTF-8")
             results += "https://openaccess-api.clevelandart.org/api/artworks/?q=$encoded&cc0&has_image=1&limit=20&fields=id,title,share_license_status,creators,url,images"
@@ -599,11 +602,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 7) {
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 8) {
             // Reset stale search-only candidates once and place institution APIs with
             // item-level Public Domain/CC0 evidence at the front of the image frontier.
             // Preserve prior search history and provenance, but clear stale pending URLs.
-            state.put("imageDiscoveryProfileVersion", 7)
+            state.put("imageDiscoveryProfileVersion", 8)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -619,7 +622,7 @@ internal object PublicWebMediaCatalog {
         val urls = linkedSetOf<String>()
         // Institution APIs with item-level CC0/Public Domain evidence must lead the
         // batch; a large stale search cache must never push them past maxUrls.
-        if (searchProfile == "images") institutionApiSearchUrls().forEach { urls += it }
+        if (searchProfile == "images") imageLicenseFirstApiSearchUrls().forEach { urls += it }
         (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
         val providers = loadSearchProviders(state)
         discoverDirectorySearchProviders(state, providers, shouldStop)
@@ -1363,10 +1366,12 @@ internal object PublicWebMediaCatalog {
                     continue
                 }
                 if (mediaKind == "image" &&
-                    (isClevelandOpenAccessApiSearchUrl(pageUrl) || isArtInstituteApiSearchUrl(pageUrl))) {
+                    (isOpenverseApiSearchUrl(pageUrl) || isClevelandOpenAccessApiSearchUrl(pageUrl) ||
+                        isArtInstituteApiSearchUrl(pageUrl))) {
                     visited += pageUrl
                     pagesVisited++
                     val apiItems = when {
+                        isOpenverseApiSearchUrl(pageUrl) -> extractOpenverseApiMedia(html)
                         isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
                         else -> extractArtInstitutePublicDomainMedia(html)
                     }
