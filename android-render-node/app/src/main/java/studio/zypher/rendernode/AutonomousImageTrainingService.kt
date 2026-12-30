@@ -537,6 +537,16 @@ internal class AutonomousImageTrainingService : Service() {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
+                    if (error is SkippedImageException) {
+                        val terminalSkip = classifyImageSkip(error) in setOf(
+                            "low_resolution", "unsupported_format", "unsupported_mime",
+                            "decode_failed", "access_denied_or_unavailable", "decorative_image"
+                        )
+                        if (terminalSkip) {
+                            seen.add(imageUrl)
+                            prefs.edit().putStringSet("seen_image_urls", seen).apply()
+                        }
+                    }
                     if (error is SkippedImageException || (error is IllegalStateException && error.message.orEmpty().contains("robots.txt", ignoreCase = true))) {
                         skipped++
                         reports.put(JSONObject().put("outcome", "skipped")
