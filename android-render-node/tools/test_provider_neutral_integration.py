@@ -58,7 +58,7 @@ checks = {
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
         and "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog,
     "image learning uses the provider-neutral persisted crawler":
-        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { cancelled.get()" in image
+        "PublicWebMediaCatalog.discoverImages(filesDir" in image and "shouldStop = { stopRequested()" in image
         and "searchCohorts" not in image and "Wikimedia Commons · 6 subject cohorts" not in image,
     "video learning uses the provider-neutral persisted crawler":
         "PublicWebMediaCatalog.discoverVideos(filesDir" in video and "shouldStop = { cancelled.get()" in video
