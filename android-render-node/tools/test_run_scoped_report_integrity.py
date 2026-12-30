@@ -75,7 +75,11 @@ assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
 assert '"images" -> listOf(' in catalog
 assert '"videos" -> listOf(' in catalog
-assert 'discoverBootstrapUrls(filesDir, maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), searchProfile = kind, shouldStop = shouldStop)' in catalog
+assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+assert 'searchProfile = kind' in catalog
+assert 'val refreshBootstrap = frontier.isEmpty()' in catalog
+assert 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
+assert 'pagesScanned++' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
 assert "loadResearchBootstrapSeeds(filesDir)" not in catalog
 assert "loadSiblingMediaBootstrapSeeds(filesDir, kind)" not in catalog
