@@ -511,12 +511,12 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun institutionApiSeedsPrioritizeOnlyDocumentedPublicDomainAndCc0Sources() {
-        val urls = PublicWebMediaCatalog.institutionApiSearchUrls()
-        assertEquals(16, urls.size)
-        assertTrue(urls.take(16).any { PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(it) })
-        assertTrue(urls.take(16).any { PublicWebMediaCatalog.isArtInstituteApiSearchUrl(it) })
+        val urls = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
+        assertEquals(24, urls.size)
+        assertTrue(urls.any { PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(it) })
+        assertTrue(urls.any { PublicWebMediaCatalog.isArtInstituteApiSearchUrl(it) })
         assertTrue(urls.all { it.startsWith("https://") })
-        assertFalse(urls.any { it.contains("api.openverse.org") })
+        assertTrue(urls.take(8).all { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) })
         assertFalse(urls.any { it.contains("commons.wikimedia.org/w/api.php") })
     }
 
