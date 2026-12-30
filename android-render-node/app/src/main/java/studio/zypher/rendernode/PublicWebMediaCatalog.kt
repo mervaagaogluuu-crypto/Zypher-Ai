@@ -1382,6 +1382,31 @@ internal object PublicWebMediaCatalog {
             json.getString("mediaUrl"), json.optString("mime"))
     }.getOrNull()
 
+    /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
+    internal fun imageLicenseDecision(
+        license: String,
+        licenseUrl: String,
+        copyrighted: String,
+        usageTerms: String
+    ): String {
+        val evidence = listOf(license, licenseUrl, usageTerms)
+            .joinToString(" ").lowercase(Locale.ROOT).replace('_', '-')
+        val restricted = listOf(
+            "all rights reserved", "non-commercial", "noncommercial", "by-nc",
+            "no derivatives", "no-derivatives", "by-nd", "no ai training",
+            "no machine learning", "not for ai training", "not for machine learning",
+            "personal use only", "no redistribution", "proprietary"
+        ).any { evidence.contains(it) }
+        if (restricted) return "explicitly_restricted"
+        val knownPermissive = listOf(
+            "cc0", "public domain", "creativecommons.org/publicdomain/zero/",
+            "creativecommons.org/licenses/by/", "creativecommons.org/licenses/by-sa/"
+        ).any { evidence.contains(it) }
+        if (knownPermissive) return "permissive_metadata"
+        // A copyright marker by itself is not a license restriction. Keep it open for review.
+        return "review_open"
+    }
+
     private fun normalizeLicenseName(raw: String, licenseUrl: String): String {
         val value = decodeHtml(raw).replace(Regex("\\s+"), " ").trim()
         if (value.isNotBlank()) return value
