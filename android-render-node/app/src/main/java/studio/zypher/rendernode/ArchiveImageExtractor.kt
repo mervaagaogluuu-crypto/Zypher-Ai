@@ -124,8 +124,8 @@ internal object ArchiveImageExtractor {
                 val type = header[156].toInt().toChar()
                 val isRegular = type == '\u0000' || type == '0'
                 if (!isRegular || !isImageName(entryName)) {
-                    skipFully(input, size)
-                    skipPadding(input, size)
+                    skipFully(input, size, shouldStop)
+                    skipPadding(input, size, shouldStop)
                     skipped++
                     bump(reasons, if (!isRegular) "link_or_special_entry" else "non_image_or_nested_archive")
                     continue
@@ -134,7 +134,7 @@ internal object ArchiveImageExtractor {
                 val output = File(destination, "archive-image-${images.size}.tmp")
                 val written = copyExactlyBounded(input, output, size, archive.length(), expanded, destination, shouldStop)
                 expanded += written
-                skipPadding(input, size)
+                skipPadding(input, size, shouldStop)
                 if (written == 0L || !hasRasterSignature(output)) {
                     output.delete(); skipped++; bump(reasons, "invalid_image_signature")
                 } else images += ExtractedImage(output, entryName, written)
@@ -288,9 +288,10 @@ internal object ArchiveImageExtractor {
         return bytes
     }
 
-    private fun skipFully(input: InputStream, count: Long) {
+    private fun skipFully(input: InputStream, count: Long, shouldStop: () -> Boolean) {
         var remaining = count
         while (remaining > 0L) {
+            checkStop(shouldStop)
             val n = input.skip(remaining)
             if (n <= 0L) {
                 if (input.read() < 0) throw IllegalStateException("Abgeschnittener TAR-Eintrag.")
@@ -299,9 +300,9 @@ internal object ArchiveImageExtractor {
         }
     }
 
-    private fun skipPadding(input: InputStream, size: Long) {
+    private fun skipPadding(input: InputStream, size: Long, shouldStop: () -> Boolean) {
         val padding = (512L - size % 512L) % 512L
-        skipFully(input, padding)
+        skipFully(input, padding, shouldStop)
     }
 
     private fun checkStop(shouldStop: () -> Boolean) {
