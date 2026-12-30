@@ -143,7 +143,7 @@ def main() -> None:
     assert "beforeWeights.copyInto(weights)" in image_engine and "beforeBias.copyInto(bias)" in image_engine
     assert "save(inputHash, shouldStop)" in image_engine
     assert 'Checkpoint-Speicherung durch manuellen Abbruch sofort beendet.' in image_engine
-    image_catch = IMAGE[IMAGE.index("} catch (error: Throwable) {"):IMAGE.index("\\n        } finally {", IMAGE.index("} catch (error: Throwable) {"))]
+    image_catch = IMAGE[IMAGE.index("} catch (error: Throwable) {"):IMAGE.index("\n        } finally {", IMAGE.index("} catch (error: Throwable) {"))]
     assert "val durableEngine = runCatching" in image_catch
     assert 'putLong("live_training_steps", totalTrainingSteps)' in image_catch
     assert 'putString("current_image_download_status", if (stopRequested()) "aborted" else "failed")' in image_catch
