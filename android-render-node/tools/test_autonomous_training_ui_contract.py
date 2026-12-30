@@ -209,7 +209,7 @@ assert 'fun cancelActiveRequestsFor(owner: Thread?)' in image_catalog
 assert 'activeConnectionsByThread' in image_catalog
 assert 'shouldStop = { stopRequested() || deadlineReached() }' in image_service
 assert 'stopRequested() -> "stopped_partial"' in image_service
-assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
+assert 'putString("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })' in image_service
 assert 'Bildlernen abgebrochen' in image_service
 # Android's shade notification must expose the current phase and a native remaining-time chronometer.
 assert 'setUsesChronometer(true)' in image_service
