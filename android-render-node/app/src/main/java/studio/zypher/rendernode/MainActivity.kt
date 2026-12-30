@@ -385,10 +385,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private var dashboardReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildDashboard()
+        // Put the animated intro on screen first. Building the large dashboard before
+        // the first frame kept Android's static system splash visible for too long.
         showZypherIntro()
+        worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
+    }
+
+    private fun showZypherIntro() {
+        val intro = ZypherIntroView(this) { finishIntroAndBuildDashboard() }
+        setContentView(intro)
+    }
+
+    private fun finishIntroAndBuildDashboard() {
+        if (dashboardReady || isFinishing || isDestroyed) return
+        buildDashboard()
+        dashboardReady = true
         val filter = android.content.IntentFilter().apply {
             addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
             addAction("studio.zypher.rendernode.action.BENCHMARK_RESULT")
@@ -400,26 +416,27 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
-        worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
-        NightRunCoordinator.schedule(this, startIfInWindow = true)
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
         refreshOnDeviceStatus()
-    }
-
-    private fun showZypherIntro() {
-        val decor = window.decorView as? ViewGroup ?: return
-        lateinit var intro: ZypherIntroView
-        intro = ZypherIntroView(this) { decor.removeView(intro) }
-        decor.addView(intro, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val state = trainingPrefs.getString("status", "idle") ?: "idle"
+        val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val imageState = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        if (state in activeStates || unifiedState in activeStates ||
+            imageState in activeStates || researchState in activeStates) {
+            startTrainingStatusPolling()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         NightRunCoordinator.schedule(this, startIfInWindow = true)
+        if (!dashboardReady) return
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
