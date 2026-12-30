@@ -177,6 +177,11 @@ internal class AutonomousImageTrainingService : Service() {
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
+            val initialBootstrapSearchHistoryCount = runCatching {
+                val state = JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
+                    .readText(Charsets.UTF_8))
+                state.optJSONArray("searchHistory")?.length() ?: 0
+            }.getOrDefault(0)
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
             fun imageCandidateKey(page: JSONObject): String {
@@ -699,7 +704,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("bootstrapPage", discovery.bootstrapPage)
                 .put("bootstrapQuery", bootstrapQuery)
                 .put("bootstrapResultCount", bootstrapResultCount)
-                .put("bootstrapHistoryCount", bootstrapHistory.length())
+                .put("bootstrapHistoryCount", (bootstrapHistory.length() - initialBootstrapSearchHistoryCount).coerceAtLeast(0))
+                .put("bootstrapHistoryTotalCount", bootstrapHistory.length())
                 .put("bootstrapError", bootstrapError)
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
