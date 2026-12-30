@@ -50,76 +50,71 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun directWikimediaApiSearchTargetsFileNamespaceAndRequestsPerFileLicenseMetadata() {
-        val urls = PublicWebMediaCatalog.wikimediaApiSearchUrls()
-        assertTrue(urls.size >= 12)
-        urls.forEach { url ->
-            assertTrue(PublicWebMediaCatalog.isWikimediaApiSearchUrl(url))
-            assertTrue(url.contains("gsrnamespace=6"))
-            assertTrue(url.contains("iiprop=url%7Cextmetadata"))
-            assertTrue(url.contains("formatversion=2"))
+    fun openverseApiSearchUsesExplicitCommercialModifiablePermissiveLicenseFilters() {
+        val urls = PublicWebMediaCatalog.openverseApiSearchUrls().map {
+            java.net.URLDecoder.decode(it, "UTF-8")
         }
-        assertFalse(PublicWebMediaCatalog.isWikimediaApiSearchUrl(
-            "https://commons.wikimedia.org/wiki/Main_Page"))
+        assertTrue(urls.size >= 6)
+        urls.forEach { url ->
+            assertTrue(PublicWebMediaCatalog.isOpenverseApiSearchUrl(url))
+            assertTrue(url.contains("license=cc0,by,pdm"))
+            assertTrue(url.contains("license_type=commercial,modification"))
+            assertTrue(url.contains("mature=false"))
+        }
+        assertFalse(urls.any { it.contains("license=by-sa") })
+        assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
+            "https://api.openverse.org/v1/images/?q=cat"))
+        assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
+            "https://commons.wikimedia.org/w/api.php?action=query"))
     }
 
     @Test
-    fun wikimediaApiImageInfoPreservesPerFileLicenseAndAttribution() {
+    fun openverseRecordsPreserveMediaLandingCreatorAndExplicitLicenseEvidence() {
         val json = """
             {
-              "query": {
-                "pages": [{
-                  "pageid": 123,
-                  "title": "File:Open portrait.jpg",
-                  "fullurl": "https://commons.wikimedia.org/wiki/File:Open_portrait.jpg",
-                  "imageinfo": [{
-                    "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Open_portrait.jpg",
-                    "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Open_portrait.jpg/1280px-Open_portrait.jpg",
-                    "mime": "image/jpeg",
-                    "extmetadata": {
-                      "LicenseShortName": {"value": "CC BY 4.0"},
-                      "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
-                      "Artist": {"value": "Example Artist"},
-                      "Copyrighted": {"value": "True"}
-                    }
-                  }]
-                }]
-              }
+              "results": [{
+                "id": "sample-image-id",
+                "title": "Open portrait",
+                "url": "https://images.example.org/open-portrait.jpg",
+                "foreign_landing_url": "https://source.example.org/photos/open-portrait",
+                "creator": "Example Artist",
+                "license": "by",
+                "license_version": "4.0",
+                "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                "filetype": "image/jpeg"
+              }]
             }
         """.trimIndent()
-        val media = PublicWebMediaCatalog.extractWikimediaApiMedia(json)
+        val media = PublicWebMediaCatalog.extractOpenverseApiMedia(json)
         assertEquals(1, media.size)
+        assertEquals("Open portrait", media.single().title)
+        assertEquals("https://source.example.org/photos/open-portrait", media.single().pageUrl)
+        assertEquals("Example Artist", media.single().creator)
         assertEquals("CC BY 4.0", media.single().license)
         assertEquals("https://creativecommons.org/licenses/by/4.0/", media.single().licenseUrl)
-        assertEquals("Example Artist", media.single().creator)
-        assertEquals("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Open_portrait.jpg/1280px-Open_portrait.jpg",
-            media.single().mediaUrl)
+        assertEquals("image/jpeg", media.single().mime)
         assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
     }
 
     @Test
-    fun wikimediaApiShareAlikeMetadataIsNotApprovedForTraining() {
+    fun openverseParserDoesNotTreatShareAlikeOrNonCommercialRecordsAsCleared() {
         val json = """
-            {"query":{"pages":[{
-              "title":"File:Share alike.jpg",
-              "fullurl":"https://commons.wikimedia.org/wiki/File:Share_alike.jpg",
-              "imageinfo":[{
-                "url":"https://upload.wikimedia.org/wikipedia/commons/a/a1/Share_alike.jpg",
-                "mime":"image/jpeg",
-                "extmetadata":{
-                  "LicenseShortName":{"value":"CC BY-SA 4.0"},
-                  "LicenseUrl":{"value":"https://creativecommons.org/licenses/by-sa/4.0/"}
-                }
-              }]
-            }]}}
+            {"results":[
+              {"id":"sa","title":"Share alike","url":"https://images.example.org/sa.jpg",
+               "foreign_landing_url":"https://source.example.org/sa","license":"by-sa",
+               "license_version":"4.0","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"},
+              {"id":"nc","title":"Non commercial","url":"https://images.example.org/nc.jpg",
+               "foreign_landing_url":"https://source.example.org/nc","license":"by-nc",
+               "license_version":"4.0","license_url":"https://creativecommons.org/licenses/by-nc/4.0/"}
+            ]}
         """.trimIndent()
-        val media = PublicWebMediaCatalog.extractWikimediaApiMedia(json)
-        assertEquals(1, media.size)
-        val decision = PublicWebMediaCatalog.imageLicenseDecision(
-            media.single().license, media.single().licenseUrl, "", "")
-        assertEquals("review_open", decision)
-        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(decision))
+        val media = PublicWebMediaCatalog.extractOpenverseApiMedia(json)
+        assertEquals(2, media.size)
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            media[0].license, media[0].licenseUrl, "", ""))
+        assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
+            media[1].license, media[1].licenseUrl, "", ""))
     }
 
     @Test
@@ -501,17 +496,11 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun wikimediaApiSearchFiltersByStructuredPermissiveLicenseStatements() {
-        val decoded = PublicWebMediaCatalog.wikimediaApiSearchUrls().map {
-            java.net.URLDecoder.decode(it, "UTF-8")
-        }
-        assertEquals(18, decoded.size)
-        assertTrue(decoded.any { it.contains("haswbstatement:P275=Q6938433") })
-        assertTrue(decoded.any { it.contains("haswbstatement:P275=Q20007257") })
-        assertTrue(decoded.all { it.contains("generator=search") })
-        assertFalse(decoded.any { it.contains("Q18199165") }) // CC BY-SA 4.0
-        assertFalse(decoded.any { it.contains("Q34179348") }) // CC BY-NC 4.0
-        assertFalse(decoded.any { it.contains("Q36795408") }) // CC BY-ND 4.0
+    fun openverseDiscoveryDoesNotDependOnBlockedWikimediaApiEndpoints() {
+        val urls = PublicWebMediaCatalog.openverseApiSearchUrls()
+        assertTrue(urls.isNotEmpty())
+        assertTrue(urls.all { it.startsWith("https://api.openverse.org/v1/images/") })
+        assertFalse(urls.any { it.contains("commons.wikimedia.org/w/api.php") })
     }
 
     @Test
