@@ -51,17 +51,16 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun openverseApiSearchUsesExplicitCommercialModifiablePermissiveLicenseFilters() {
-        val urls = PublicWebMediaCatalog.openverseApiSearchUrls().map {
-            java.net.URLDecoder.decode(it, "UTF-8")
-        }
+        val urls = PublicWebMediaCatalog.openverseApiSearchUrls()
         assertTrue(urls.size >= 6)
         urls.forEach { url ->
             assertTrue(PublicWebMediaCatalog.isOpenverseApiSearchUrl(url))
-            assertTrue(url.contains("license=cc0,by,pdm"))
-            assertTrue(url.contains("license_type=commercial,modification"))
-            assertTrue(url.contains("mature=false"))
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            assertTrue(decoded.contains("license=cc0,by,pdm"))
+            assertTrue(decoded.contains("license_type=commercial,modification"))
+            assertTrue(decoded.contains("mature=false"))
         }
-        assertFalse(urls.any { it.contains("license=by-sa") })
+        assertFalse(urls.any { java.net.URLDecoder.decode(it, "UTF-8").contains("license=by-sa") })
         assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
             "https://api.openverse.org/v1/images/?q=cat"))
         assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
