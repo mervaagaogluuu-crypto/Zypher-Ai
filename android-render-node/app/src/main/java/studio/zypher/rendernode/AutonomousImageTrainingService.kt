@@ -1355,6 +1355,5 @@ internal class AutonomousImageTrainingService : Service() {
         private const val PREFS = "zypher_autonomous_image_training"
         private const val CHANNEL = "zypher_autonomous_image_training"
         private const val NOTIFICATION_ID = 13014
-        private const val MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L
     }
 }
