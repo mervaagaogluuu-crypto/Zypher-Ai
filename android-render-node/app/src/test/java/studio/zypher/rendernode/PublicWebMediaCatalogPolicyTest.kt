@@ -48,6 +48,79 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun directWikimediaApiSearchTargetsFileNamespaceAndRequestsPerFileLicenseMetadata() {
+        val urls = PublicWebMediaCatalog.wikimediaApiSearchUrls()
+        assertTrue(urls.size >= 12)
+        urls.forEach { url ->
+            assertTrue(PublicWebMediaCatalog.isWikimediaApiSearchUrl(url))
+            assertTrue(url.contains("gsrnamespace=6"))
+            assertTrue(url.contains("iiprop=url%7Cextmetadata"))
+            assertTrue(url.contains("formatversion=2"))
+        }
+        assertFalse(PublicWebMediaCatalog.isWikimediaApiSearchUrl(
+            "https://commons.wikimedia.org/wiki/Main_Page"))
+    }
+
+    @Test
+    fun wikimediaApiImageInfoPreservesPerFileLicenseAndAttribution() {
+        val json = """
+            {
+              "query": {
+                "pages": [{
+                  "pageid": 123,
+                  "title": "File:Open portrait.jpg",
+                  "fullurl": "https://commons.wikimedia.org/wiki/File:Open_portrait.jpg",
+                  "imageinfo": [{
+                    "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Open_portrait.jpg",
+                    "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Open_portrait.jpg/1280px-Open_portrait.jpg",
+                    "mime": "image/jpeg",
+                    "extmetadata": {
+                      "LicenseShortName": {"value": "CC BY 4.0"},
+                      "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                      "Artist": {"value": "Example Artist"},
+                      "Copyrighted": {"value": "True"}
+                    }
+                  }]
+                }]
+              }
+            }
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractWikimediaApiMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("CC BY 4.0", media.single().license)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", media.single().licenseUrl)
+        assertEquals("Example Artist", media.single().creator)
+        assertEquals("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Open_portrait.jpg/1280px-Open_portrait.jpg",
+            media.single().mediaUrl)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun wikimediaApiShareAlikeMetadataIsNotApprovedForTraining() {
+        val json = """
+            {"query":{"pages":[{
+              "title":"File:Share alike.jpg",
+              "fullurl":"https://commons.wikimedia.org/wiki/File:Share_alike.jpg",
+              "imageinfo":[{
+                "url":"https://upload.wikimedia.org/wikipedia/commons/a/a1/Share_alike.jpg",
+                "mime":"image/jpeg",
+                "extmetadata":{
+                  "LicenseShortName":{"value":"CC BY-SA 4.0"},
+                  "LicenseUrl":{"value":"https://creativecommons.org/licenses/by-sa/4.0/"}
+                }
+              }]
+            }]}}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractWikimediaApiMedia(json)
+        assertEquals(1, media.size)
+        val decision = PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, "", "")
+        assertEquals("review_open", decision)
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(decision))
+    }
+
+    @Test
     fun wikimediaCommonsShareAlikeRemainsReviewOpen() {
         val html = """
             <table class="licensetpl">
