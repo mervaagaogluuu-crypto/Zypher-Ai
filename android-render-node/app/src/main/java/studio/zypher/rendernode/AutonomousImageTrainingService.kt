@@ -223,11 +223,10 @@ internal class AutonomousImageTrainingService : Service() {
             while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
-                    if (discovery.rateLimited) {
-                        if (!waitForDiscoveryRetry(30_000L)) break
-                    } else if (discovery.bootstrapRequired) {
-                        // An empty/temporarily unavailable search bootstrap is not
-                        // permission to end a six-hour run after its first failed query.
+                    if (discovery.bootstrapRequired) {
+                        // Wait only when no eligible source page remains. A rate-limited
+                        // page is already persisted in cooldown; immediately try the next
+                        // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
@@ -242,11 +241,12 @@ internal class AutonomousImageTrainingService : Service() {
                     totalDiscoveryLinks += discovery.linksQueued
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
-                    if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) {
-                        val retryDelay = if (discovery.rateLimited) 30_000L else 5_000L
-                        if (!waitForDiscoveryRetry(retryDelay)) break
+                    if (candidates.isEmpty() && discovery.bootstrapRequired) {
+                        if (!waitForDiscoveryRetry(5_000L)) break
                         continue
                     }
+                    // If only a page was throttled, its URL is now cooled down by the
+                    // crawler and the next loop iteration processes another host.
                     // An empty exhausted frontier is not the end of the run: the next
                     // pass asks the persisted search cursor for another query batch.
                 }
@@ -696,7 +696,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }))
             }
                 candidates = emptyList()
-                if (discovery.bootstrapRequired || discovery.rateLimited) break
+                if (discovery.bootstrapRequired) break
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
