@@ -9,6 +9,7 @@ video_service = (APP / "OnDeviceVideoTrainingService.kt").read_text(encoding="ut
 research_service = (APP / "ResearchRunService.kt").read_text(encoding="utf-8")
 research_engine = (APP / "ResearchEngine.kt").read_text(encoding="utf-8")
 image_service = (APP / "AutonomousImageTrainingService.kt").read_text(encoding="utf-8")
+image_catalog = (APP / "PublicWebMediaCatalog.kt").read_text(encoding="utf-8")
 
 # Training exposes exactly three independent learning tabs.
 for label in ('addTrainingTab("research", "KI-Forschung")', 'addTrainingTab("images", "Bilder lernen")',
@@ -179,6 +180,9 @@ assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in ac
 assert 'cancelled.set(true)' in image_service
 assert 'activeConnection?.disconnect()' in image_service
 assert 'thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()' in image_service
+assert 'cancelActiveRequestsFor(thread)' in image_service
+assert 'fun cancelActiveRequestsFor(owner: Thread?)' in image_catalog
+assert 'activeConnectionsByThread' in image_catalog
 assert 'shouldStop = { stopRequested() }' in image_service
 assert 'stopRequested() -> "stopped_partial"' in image_service
 assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
