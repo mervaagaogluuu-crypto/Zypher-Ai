@@ -26,9 +26,8 @@ internal object ImageDownloadPolicy {
         val disposition = contentDisposition.lowercase(Locale.ROOT)
         val archivePath = Regex("""\.(zip|7z|rar|tar|tgz|gz|bz2|xz)(?:/|$|[;"'])""")
         val archiveMime = contentType.lowercase(Locale.ROOT).substringBefore(';').trim() in setOf(
-            "application/zip", "application/x-zip-compressed", "application/x-7z-compressed",
-            "application/vnd.rar", "application/x-rar-compressed", "application/x-tar",
-            "application/gzip", "application/x-gzip", "application/x-bzip2", "application/x-xz"
+            "application/zip", "application/x-zip-compressed", "application/x-tar",
+            "application/gzip", "application/x-gzip"
         )
         return archiveMime || archivePath.containsMatchIn(path) || archivePath.containsMatchIn(disposition)
     }
@@ -41,8 +40,6 @@ internal object ImageDownloadPolicy {
             val d = bytes[3].toInt() and 0xff
             if (a == 0x50 && b == 0x4b && ((c == 0x03 && d == 0x04) ||
                     (c == 0x05 && d == 0x06) || (c == 0x07 && d == 0x08))) return true
-            if (a == 0x52 && b == 0x61 && c == 0x72 && d == 0x21) return true
-            if (a == 0x37 && b == 0x7a && c == 0xbc && d == 0xaf) return true
         }
         return count >= 2 && (bytes[0].toInt() and 0xff) == 0x1f &&
             (bytes[1].toInt() and 0xff) == 0x8b
