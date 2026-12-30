@@ -14,6 +14,28 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun explicitCreativeCommonsAttributionAndPublicDomainEvidenceIsRecognizedButSaAndNcAreNot() {
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "Creative Commons Attribution 4.0 International", "", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC0 1.0 Universal", "", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "Public Domain Mark 1.0", "", "", ""))
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC BY-SA 4.0", "", "", ""))
+        assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC BY-NC 4.0", "", "", ""))
+    }
+
+    @Test
+    fun malformedConcatenatedHttpsAuthorityIsRejected() {
+        assertNull(PublicWebMediaCatalog.normalizePublicUrl(
+            "https://www.xencelabs.comhttps:/download01.xencelabs.com/image.webp"))
+    }
+
+    @Test
     fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
         assertEquals(6L * 60L * 60L * 1000L,
             PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
