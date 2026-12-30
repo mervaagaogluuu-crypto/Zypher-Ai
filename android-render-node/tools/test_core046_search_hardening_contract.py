@@ -117,8 +117,12 @@ checks = {
         'lastFailure, 10, "running"', 'failureMessage = error.message')),
     "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
-    "rate limits are recorded and not evaded": 'cooldowns.put(providerId, System.currentTimeMillis() + 15L * 60L * 1000L)' in CATALOG
-        and 'if (code in setOf(429, 503)) throw IllegalStateException' in CATALOG,
+    "rate limits are recorded and not evaded": all(x in CATALOG for x in (
+        'searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }',
+        'reason.contains("HTTP 429", ignoreCase = true)',
+        'reason.contains("HTTP 503", ignoreCase = true)',
+        'else -> null',
+    )) and "15L * 60L * 1000L" in CATALOG,
     "image search refreshes its query cursor while old frontier entries remain": all(x in CATALOG for x in (
         "IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20",
         'val refreshStateFile = File(root, "$kind-bootstrap-refresh-state-v1.json")',
