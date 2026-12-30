@@ -77,8 +77,8 @@ internal class ZypherIntroAudio {
         val twoPi = 2.0 * PI
         for (index in 0 until count) {
             val time = index.toDouble() / SAMPLE_RATE
-            val chordIndex = (time / 1.3).toInt().coerceIn(0, chords.lastIndex)
-            val chordPhase = (time % 1.3) / 1.3
+            val chordIndex = (time / 2.15).toInt().coerceIn(0, chords.lastIndex)
+            val chordPhase = (time % 2.15) / 2.15
             val padEnvelope = minOf(1.0, chordPhase / 0.22, (1.0 - chordPhase) / 0.28).coerceAtLeast(0.0)
             var sample = 0.0
             for (note in chords[chordIndex]) {
@@ -88,22 +88,22 @@ internal class ZypherIntroAudio {
             sample *= padEnvelope
             val bassEnvelope = kotlin.math.exp(-((time % 1.3) * 2.8))
             sample += sin(twoPi * (55.0 + 8.0 * sin(time * 1.2)) * time) * 0.13 * bassEnvelope
-            if (time in 0.55..4.85) {
-                val beat = ((time - 0.55) / 0.205).toInt()
-                val local = ((time - 0.55) % 0.205) / 0.205
-                val noteEnvelope = exp(-local * 5.2) * minOf(1.0, (time - 0.55) / 0.12)
+            if (time in 0.65..7.85) {
+                val beat = ((time - 0.65) / 0.30).toInt()
+                val local = ((time - 0.65) % 0.30) / 0.30
+                val noteEnvelope = exp(-local * 5.2) * minOf(1.0, (time - 0.65) / 0.18)
                 val frequency = arp[beat % arp.size]
                 sample += sin(twoPi * frequency * time) * 0.115 * noteEnvelope
                 sample += sin(twoPi * frequency * 2.01 * time) * 0.025 * noteEnvelope
             }
-            if (time in 1.45..4.35) {
-                val rise = (time - 1.45) / 2.9
+            if (time in 1.65..7.25) {
+                val rise = (time - 1.65) / 5.6
                 val frequency = 180.0 + 520.0 * rise * rise
                 val envelope = sin(PI * rise).coerceAtLeast(0.0)
                 sample += sin(twoPi * frequency * time) * 0.045 * envelope
             }
-            if (time >= 4.18) {
-                val impactTime = time - 4.18
+            if (time >= 7.25) {
+                val impactTime = time - 7.25
                 sample += sin(twoPi * (92.0 - 30.0 * minOf(1.0, impactTime * 2.0)) * time) *
                     0.19 * exp(-impactTime * 4.0)
                 val bellEnvelope = exp(-impactTime * 2.7)
@@ -111,7 +111,7 @@ internal class ZypherIntroAudio {
                 sample += sin(twoPi * 1760.0 * time) * 0.035 * bellEnvelope
             }
             val fadeIn = minOf(1.0, time / 0.22)
-            val fadeOut = minOf(1.0, (DURATION_SECONDS - time) / 0.42).coerceAtLeast(0.0)
+            val fadeOut = minOf(1.0, (DURATION_SECONDS - time) / 0.72).coerceAtLeast(0.0)
             val limited = tanh(sample * 1.45) * fadeIn * fadeOut
             output[index] = (limited * Short.MAX_VALUE).toInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
@@ -121,6 +121,6 @@ internal class ZypherIntroAudio {
 
     private companion object {
         const val SAMPLE_RATE = 44_100
-        const val DURATION_SECONDS = 5.2
+        const val DURATION_SECONDS = 8.6
     }
 }
