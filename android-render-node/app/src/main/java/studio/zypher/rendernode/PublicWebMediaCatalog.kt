@@ -1151,11 +1151,15 @@ internal object PublicWebMediaCatalog {
                 }
             } catch (error: Throwable) {
                 val message = (error.message ?: error.javaClass.simpleName).take(240)
-                errors += "$pageUrl: $message"
-                if (isTerminalHttpFailure(message)) {
-                    // Authentication/authorization and other permanent client errors
-                    // must not remain at the head of the durable frontier forever.
+                // Terminal source responses and pages beyond the bounded parser limit
+                // are not transient crawler failures. Mark them visited so one oversized
+                // or access-denied page cannot consume every later five-minute run.
+                val terminalSourcePage = isTerminalHttpFailure(message) ||
+                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
+                if (terminalSourcePage) {
                     visited += pageUrl
+                } else {
+                    errors += "$pageUrl: $message"
                 }
                 // A throttled page stays durable but is cooled down so other hosts can run.
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
