@@ -516,8 +516,13 @@ internal class AutonomousImageTrainingService : Service() {
                     imageMime = download.contentType
                     imageHttpMime = download.contentType
                     imageDownloadStatus = "downloaded"
-                    val archiveDetected = ImageDownloadPolicy.isArchiveResource(imageFinalUrl, imageHttpMime, "") ||
+                    // Extracted archive entries already live as local image files. Their provenance URL
+                    // intentionally retains the parent .zip URL, so URL-only detection here
+                    // would recursively feed each JPEG/PNG back into the archive extractor.
+                    val archiveDetected = ImageDownloadPolicy.shouldExtractArchive(
+                        localFilePath, imageFinalUrl, imageHttpMime, "",
                         hasArchiveSignature(temp)
+                    )
                     if (archiveDetected) {
                         val extracted = ArchiveImageExtractor.extract(
                             temp, tempDir, perFileLimit,
