@@ -81,7 +81,7 @@ internal class ZypherIntroView(context: Context, private val onFinished: () -> U
             paint.textSize = scale * 0.105f
             paint.color = bright
             paint.alpha = titleAlpha
-            canvas.drawText("ZYPHER", cx, cy + scale * 0.035f, paint)
+            canvas.drawText("ZAIpher", cx, cy + scale * 0.035f, paint)
             paint.textSize = scale * 0.022f
             paint.letterSpacingCompat()
             paint.color = violet
