@@ -209,6 +209,16 @@ checks = {
         "There is deliberately no cumulative run-wide byte allowance." in
             (APP / "UnifiedAutonomousTrainingCoordinator.kt").read_text(encoding="utf-8")
         and "Video-Downloadlimit für die gewählte Laufzeit erreicht" not in video,
+    "search template placeholder validation escapes both braces and cannot throw the DDG regex syntax error":
+        'Regex("""\\\\{[^}]+\\\\}""")' in catalog,
+    "image discovery has independent DDG, Bing, Google, Brave and Mojeek providers plus discovered SearXNG instances":
+        all(token in catalog for token in (
+            'SearchProvider("ddg-html"', 'SearchProvider("bing-html"',
+            'SearchProvider("google-html"', 'SearchProvider("brave-html"',
+            'SearchProvider("mojeek-html"', 'https://searx.space/data/instances.json',
+        )),
+    "Google search redirect URLs are unwrapped without trusting their destination":
+        '"redirect_url", "r", "u", "q"' in catalog and 'normalizePublicUrl(unwrapped)' in catalog,
     "image and video crawlers bootstrap from their own independent query profiles":
         'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
         and 'searchProfile = kind' in catalog
