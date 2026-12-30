@@ -939,16 +939,23 @@ internal object PublicWebMediaCatalog {
                     isDecorativeImageUrl(media.mediaUrl) ||
                     isVideoMediaUrl(media.mediaUrl) ||
                     media.mime.startsWith("video/", ignoreCase = true)
-                )) continue
+                )) {
+                    if (mediaTypeSkips.size < 100 && (isVideoMediaUrl(media.mediaUrl) || media.mime.startsWith("video/", ignoreCase = true))) {
+                        mediaTypeSkips += "${media.mediaUrl}: persistierter Video-Kandidat aus Bildkatalog entfernt"
+                    }
+                    continue
+                }
                 found[media.mediaUrl] = media
             }
         }
         var linksQueued = 0
         var pagesVisited = 0
+        var pagesScanned = 0
         var rateLimited = false
         var newCandidatesAdded = 0
         for (pageUrl in batch) {
             if (shouldStop()) break
+            pagesScanned++
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
                 if (mediaKind == "image" && policySkips.size < 100) policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"
                 visited += pageUrl
@@ -1012,7 +1019,7 @@ internal object PublicWebMediaCatalog {
         }
         val remaining = frontier.filter { it !in visited }.distinct()
         if (mediaKind == "image") {
-            pagesSinceBootstrap = (pagesSinceBootstrap + pagesVisited)
+            pagesSinceBootstrap = (pagesSinceBootstrap + pagesScanned)
                 .coerceAtMost(IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
             refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)
                 .put("lastBootstrapAttemptAtEpochMs", if (refreshBootstrap) System.currentTimeMillis() else refreshState.optLong("lastBootstrapAttemptAtEpochMs", 0L))
