@@ -109,11 +109,14 @@ internal class OnDeviceImageTrainingEngine(
         bitmap: Bitmap,
         epochs: Int = 12,
         onProgress: ((trainingSteps: Long, optimizerUpdates: Long, changedParameters: Int, parameterCount: Int) -> Unit)? = null,
-        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted },
+        pairedPrompt: String? = null
     ): Report {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) { "Ungültiges Bild." }
         require(epochs in 1..128) { "Epoch-Zahl außerhalb des sicheren Bereichs." }
-        return trainFeatures(extractFeatures(bitmap, shouldStop), epochs, onProgress, shouldStop)
+        val imageFeatures = extractFeatures(bitmap, shouldStop)
+        val pairedFeatures = pairedPrompt?.takeIf { it.isNotBlank() }?.let { combineImageAndPromptFeatures(imageFeatures, it) } ?: imageFeatures
+        return trainFeatures(pairedFeatures, epochs, onProgress, shouldStop)
     }
 
     /** Reuses the same existing 64-feature trainable model for non-image feature vectors. */
@@ -332,5 +335,23 @@ internal class OnDeviceImageTrainingEngine(
             initialize()
             false
         }
+    }
+}
+
+/** Fuses an image feature vector with a deterministic prompt embedding in the existing shared feature space. */
+internal fun combineImageAndPromptFeatures(imageFeatures: FloatArray, prompt: String): FloatArray {
+    require(imageFeatures.size == 64 && imageFeatures.all { it.isFinite() && it in -1f..1f })
+    val tokens = Regex("[\\p{L}\\p{N}_'-]{2,}").findAll(prompt.lowercase()).map { it.value }.toList()
+    require(tokens.isNotEmpty()) { "Prompt enthält keine verwertbaren Begriffe." }
+    val textFeatures = FloatArray(64)
+    tokens.forEach { token ->
+        val hash = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+        val index = (((hash[0].toInt() and 0xff) shl 8) or (hash[1].toInt() and 0xff)) % 64
+        val sign = if ((hash[2].toInt() and 1) == 0) 1f else -1f
+        textFeatures[index] += sign
+    }
+    val norm = sqrt(textFeatures.sumOf { it.toDouble() * it.toDouble() }).coerceAtLeast(1.0)
+    return FloatArray(64) { index ->
+        (imageFeatures[index] * 0.65f + (textFeatures[index] / norm.toFloat()) * 0.35f).coerceIn(-1f, 1f)
     }
 }
