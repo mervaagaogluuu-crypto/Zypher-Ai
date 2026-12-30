@@ -696,7 +696,6 @@ internal class AutonomousImageTrainingService : Service() {
                     }))
             }
                 candidates = emptyList()
-                if (discovery.bootstrapRequired) break
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
