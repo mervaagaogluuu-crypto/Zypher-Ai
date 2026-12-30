@@ -506,6 +506,12 @@ internal class AutonomousImageTrainingService : Service() {
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
                     publishNotification("Bild wird trainiert", force = true)
                     try {
+                        val pair = if (TextToImagePairMetadata.looksLikePairSource(page.optString("title"), page.optString("sourcePage"))) {
+                            TextToImagePairMetadata.fetchForImage(
+                                page.optString("sourcePage"), imageUrl,
+                                shouldStop = { stopRequested() }
+                            )
+                        } else null
                         val imageParameterSnapshot = engine.captureParameterSnapshot()
                         val trainingReport = engine.train(
                             bitmap,
@@ -524,8 +530,11 @@ internal class AutonomousImageTrainingService : Service() {
                                     .apply()
                                 publishNotification("Bildtraining · Schritt $steps")
                             },
-                            shouldStop = { stopRequested() }
+                            shouldStop = { stopRequested() },
+                            pairedPrompt = pair?.prompt
                         ).toJson()
+                        trainingReport.put("paired_text_image", pair != null)
+                        if (pair != null) trainingReport.put("paired_prompt_sha256", pair.promptSha256)
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
                         imageParameterCount = trainingReport.optInt("parameter_count", imageParameterCount)
@@ -575,6 +584,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("height", imageHeight)
                             .put("resolution", "${imageWidth}x${imageHeight}")
                             .put("featureSha256", trainingReport.optString("input_sha256"))
+                            .put("pairedTextImage", trainingReport.optBoolean("paired_text_image", false))
+                            .put("pairedPromptSha256", trainingReport.optString("paired_prompt_sha256"))
                             .put("training", trainingReport)
                             .put("outcome", "processed")
                         reports.put(source)
