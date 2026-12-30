@@ -270,6 +270,13 @@ def main() -> None:
         "Laufzeit: 5 Minuten",
     ), "duration selector exposes 5 minutes through 6 hours")
     require(ACTIVITY, (
+        'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
+        'report.optInt("archiveImagesExtracted", 0)',
+        'report.optInt("archiveImagesTrained", 0)',
+        'report.optString("checkpointFileSha256Before", "")',
+        'report.optString("checkpointFileSha256After", "")',
+    ), "compact image report exposes actual step delta, archive learning and checkpoint continuity")
+    require(ACTIVITY, (
         'addTrainingTab("research", "KI-Forschung")',
         'addTrainingTab("images", "Bilder lernen")',
         'addTrainingTab("video", "Video lernen")',
@@ -288,7 +295,7 @@ def main() -> None:
         '"lizenzpruefung_offen"',
         '"auflösung"',
         '"parameter_geaendert_max_pro_bild"',
-        'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
+        'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
         '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
         'image.getInt("current_image_download_percent", -1)',
     ), "minimal independent training page and separate worker reports")
