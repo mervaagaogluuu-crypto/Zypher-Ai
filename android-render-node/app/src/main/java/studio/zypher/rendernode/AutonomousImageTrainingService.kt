@@ -1089,7 +1089,12 @@ internal class AutonomousImageTrainingService : Service() {
             connection.inputStream.use { rawInput ->
                 val input = PushbackInputStream(rawInput, 8)
                 val signature = ByteArray(8)
-                val signatureCount = input.read(signature)
+                var signatureCount = 0
+                while (signatureCount < signature.size) {
+                    val count = input.read(signature, signatureCount, signature.size - signatureCount)
+                    if (count <= 0) break
+                    signatureCount += count
+                }
                 if (ImageDownloadPolicy.isArchiveSignature(signature, signatureCount)) {
                     throw SkippedImageException("Archivdatei anhand der Dateisignatur erkannt; kein einzelnes Rasterbild.")
                 }
