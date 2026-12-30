@@ -90,7 +90,7 @@ checks = {
         'discoverImages(filesDir, maxCandidates = 1,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
         'val download = downloadImage(' in IMAGE
-        and 'shouldStop = { stopRequested() }' in IMAGE
+        and 'shouldStop = { stopRequested() || deadlineReached() }' in IMAGE
         and 'if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'shouldStop = shouldStop' in IMAGE[IMAGE.index('private fun openPublicMediaConnection'):IMAGE.index('private fun downloadImage(')]
         and 'private fun downloadImage(' in IMAGE
