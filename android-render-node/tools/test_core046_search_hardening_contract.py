@@ -124,6 +124,8 @@ checks = {
         'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL',
         'if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0',
         'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)',
+        'pagesScanned++',
+        'pagesSinceBootstrap + pagesScanned',
     )) and "val refreshBootstrap = frontier.isEmpty()" in CATALOG,
     "image discovery excludes video elements and cached video records": all(x in CATALOG for x in (
         'Regex("(?is)<img\\\\b[^>]*>")',
@@ -132,6 +134,8 @@ checks = {
         'isVideoMediaUrl(media.mediaUrl)',
         'media.mime.startsWith("video/", ignoreCase = true)',
         'crawl.mediaTypeSkips',
+        'Bild-Medienfilter: <video>-Quelle aus Bildkandidaten ausgeschlossen',
+        'Bild-Medienfilter: Video-<source> aus Bildkandidaten ausgeschlossen',
     )) and 'Regex("(?is)<(?:img|source)\\\\b[^>]*>")' not in CATALOG,
     "image HTTP MIME is classified before body download instead of left as downloading": all(x in IMAGE for x in (
         'mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"',
@@ -141,6 +145,8 @@ checks = {
         "allDiscoveryMediaTypeSkips",
         '"discoveryMediaTypeSkips"',
         '"discoveryMediaTypeSkipCount"',
+        "initialBootstrapSearchHistoryCount",
+        'bootstrapHistory.length() - initialBootstrapSearchHistoryCount',
     )),
     "six-hour image runtime flows from the slider to the worker deadline without a five-minute cap": all(x in ACTIVITY for x in (
         "selectedMinutes = 5 + progress",
