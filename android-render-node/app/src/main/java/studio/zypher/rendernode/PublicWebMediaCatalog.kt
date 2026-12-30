@@ -1464,7 +1464,8 @@ internal object PublicWebMediaCatalog {
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
         return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
+            errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
+            policySkips.distinct(), mediaTypeSkips.distinct())
     }
 
     /** Retry transient Openverse server and transport failures without retiring the source. */
