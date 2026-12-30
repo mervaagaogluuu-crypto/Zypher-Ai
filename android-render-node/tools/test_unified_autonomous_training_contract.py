@@ -97,7 +97,7 @@ def main() -> None:
         "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
         "val download = downloadImage(",
         "shouldStop = { stopRequested() },",
-        "Manual cancellation immediately disconnects the active image request",
+        "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
         "val maxImage = maxImageBytes",
         "OnDeviceImageTrainingEngine",
         "temp.delete()",
@@ -132,7 +132,6 @@ def main() -> None:
         "fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }",
         "ImageDecoder.decodeBitmap(ImageDecoder.createSource(file))",
         "\"httpMimeType\", imageHttpMime)",
-        "Abbruch angefordert · aktuelles Bild wird vollständig abgeschlossen",
     ), "autonomous image worker")
     image_download = IMAGE[IMAGE.index("private fun downloadImageAttempt("):IMAGE.index("\n    private fun readText(", IMAGE.index("private fun downloadImageAttempt("))]
     retry_wrapper = IMAGE[IMAGE.index("private fun downloadImage("):IMAGE.index("private fun downloadImageAttempt(")]
