@@ -544,6 +544,7 @@ internal class AutonomousImageTrainingService : Service() {
                                 .put("imageinfo", JSONArray().put(entryInfo))
                         }
                         currentCandidates.addAll(index, archiveCandidates)
+                        totalCandidatesFound += archiveCandidates.size
                         reports.put(JSONObject()
                             .put("outcome", "archive_expanded")
                             .put("title", page.optString("title"))
@@ -816,8 +817,8 @@ internal class AutonomousImageTrainingService : Service() {
                 pendingForNextRun += currentCandidates[nextCandidateIndex - 1]
             }
             pendingForNextRun += currentCandidates.drop(nextCandidateIndex)
-            for (index in nextCandidateIndex until currentCandidates.size) {
-                val page = currentCandidates[index]
+            for (pendingIndex in nextCandidateIndex until currentCandidates.size) {
+                val page = currentCandidates[pendingIndex]
                 reports.put(JSONObject().put("outcome", "not_attempted")
                     .put("title", page.optString("title"))
                     .put("sourcePage", page.optString("sourcePage"))
@@ -1306,7 +1307,7 @@ internal class AutonomousImageTrainingService : Service() {
                 message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
             message.contains("badge-weiterleitung") || message.contains("dekorative bildquelle") -> "decorative_image"
             message.contains("bereits bekannt") -> "duplicate"
-            message.contains("archivdatei") || message.contains("archivcontainer") -> "unsupported_container"
+            message.contains("archivdatei") || message.contains("archivcontainer") || message.contains("archivformat") -> "unsupported_container"
             message.contains("überschreitet") || message.contains("datei-limit") -> "size_limit"
             message.contains("svg") || message.contains("tiff") || message.contains("icon") -> "unsupported_format"
             message.contains("mime") || message.contains("rasterbild") -> "unsupported_mime"
