@@ -510,11 +510,59 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun openverseDiscoveryDoesNotDependOnBlockedWikimediaApiEndpoints() {
-        val urls = PublicWebMediaCatalog.openverseApiSearchUrls()
-        assertTrue(urls.isNotEmpty())
-        assertTrue(urls.all { it.startsWith("https://api.openverse.org/v1/images/") })
+    fun institutionApiSeedsPrioritizeOnlyDocumentedPublicDomainAndCc0Sources() {
+        val urls = PublicWebMediaCatalog.institutionApiSearchUrls()
+        assertEquals(16, urls.size)
+        assertTrue(urls.take(16).any { PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(it) })
+        assertTrue(urls.take(16).any { PublicWebMediaCatalog.isArtInstituteApiSearchUrl(it) })
+        assertTrue(urls.all { it.startsWith("https://") })
+        assertFalse(urls.any { it.contains("api.openverse.org") })
         assertFalse(urls.any { it.contains("commons.wikimedia.org/w/api.php") })
+    }
+
+    @Test
+    fun clevelandApiAcceptsOnlyCc0RecordsWithImageAndPreservesRightsEvidence() {
+        val json = """
+            {"data":[
+              {"id":1,"title":"CC0 artwork","share_license_status":"CC0",
+               "url":"https://clevelandart.org/art/1",
+               "creators":[{"name":"Example Artist"}],
+               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/1/1_web.jpg"}}},
+              {"id":2,"title":"Copyrighted artwork","share_license_status":"Copyrighted",
+               "url":"https://clevelandart.org/art/2",
+               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/2/2_web.jpg"}}}
+            ]}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractClevelandOpenAccessMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("CC0 1.0", media.single().license)
+        assertEquals("https://creativecommons.org/publicdomain/zero/1.0/", media.single().licenseUrl)
+        assertEquals("Example Artist", media.single().creator)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun artInstituteApiAcceptsOnlyPublicDomainRecordsAndBuildsIiifImageUrl() {
+        val json = """
+            {"config":{"iiif_url":"https://www.artic.edu/iiif/2"},
+             "data":[
+              {"id":42,"title":"Public domain work","artist_title":"Example Artist",
+               "image_id":"12345678-abcd-1234-abcd-123456789012","is_public_domain":true},
+              {"id":43,"title":"Copyrighted work","image_id":"87654321-abcd-1234-abcd-123456789012",
+               "is_public_domain":false}
+             ]}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractArtInstitutePublicDomainMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("https://www.artic.edu/iiif/2/12345678-abcd-1234-abcd-123456789012/full/1686,/0/default.jpg",
+            media.single().mediaUrl)
+        assertEquals("https://www.artic.edu/artworks/42", media.single().pageUrl)
+        assertEquals("Public Domain", media.single().license)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+        assertTrue(PublicWebMediaCatalog.extractArtInstitutePublicDomainMedia(
+            json.replace("https://www.artic.edu/iiif/2", "https://attacker.example/iiif/2")).isEmpty())
     }
 
     @Test
