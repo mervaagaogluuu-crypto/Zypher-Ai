@@ -344,12 +344,16 @@ checks["compact image license and skip counters are derived from per-source outc
     '.put("lizenzpruefung_offen", imageLicenseReviewOpen)',
     '.put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts',
 ))
-checks["terminal and oversized source pages cannot monopolize the durable crawler frontier"] = all(token in catalog for token in (
-    "val terminalSourcePage = isTerminalHttpFailure(message)",
-    'message.contains("Webseite überschreitet das Größenlimit"',
-    "if (terminalSourcePage) {",
-    "visited += pageUrl",
-))
+checks["terminal source pages are skipped and oversized pages are parsed with a bounded prefix"] = (
+    "val terminalSourcePage = isTerminalHttpFailure(message)" in catalog
+    and 'message.contains("HTTP 403")' in catalog
+    and "Quellserver verweigert oder beendet den Abruf" in catalog
+    and "while (output.size() < MAX_PAGE_BYTES)" in catalog
+    and "val writable = minOf(count, MAX_PAGE_BYTES - output.size())" in catalog
+    and "if (writable < count) break" in catalog
+    and "output.size() + count > MAX_PAGE_BYTES" not in catalog
+)
+
 
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
