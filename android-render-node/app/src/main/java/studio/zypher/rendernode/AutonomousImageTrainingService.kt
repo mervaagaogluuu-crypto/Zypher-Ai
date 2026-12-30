@@ -58,7 +58,9 @@ internal class AutonomousImageTrainingService : Service() {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZypherAI:AutonomousImageLearning").apply {
             setReferenceCounted(false)
-            acquire(6L * 60L * 60L * 1000L + 60_000L)
+            // Keep the CPU awake until the selected deadline and any in-flight
+            // image finish/cleanup have completed. finally releases this lock.
+            acquire()
         }
     }
 
