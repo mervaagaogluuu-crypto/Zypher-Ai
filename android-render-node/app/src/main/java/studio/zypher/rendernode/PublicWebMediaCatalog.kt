@@ -333,6 +333,116 @@ internal object PublicWebMediaCatalog {
         }
     }
 
+
+    /**
+     * Direct, documented museum APIs with explicit per-item image-rights fields.
+     * Each endpoint is still subject to the same HTTPS, DNS-pinning and robots checks.
+     * Query volume is intentionally small and sequential.
+     */
+    internal fun institutionApiSearchUrls(): List<String> {
+        val topics = listOf(
+            "portrait", "landscape", "architecture", "botanical illustration",
+            "animals", "textiles pattern", "still life", "human figure"
+        )
+        val results = mutableListOf<String>()
+        for (topic in topics) {
+            val encoded = java.net.URLEncoder.encode(topic, "UTF-8")
+            results += "https://openaccess-api.clevelandart.org/api/artworks/?q=$encoded&cc0&has_image=1&limit=20&fields=id,title,share_license_status,creators,url,images"
+            results += "https://api.artic.edu/api/v1/artworks/search?q=$encoded&query%5Bterm%5D%5Bis_public_domain%5D=true&limit=20&fields=id,title,artist_title,image_id,is_public_domain"
+        }
+        return results
+    }
+
+    internal fun isClevelandOpenAccessApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("openaccess-api.clevelandart.org", true) &&
+            uri.path == "/api/artworks/" &&
+            uri.rawQuery.orEmpty().contains("cc0") &&
+            uri.rawQuery.orEmpty().contains("has_image=1")
+    }
+
+    internal fun isArtInstituteApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("api.artic.edu", true) &&
+            uri.path == "/api/v1/artworks/search" &&
+            uri.rawQuery.orEmpty().contains("is_public_domain")
+    }
+
+    /** Only records explicitly marked CC0 and carrying an image URL enter the catalog. */
+    internal fun extractClevelandOpenAccessMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val records = JSONObject(jsonText).optJSONArray("data") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                if (!item.optString("share_license_status").equals("CC0", true)) continue
+                val images = item.optJSONObject("images") ?: continue
+                val image = images.optJSONObject("web") ?: images.optJSONObject("print") ?: continue
+                val mediaUrl = image.optString("url")
+                val landing = item.optString("url")
+                if (!mediaUrl.startsWith("https://", true) ||
+                    !landing.startsWith("https://", true)) continue
+                val creators = item.optJSONArray("creators")
+                val creator = (0 until (creators?.length() ?: 0)).mapNotNull { i ->
+                    creators?.optJSONObject(i)?.let { it.optString("name").ifBlank { it.optString("description") } }
+                }.filter { it.isNotBlank() }.distinct().joinToString(", ")
+                result += PageMedia(
+                    pageUrl = landing,
+                    title = item.optString("title").ifBlank { "Cleveland Museum artwork " + item.optString("id") },
+                    creator = creator,
+                    license = "CC0 1.0",
+                    licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+                    copyrighted = "False",
+                    mediaUrl = mediaUrl,
+                    mime = "image/jpeg"
+                )
+            }
+            result
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** Only records explicitly flagged Public Domain by the Art Institute are accepted. */
+    internal fun extractArtInstitutePublicDomainMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val root = JSONObject(jsonText)
+            val config = root.optJSONObject("config") ?: JSONObject()
+            val iiifBase = config.optString("iiif_url")
+            val baseUri = runCatching { URI(iiifBase) }.getOrNull()
+            if (!baseUri?.scheme.equals("https", true) ||
+                !baseUri?.host.equals("www.artic.edu", true) ||
+                !baseUri?.path.orEmpty().startsWith("/iiif/2")) return emptyList()
+            val records = root.optJSONArray("data") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                if (!item.optBoolean("is_public_domain", false)) continue
+                val imageId = item.optString("image_id").trim()
+                if (imageId.isBlank() || imageId.contains('/') || imageId.contains("..")) continue
+                val id = item.optLong("id", 0L)
+                if (id <= 0L) continue
+                val mediaUrl = iiifBase.trimEnd('/') + "/" + imageId + "/full/1686,/0/default.jpg"
+                val title = item.optString("title").ifBlank { "Art Institute artwork $id" }
+                result += PageMedia(
+                    pageUrl = "https://www.artic.edu/artworks/$id",
+                    title = title,
+                    creator = item.optString("artist_title"),
+                    license = "Public Domain",
+                    licenseUrl = "https://creativecommons.org/publicdomain/mark/1.0/",
+                    copyrighted = "False",
+                    mediaUrl = mediaUrl,
+                    mime = "image/jpeg"
+                )
+            }
+            result
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     internal fun isOpenverseApiSearchUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
         return uri.scheme.equals("https", ignoreCase = true) &&
@@ -485,11 +595,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 6) {
-            // Reset the prior robots-blocked Wikimedia API frontier and put the new,
-            // robots-aware Openverse license-filtered searches first.
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 7) {
+            // Reset stale search-only candidates once and place institution APIs with
+            // item-level Public Domain/CC0 evidence at the front of the image frontier.
             // Preserve prior search history and provenance, but clear stale pending URLs.
-            state.put("imageDiscoveryProfileVersion", 6)
+            state.put("imageDiscoveryProfileVersion", 7)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -503,6 +613,9 @@ internal object PublicWebMediaCatalog {
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         val urls = linkedSetOf<String>()
+        // Institution APIs with item-level CC0/Public Domain evidence must lead the
+        // batch; a large stale search cache must never push them past maxUrls.
+        if (searchProfile == "images") institutionApiSearchUrls().forEach { urls += it }
         (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
         val providers = loadSearchProviders(state)
         discoverDirectorySearchProviders(state, providers, shouldStop)
@@ -567,12 +680,6 @@ internal object PublicWebMediaCatalog {
             if (q.length >= 8 && q !in seen && q !in pending) pending.addLast(q)
         }
         seeds.forEach(::enqueue)
-        if (searchProfile == "images") {
-            // Put API searches ahead of general web results. Commons provides per-file
-            // license metadata, avoiding the false assumption that a repository/page
-            // license automatically covers every embedded image.
-            openverseApiSearchUrls().forEach { urls += it }
-        }
         learned.forEach { enqueue(it); enqueue("$it open access"); enqueue("$it dataset implementation") }
         val modifiers = listOf("examples","dataset","technical report","source code","benchmark","tutorial","implementation","open access","case study","recent methods","method comparison","public collection")
         var ordinal = state.optLong("generatedQueryOrdinal", 0L).coerceAtLeast(0L)
@@ -1251,12 +1358,16 @@ internal object PublicWebMediaCatalog {
                     visited += pageUrl
                     continue
                 }
-                if (mediaKind == "image" && isOpenverseApiSearchUrl(pageUrl)) {
+                if (mediaKind == "image" &&
+                    (isClevelandOpenAccessApiSearchUrl(pageUrl) || isArtInstituteApiSearchUrl(pageUrl))) {
                     visited += pageUrl
                     pagesVisited++
-                    val apiItems = extractOpenverseApiMedia(html)
+                    val apiItems = when {
+                        isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
+                        else -> extractArtInstitutePublicDomainMedia(html)
+                    }
                     if (apiItems.isEmpty() && errors.size < 100) {
-                        errors += "$pageUrl: Openverse lieferte keine verwertbaren, strukturierten Bilddatensätze."
+                        errors += "$pageUrl: Institution lieferte keine passenden, explizit CC0/Public-Domain-freigegebenen Bilddatensätze."
                     }
                     for (item in apiItems) {
                         if (found.putIfAbsent(item.mediaUrl, item) == null) {
@@ -1889,6 +2000,9 @@ internal object PublicWebMediaCatalog {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", CONTACT_AGENT)
+                if (uri.host.equals("api.artic.edu", true)) {
+                    setRequestProperty("AIC-User-Agent", "ZAIpher AI (https://github.com/mervaagaogluuu-crypto/Zypher-Ai)")
+                }
                 setRequestProperty("Accept", "application/json,text/html,application/xhtml+xml,application/xml;q=0.9")
                 setRequestProperty("Accept-Encoding", "identity")
             }
