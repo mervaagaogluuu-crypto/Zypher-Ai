@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 
 /** Optional additive channel for genuine text-to-image training pairs. */
@@ -91,12 +90,11 @@ internal object TextToImagePairMetadata {
         if (!sourcePage.startsWith("https://", true)) return null
         var connection: HttpURLConnection? = null
         return try {
-            connection = URL(sourcePage).openConnection() as HttpURLConnection
-            connection.connectTimeout = 7_000
-            connection.readTimeout = 7_000
-            connection.instanceFollowRedirects = false
-            connection.setRequestProperty("User-Agent", "ZypherAI/1.39 (Android; public dataset pair discovery)")
-            connection.setRequestProperty("Accept", "text/html,application/ld+json,application/json")
+            connection = PublicWebMediaCatalog.openPublicConnection(
+                sourcePage, connectTimeoutMs = 2_500, readTimeoutMs = 2_500,
+                shouldStop = shouldStop,
+                requestHeaders = mapOf("Accept" to "text/html,application/ld+json,application/json")
+            )
             if (connection.responseCode !in 200..299) return null
             val output = StringBuilder()
             var total = 0
@@ -117,7 +115,7 @@ internal object TextToImagePairMetadata {
         } catch (_: Throwable) {
             null
         } finally {
-            connection?.disconnect()
+            connection?.let(PublicWebMediaCatalog::disconnectPublicConnection)
         }
     }
 }
