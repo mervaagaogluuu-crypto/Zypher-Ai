@@ -1588,8 +1588,52 @@ class MainActivity : Activity() {
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
                 ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
+            val providerStats = report.optJSONObject("searchProviderDiagnostics") ?: JSONObject()
+            val providerSummary = JSONArray().apply {
+                val keys = providerStats.keys()
+                while (keys.hasNext()) {
+                    val provider = keys.next()
+                    val stats = providerStats.optJSONObject(provider) ?: continue
+                    put(provider + ":a" + stats.optInt("attempts", 0) +
+                        "/r" + stats.optInt("results", 0) +
+                        "/ok" + stats.optInt("success", 0) +
+                        "/empty" + stats.optInt("empty", 0) +
+                        "/err" + stats.optInt("error", 0) +
+                        "/to" + stats.optInt("timeout", 0))
+                }
+            }
+            val rightsStats = report.optJSONObject("imageRightsApiDiagnostics") ?: JSONObject()
+            val rightsApiSummary = JSONObject()
+            var rightsSuccess = 0
+            var rightsEmpty = 0
+            var rightsFailed = 0
+            var rightsResults = 0
+            val rightsEndpoints = JSONArray()
+            val rightsKeys = rightsStats.keys()
+            while (rightsKeys.hasNext()) {
+                val endpoint = rightsKeys.next()
+                val stats = rightsStats.optJSONObject(endpoint) ?: continue
+                val endpointStatus = stats.optString("status", "unknown")
+                when (endpointStatus) {
+                    "success" -> rightsSuccess++
+                    "empty" -> rightsEmpty++
+                    "failed" -> rightsFailed++
+                }
+                rightsResults += stats.optInt("resultCount", 0)
+                if (rightsEndpoints.length() < 6) {
+                    val host = runCatching { java.net.URI(endpoint).host }.getOrNull().orEmpty()
+                    rightsEndpoints.put(host + ":" + endpointStatus +
+                        "(" + stats.optInt("resultCount", 0) + ")" +
+                        if (stats.optString("lastError").isNotBlank()) "!" else "")
+                }
+            }
+            rightsApiSummary.put("endpoints", rightsStats.length())
+                .put("success", rightsSuccess).put("empty", rightsEmpty)
+                .put("failed", rightsFailed).put("results", rightsResults)
+                .put("details", rightsEndpoints)
             val searchDiagnostics = if (isImage) JSONObject()
                 .put("anbieter", report.optString("bootstrapSource", ""))
+                .put("anbieter_statistik", providerSummary)
                 .put("suchanfrage", report.optString("bootstrapQuery", ""))
                 .put("start_urls", report.optInt("bootstrapResultCount", 0))
                 .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
@@ -1653,6 +1697,7 @@ class MainActivity : Activity() {
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
+                    .put("rechte_api", rightsApiSummary)
                     .put("entdeckungsfehler", JSONArray().apply {
                         val allErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
                         for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
