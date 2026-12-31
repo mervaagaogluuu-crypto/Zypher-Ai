@@ -1423,12 +1423,24 @@ internal object PublicWebMediaCatalog {
             for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
         }
         if (mediaKind == "image") {
+            // Re-open the rights-first API URLs once after this policy version ships.
+            // Older app versions may have marked those endpoints visited while their
+            // results were starved behind the legacy frontier.
+            val rightsFirstSources = imageLicenseFirstApiSearchUrls()
+            val policyVersionFile = File(root, "images-license-first-api-policy-version.txt")
+            val appliedPolicyVersion = runCatching {
+                policyVersionFile.readText(StandardCharsets.UTF_8).trim()
+            }.getOrDefault("")
+            if (appliedPolicyVersion != "2") {
+                visited.removeAll(rightsFirstSources.toSet())
+                writeAtomic(policyVersionFile, "2")
+            }
             // Old devices can carry a huge legacy frontier. Always process official
             // per-record rights APIs before those stale search hits, not only after
             // the 20-page refresh interval. This prevents a five-minute run from
             // spending its entire budget on pages with no machine-readable license.
             val rightsFirst = prioritizeUnvisitedLicenseFirstSources(
-                frontier.toList(), imageLicenseFirstApiSearchUrls(), visited
+                frontier.toList(), rightsFirstSources, visited
             )
             frontier.clear()
             frontier.addAll(rightsFirst)
