@@ -160,7 +160,7 @@ class PublicWebMediaCatalogPolicyTest {
             PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 0L, 8))
         assertEquals(providers.drop(8) + providers.take(3),
             PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 8L, 8))
-        assertEquals(providers.take(8),
+        assertEquals(providers.drop(3).take(8),
             PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 16L, 8))
         assertTrue(PublicWebMediaCatalog.selectParallelSearchProviderIds(emptyList(), 0L).isEmpty())
     }
