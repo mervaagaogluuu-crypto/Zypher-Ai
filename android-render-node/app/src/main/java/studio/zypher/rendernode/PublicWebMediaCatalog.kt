@@ -1171,7 +1171,15 @@ internal object PublicWebMediaCatalog {
                 setRequestProperty("User-Agent", CONTACT_AGENT)
                 setRequestProperty("Accept", "image/*,video/*,text/html,application/xhtml+xml,*/*;q=0.5")
                 setRequestProperty("Accept-Encoding", "identity")
-                requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                requestHeaders.forEach { (name, value) ->
+                    val isArtInstituteIdentity = name.equals("AIC-User-Agent", ignoreCase = true)
+                    if (!isArtInstituteIdentity ||
+                        uri.host.equals("www.artic.edu", ignoreCase = true) ||
+                        uri.host.equals("artic.edu", ignoreCase = true) ||
+                        uri.host.equals("api.artic.edu", ignoreCase = true)) {
+                        setRequestProperty(name, value)
+                    }
+                }
             }
             trackActiveConnection(connection)
             onConnection(connection)
