@@ -682,8 +682,12 @@ class MainActivity : Activity() {
                 val currentImagePercent = prefs.getInt("current_image_download_percent", -1)
                 val currentImageIndex = prefs.getInt("current_image_index", 0)
                 val currentImageTotal = prefs.getInt("current_image_total", 0)
+                val currentImageTrainingSteps = prefs.getLong("current_image_training_steps", 0L)
+                val currentImageChangedParameters = prefs.getInt("current_image_changed_parameters", 0)
+                val liveOptimizerUpdates = prefs.getLong("live_optimizer_updates", 0L)
+                val liveParameterCount = prefs.getInt("live_parameter_count", 0)
                 val currentImageLine = if (currentImageTitle.isNotBlank()) {
-                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus"
+                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus · Schritt $currentImageTrainingSteps · Optimizer-Updates: $liveOptimizerUpdates · Parameter geändert: $currentImageChangedParameters / $liveParameterCount"
                 } else {
                     "Aktuelles Bild: noch keines"
                 }
