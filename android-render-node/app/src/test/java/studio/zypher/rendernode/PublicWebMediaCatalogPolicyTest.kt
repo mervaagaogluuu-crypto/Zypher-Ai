@@ -214,6 +214,18 @@ class PublicWebMediaCatalogPolicyTest {
             deferLegacy = false
         )
         assertEquals(listOf(rightsFirst, legacy), resumedLegacy)
+
+        val cachedWithoutRights = legacy.copy(
+            pageUrl = "https://commons.wikimedia.org/wiki/File:Open.jpg",
+            mediaUrl = "https://upload.wikimedia.org/open.jpg"
+        )
+        assertEquals(rightsFirst, PublicWebMediaCatalog.mergeRightsFirstApiCandidate(
+            cachedWithoutRights, rightsFirst
+        ))
+        val incompleteApi = rightsFirst.copy(license = "", licenseUrl = "")
+        assertEquals(cachedWithoutRights, PublicWebMediaCatalog.mergeRightsFirstApiCandidate(
+            cachedWithoutRights, incompleteApi
+        ))
     }
 
     @Test
