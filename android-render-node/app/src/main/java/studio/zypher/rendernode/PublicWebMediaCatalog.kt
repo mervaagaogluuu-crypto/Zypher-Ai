@@ -1812,7 +1812,7 @@ internal object PublicWebMediaCatalog {
         val licenseMeta = meta(html, "license", "dc.rights", "rights", "og:license", "dc.rights.license", "dcterms.license")
             .ifBlank { wikimediaLicense.name }
         val licenseLink = extractLicenseLink(html).orEmpty().ifBlank { wikimediaLicense.url }
-        val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
+        val pageLicenseUrl = resolve(pageUrl, licenseLink).orEmpty()
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
         if (kind == "image") {
@@ -1821,9 +1821,11 @@ internal object PublicWebMediaCatalog {
             // leaking MP4/WebM files into the image catalog.
             for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
-                if (value.isNotBlank()) mediaUrls += value to null
+                val itemRights = extractImageElementRights(tag.value, value)
+                if (value.isNotBlank()) mediaUrls += value to itemRights
                 val srcset = attribute(tag.value, "srcset")
-                srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }.forEach { mediaUrls += it to null }
+                srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }
+                    .forEach { mediaUrls += it to itemRights }
             }
             // Record explicit <video> sources as media-type filters instead of
             // silently treating them as image candidates or attempting downloads.
@@ -1902,10 +1904,13 @@ internal object PublicWebMediaCatalog {
                 onRejected(mediaUrl, "robots.txt verbietet den Medienabruf")
                 return@mapNotNull null
             }
+            // Page-level license metadata is only attributable to a single-media page.
+            // On multi-image pages it must not be copied onto unrelated thumbnails.
+            val pageRights = pageLicenseEvidenceForMedia(mediaUrls.size, licenseMeta, pageLicenseUrl)
             val itemLicenseUrl = structuredMedia?.licenseUrl?.takeIf { it.isNotBlank() }?.let { resolve(pageUrl, it) }.orEmpty()
-                .ifBlank { licenseUrl }
+                .ifBlank { pageRights.url }
             val itemLicense = normalizeLicenseName(
-                structuredMedia?.license?.takeIf { it.isNotBlank() } ?: licenseMeta,
+                structuredMedia?.license?.takeIf { it.isNotBlank() } ?: pageRights.name,
                 itemLicenseUrl
             )
             val itemCreator = structuredMedia?.creator?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: creator
@@ -2041,6 +2046,26 @@ internal object PublicWebMediaCatalog {
 
     /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
     internal data class LicenseEvidence(val name: String = "", val url: String = "")
+
+    /** Read only rights explicitly attached to this exact image element. */
+    internal fun extractImageElementRights(tag: String, mediaUrl: String): StructuredMedia? {
+        if (mediaUrl.isBlank()) return null
+        fun first(vararg names: String): String = names.firstNotNullOfOrNull { name ->
+            attribute(tag, name).takeIf { it.isNotBlank() }
+        }.orEmpty()
+        return StructuredMedia(
+            mediaUrl = mediaUrl,
+            title = first("alt", "title"),
+            creator = first("data-creator", "data-author", "author"),
+            license = first("data-license", "license"),
+            licenseUrl = first("data-license-url", "license-url"),
+            copyrighted = first("data-copyrighted", "copyrighted")
+        )
+    }
+
+    /** Page-wide rights are not safely attributable when a page contains several media items. */
+    internal fun pageLicenseEvidenceForMedia(mediaCount: Int, license: String, licenseUrl: String): LicenseEvidence =
+        if (mediaCount == 1) LicenseEvidence(license, licenseUrl) else LicenseEvidence()
 
     /**
      * Extract the explicit license shown in Wikimedia Commons' machine-readable
