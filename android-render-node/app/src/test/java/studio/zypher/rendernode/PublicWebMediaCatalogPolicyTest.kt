@@ -56,11 +56,11 @@ class PublicWebMediaCatalogPolicyTest {
         urls.forEach { url ->
             assertTrue(PublicWebMediaCatalog.isOpenverseApiSearchUrl(url))
             val decoded = java.net.URLDecoder.decode(url, "UTF-8")
-            assertTrue(decoded.contains("license=cc0,by,pdm"))
+            assertTrue(decoded.contains("license=cc0,by,by-sa,pdm"))
             assertTrue(decoded.contains("license_type=commercial,modification"))
             assertTrue(decoded.contains("mature=false"))
         }
-        assertFalse(urls.any { java.net.URLDecoder.decode(it, "UTF-8").contains("license=by-sa") })
+        assertTrue(urls.all { java.net.URLDecoder.decode(it, "UTF-8").contains("license=cc0,by,by-sa,pdm") })
         assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
             "https://api.openverse.org/v1/images/?q=cat"))
         assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
@@ -97,7 +97,7 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun openverseParserDoesNotTreatShareAlikeOrNonCommercialRecordsAsCleared() {
+    fun openverseParserAcceptsShareAlikeAndRejectsNonCommercialRecords() {
         val json = """
             {"results":[
               {"id":"sa","title":"Share alike","url":"https://images.example.org/sa.jpg",
