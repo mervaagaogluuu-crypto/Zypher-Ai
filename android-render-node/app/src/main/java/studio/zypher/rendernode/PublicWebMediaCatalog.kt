@@ -328,7 +328,7 @@ internal object PublicWebMediaCatalog {
         return topics.map { query ->
             "https://api.openverse.org/v1/images/?q=" +
                 java.net.URLEncoder.encode(query, "UTF-8") +
-                "&license=cc0%2Cby%2Cpdm&license_type=commercial%2Cmodification" +
+                "&license=cc0%2Cby%2Cby-sa%2Cpdm&license_type=commercial%2Cmodification" +
                 "&mature=false&filter_dead=true&page_size=20"
         }
     }
