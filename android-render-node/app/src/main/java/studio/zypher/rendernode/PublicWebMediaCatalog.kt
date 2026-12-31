@@ -780,7 +780,7 @@ internal object PublicWebMediaCatalog {
                     var searchUrl = ""
                     try {
                         searchUrl = expandSearchTemplate(provider.template, query)
-                        val html = fetchText(searchUrl, shouldStop = shouldStop)
+                        val html = fetchText(searchUrl, shouldStop = { shouldStop() || Thread.currentThread().isInterrupted })
                             ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
                         SearchAttempt(provider, searchUrl, html,
                             extractSearchResultUrls(html, searchUrl), "")
