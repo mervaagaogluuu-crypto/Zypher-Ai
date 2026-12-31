@@ -16,6 +16,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.Callable
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 import java.nio.charset.StandardCharsets
@@ -137,6 +139,30 @@ internal object PublicWebMediaCatalog {
      * Each worker owns its own query cursor, engine history and durable result cache.
      */
     private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
+    private data class SearchAttempt(
+        val provider: SearchProvider,
+        val searchUrl: String,
+        val html: String,
+        val urls: List<String>,
+        val error: String
+    )
+
+    private const val MAX_PARALLEL_SEARCH_PROVIDERS = 8
+    private const val SEARCH_PROVIDER_BATCH_TIMEOUT_MS = 20_000L
+    private val searchExecutor = Executors.newFixedThreadPool(MAX_PARALLEL_SEARCH_PROVIDERS) { task ->
+        Thread(task, "ZAIpher-SearchProvider").apply { isDaemon = true }
+    }
+
+    internal fun selectParallelSearchProviderIds(
+        providerIds: List<String>,
+        cursor: Long,
+        maxParallel: Int = MAX_PARALLEL_SEARCH_PROVIDERS
+    ): List<String> {
+        if (providerIds.isEmpty()) return emptyList()
+        val count = minOf(providerIds.size, maxParallel.coerceAtLeast(1))
+        val start = (cursor.coerceAtLeast(0L) % providerIds.size).toInt()
+        return (0 until count).map { providerIds[(start + it) % providerIds.size] }
+    }
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
     private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
@@ -184,7 +210,12 @@ internal object PublicWebMediaCatalog {
         SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50"),
         SearchProvider("google-html", "https://www.google.com/search?q={searchTerms}&num=50"),
         SearchProvider("brave-html", "https://search.brave.com/search?q={searchTerms}&source=web"),
-        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}")
+        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}"),
+        SearchProvider("yahoo-html", "https://search.yahoo.com/search?p={searchTerms}"),
+        SearchProvider("ecosia-html", "https://www.ecosia.org/search?q={searchTerms}"),
+        SearchProvider("qwant-html", "https://www.qwant.com/?q={searchTerms}&t=web"),
+        SearchProvider("startpage-html", "https://www.startpage.com/sp/search?query={searchTerms}"),
+        SearchProvider("yandex-html", "https://yandex.com/search/?text={searchTerms}")
     )
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
         // Built-in providers must stay ahead of directory-discovered SearXNG hosts.
@@ -721,8 +752,6 @@ internal object PublicWebMediaCatalog {
             val now = System.currentTimeMillis()
             val eligible = providers.filter { cooldowns.optLong(it.id, 0L) <= now }
             if (eligible.isEmpty()) {
-                // A provider cooldown is not a run quota. Wait cancellably for the
-                // earliest retry window or the user's selected deadline.
                 val retryAt = providers.minOfOrNull { cooldowns.optLong(it.id, now) } ?: now + 1_000L
                 val pause = (retryAt - now).coerceIn(250L, 5_000L)
                 try {
@@ -733,35 +762,88 @@ internal object PublicWebMediaCatalog {
                 }
                 continue
             }
+
             val query = pending.removeFirst()
             if (!seen.add(query)) { save(); continue }
-            val provider = eligible[(cursor % eligible.size).toInt()]
-            val providerId = provider.id
+
+            // Query several independent indexes at once. The rotating window means
+            // every eligible provider gets a turn, including directory-discovered
+            // SearXNG instances, without opening an unbounded number of sockets.
+            val batchIds = selectParallelSearchProviderIds(
+                eligible.map { it.id }, cursor, MAX_PARALLEL_SEARCH_PROVIDERS
+            )
+            val batch = batchIds.mapNotNull { id -> eligible.firstOrNull { it.id == id } }
             lastQuery = query
-            lastProvider = providerId
-            try {
-                val searchUrl = expandSearchTemplate(provider.template, query)
-                val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
-                discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
-                val queryResults = extractSearchResultUrls(html, searchUrl)
-                queryResults.forEach { urls += it }
-                if (queryResults.isEmpty()) {
-                    failure = "$providerId: Suchanbieter lieferte 0 extrahierbare Ergebnislinks."
-                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
-                        .put("timestampEpochMs", now).put("status", "empty").put("error", failure))
-                } else {
-                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
-                        .put("timestampEpochMs", now).put("status", "success"))
-                    failure = ""
+            lastProvider = batch.joinToString(",") { it.id }
+            val tasks = batch.map { provider ->
+                Callable {
+                    var searchUrl = ""
+                    try {
+                        searchUrl = expandSearchTemplate(provider.template, query)
+                        val html = fetchText(searchUrl, shouldStop = shouldStop)
+                            ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
+                        SearchAttempt(provider, searchUrl, html,
+                            extractSearchResultUrls(html, searchUrl), "")
+                    } catch (error: Throwable) {
+                        if (error is InterruptedException) Thread.currentThread().interrupt()
+                        SearchAttempt(provider, searchUrl, "", emptyList(),
+                            error.message ?: error.javaClass.simpleName)
+                    }
                 }
-            } catch (error: Throwable) {
-                if (error is InterruptedException || shouldStop()) { seen.remove(query); pending.addFirst(query); break }
-                failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
-                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
-                    .put("timestampEpochMs", now).put("status", "error").put("error", failure))
-                searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }
             }
-            cursor++
+
+            val futures = try {
+                searchExecutor.invokeAll(tasks, SEARCH_PROVIDER_BATCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                seen.remove(query)
+                pending.addFirst(query)
+                save()
+                break
+            }
+
+            var batchResultCount = 0
+            var batchSuccessCount = 0
+            for (index in futures.indices) {
+                val provider = batch[index]
+                val future = futures[index]
+                if (shouldStop()) break
+                if (future.isCancelled) {
+                    val error = "Suchanfrage nach " + (SEARCH_PROVIDER_BATCH_TIMEOUT_MS / 1000) + "s abgebrochen."
+                    failure = provider.id + ": " + error
+                    history.put(JSONObject().put("query", query).put("provider", provider.id)
+                        .put("resultCount", 0).put("timestampEpochMs", now)
+                        .put("status", "timeout").put("error", failure))
+                    cooldowns.put(provider.id, System.currentTimeMillis() + 60_000L)
+                    continue
+                }
+                val attempt = runCatching { future.get() }.getOrElse {
+                    SearchAttempt(provider, "", "", emptyList(), it.message ?: "Suchanbieter fehlgeschlagen.")
+                }
+                if (attempt.error.isNotBlank()) {
+                    failure = (provider.id + ": " + attempt.error).take(220)
+                    history.put(JSONObject().put("query", query).put("provider", provider.id)
+                        .put("resultCount", 0).put("timestampEpochMs", now)
+                        .put("status", "error").put("error", failure))
+                    searchProviderCooldownMs(failure)?.let {
+                        cooldowns.put(provider.id, System.currentTimeMillis() + it)
+                    }
+                    continue
+                }
+                discoverOpenSearchProviders(attempt.html, attempt.searchUrl, providers, shouldStop)
+                attempt.urls.forEach { urls += it }
+                batchResultCount += attempt.urls.size
+                batchSuccessCount++
+                history.put(JSONObject().put("query", query).put("provider", provider.id)
+                    .put("resultCount", attempt.urls.size).put("timestampEpochMs", now)
+                    .put("status", if (attempt.urls.isEmpty()) "empty" else "success"))
+            }
+            cursor += batch.size
+            if (batchResultCount == 0 && batchSuccessCount == 0) {
+                failure = failure.ifBlank { "Alle Suchanbieter dieses parallelen Suchlaufs sind fehlgeschlagen." }
+            } else {
+                failure = ""
+            }
             save()
         }
         if (urls.isEmpty()) {
