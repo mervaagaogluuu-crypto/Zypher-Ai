@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.VideoView
@@ -17,7 +16,8 @@ import android.widget.VideoView
  *
  * The MP4 is packaged in res/raw, so playback has no network or external-file dependency.
  * Tapping the intro skips directly to the dashboard. Completion and decoder failures
- * also leave the intro safely, with a timeout as a final fallback.
+ * also leave the intro safely. The fallback timeout is based on the actual video duration
+ * so longer intro clips are not cut off by a fixed short timeout.
  */
 internal class ZypherIntroView(
     context: Context,
@@ -42,6 +42,14 @@ internal class ZypherIntroView(
         videoView.setOnPreparedListener { player: MediaPlayer ->
             player.isLooping = false
             player.setVolume(1f, 1f)
+
+            // Replace the startup fallback with a duration-aware playback fallback.
+            mainHandler.removeCallbacks(playbackTimeout)
+            val durationMs = player.duration.takeIf { it > 0 }?.toLong()
+            val timeoutMs = durationMs?.plus(PLAYBACK_COMPLETION_GRACE_MS)
+                ?: UNKNOWN_DURATION_TIMEOUT_MS
+            mainHandler.postDelayed(playbackTimeout, timeoutMs)
+
             if (!finished) videoView.start()
         }
         videoView.setOnCompletionListener {
@@ -63,8 +71,9 @@ internal class ZypherIntroView(
             )
         )
 
-        mainHandler.postDelayed(playbackTimeout, PLAYBACK_TIMEOUT_MS)
-        val videoUri = Uri.parse("android.resource://$packageName/${R.raw.zaipher_intro}")
+        // Protect against a decoder that never reports onPrepared.
+        mainHandler.postDelayed(playbackTimeout, STARTUP_TIMEOUT_MS)
+        val videoUri = Uri.parse("android.resource://${context.packageName}/${R.raw.zaipher_intro}")
         videoView.setVideoURI(videoUri)
     }
 
@@ -84,6 +93,8 @@ internal class ZypherIntroView(
 
     private companion object {
         const val TAG = "ZAIpherIntro"
-        const val PLAYBACK_TIMEOUT_MS = 15_000L
+        const val STARTUP_TIMEOUT_MS = 20_000L
+        const val PLAYBACK_COMPLETION_GRACE_MS = 10_000L
+        const val UNKNOWN_DURATION_TIMEOUT_MS = 60_000L
     }
 }
