@@ -1760,10 +1760,30 @@ class MainActivity : Activity() {
                     encoded = compactPayload.toString()
                 }
                 if (encoded.length > 2400) {
-                    // Last-resort compact fallback preserves every core learning metric
-                    // and the 2,400-character copy contract, dropping only verbose diagnostics.
-                    compactPayload.remove("bilddiagnose")
-                    compactPayload.put("suchdiagnose", JSONObject.NULL)
+                    // Preserve actionable discovery and rights diagnostics even when the
+                    // full report exceeds the clipboard contract. Keep only compact counters.
+                    val compactProviders = JSONArray()
+                    for (index in 0 until minOf(providerSummary.length(), 3)) {
+                        compactProviders.put(providerSummary.optString(index).take(72))
+                    }
+                    val compactSearch = JSONObject()
+                        .put("anbieter", report.optString("bootstrapSource").take(48))
+                        .put("anbieter_statistik", compactProviders)
+                        .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
+                        .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
+                        .put("neue_links", report.optInt("discoveryLinksQueued", 0))
+                        .put("fehler_gesamt", report.optInt("discoveryErrorCount", 0))
+                    compactPayload.put("suchdiagnose", compactSearch)
+                    compactPayload.put("bilddiagnose", JSONObject()
+                        .put("rechte_api", JSONObject()
+                            .put("endpoints", rightsStats.length())
+                            .put("success", rightsSuccess)
+                            .put("empty", rightsEmpty)
+                            .put("failed", rightsFailed)
+                            .put("results", rightsResults))
+                        .put("lizenzpruefung_offen", imageLicenseReviewOpen)
+                        .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
+                        .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length())))
                     encoded = compactPayload.toString()
                 }
                 return encoded.take(2400)
