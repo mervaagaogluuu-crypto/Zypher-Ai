@@ -1557,12 +1557,11 @@ internal object PublicWebMediaCatalog {
                 // Terminal source responses and pages beyond the bounded parser limit
                 // are not transient crawler failures. Mark them visited so one oversized
                 // or access-denied page cannot consume every later five-minute run.
-                // Openverse has had intermittent 5xx/timeouts. These are transient
-                // service failures, not terminal source exclusions: retain the URL,
-                // report the error and retry after a bounded cooldown.
-                val openverseCooldownMs = if (isOpenverseApiSearchUrl(pageUrl)) {
-                    openverseTransientCooldownMs(message)
-                } else null
+                // Official image-rights APIs can time out independently. A slow
+                // institution must not remain at the head of the rights-first frontier
+                // and starve every other registry for the rest of a short on-device run.
+                // Keep transient failures retryable, but cool down this exact endpoint.
+                val imageApiCooldownMs = imageApiTransientCooldownMs(pageUrl, message)
                 val terminalSourcePage = isTerminalHttpFailure(message) ||
                     message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
                 if (terminalSourcePage) {
@@ -1576,10 +1575,11 @@ internal object PublicWebMediaCatalog {
                 } else {
                     errors += "$pageUrl: $message"
                 }
-                // A throttled page stays durable but is cooled down so other hosts can run.
-                if (openverseCooldownMs != null) {
+                // A throttled or timed-out image API stays durable but moves behind
+                // other eligible rights registries until its bounded retry window ends.
+                if (imageApiCooldownMs != null) {
                     rateLimited = true
-                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + openverseCooldownMs)
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + imageApiCooldownMs)
                     continue
                 }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
@@ -1609,14 +1609,25 @@ internal object PublicWebMediaCatalog {
             policySkips.distinct(), mediaTypeSkips.distinct())
     }
 
-    /** Retry transient Openverse server and transport failures without retiring the source. */
-    internal fun openverseTransientCooldownMs(message: String): Long? {
+    /** Retry transient Openverse and institutional image-rights API failures without retiring them. */
+    internal fun imageApiTransientCooldownMs(rawUrl: String, message: String): Long? {
+        val isImageApi = isOpenverseApiSearchUrl(rawUrl) ||
+            isClevelandOpenAccessApiSearchUrl(rawUrl) ||
+            isArtInstituteApiSearchUrl(rawUrl)
+        if (!isImageApi) return null
         val transient = Regex(
-            "HTTP 5(?!03)\\d\\d|timed out|timeout|stream was reset",
+            "HTTP 5\\d\\d|timed out|timeout|stream was reset",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(message)
         return if (transient) 5L * 60L * 1000L else null
     }
+
+    /** Backward-compatible focused helper retained for existing policy tests. */
+    internal fun openverseTransientCooldownMs(message: String): Long? =
+        imageApiTransientCooldownMs(
+            "https://api.openverse.org/v1/images/?license=cc0&license_type=commercial",
+            message
+        )
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
         val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
