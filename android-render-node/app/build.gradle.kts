@@ -90,4 +90,7 @@ dependencies {
     implementation("com.facebook.soloader:nativeloader:0.10.5")
     implementation("androidx.core:core:1.15.0")
     implementation("androidx.core:core-ktx:1.15.0")
+    // Media3 ExoPlayer provides reliable MP4 video-surface rendering on modern Android devices.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
 }

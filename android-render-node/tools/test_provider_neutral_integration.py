@@ -52,7 +52,7 @@ checks = {
         and "index.commoncrawl.org" not in catalog and "url=%2A%2F%2A" not in catalog,
     "image and video discovery use independent thematic query profiles":
         'public-web-bootstrap-$searchProfile-state.json' in catalog
-        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'searchProfile = kind' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog
         and "loadResearchBootstrapSeeds(filesDir)" not in catalog
@@ -201,8 +201,12 @@ checks = {
             'Optimizer-Updates: $imageOptimizerUpdates',
             'Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount',
         )),
-    "image and video limits are per-file and scale from 100 MiB to 2 GiB":
-        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))" in image
+    "image and video limits are independent per-file policies":
+        "ImageDownloadPolicy.perFileLimitBytes(duration)" in image
+        and "MIN_PER_FILE_BYTES = 500_000_000L" in
+            (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
+        and "MAX_PER_FILE_BYTES = 4_000_000_000L" in
+            (APP / "ImageDownloadPolicy.kt").read_text(encoding="utf-8")
         and "fiveMinuteBytes = 100L * 1024L * 1024L" in video
         and "2L * 1024L * 1024L * 1024L" in video,
     "no cumulative run-wide media download budget blocks further files":
@@ -222,7 +226,7 @@ checks = {
     "image and video crawlers bootstrap from their own independent query profiles":
         'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
         and 'searchProfile = kind' in catalog
-        and '"images" -> listOf(' in catalog and '"videos" -> listOf(' in catalog
+        and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
     "image search refreshes periodically while persisted frontier remains":
         'IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20' in catalog
@@ -307,6 +311,57 @@ checks = {
         and "pinnedHttpsAdapterConnectsToPinnedIpAndVerifiesOriginalHostname" in
             (ROOT / "app/src/test/java/studio/zypher/rendernode/PublicWebMediaCatalogPolicyTest.kt").read_text(encoding="utf-8"),
 }
+
+checks["image worker continues after an isolated HTTP 429"] = (
+    "if (discovery.bootstrapRequired) break" not in image
+    and "discovery.bootstrapRequired || discovery.rateLimited) break" not in image
+    and "if (discovery.rateLimited) {" not in image
+    and "discovery.bootstrapRequired) {" in image
+    and "fun waitForDiscoveryRetry(delayMs: Long): Boolean" in image
+)
+
+checks["image runtime expiry stops discovery/download, completes the run and queues interrupted candidates"] = (
+    image.count("shouldStop = { stopRequested() || deadlineReached() }") >= 3
+    and "val deadlineWatcher = Thread({" in image
+    and "PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)" in image
+    and "retryCurrentCandidateAtDeadline = true" in image
+    and 'putString("pending_image_candidates"' in image
+    and 'completionReason == "time_limit_reached" -> "completed"' in image
+    and 'if (shouldStop()) throw InterruptedException("Bilddownload durch manuellen Abbruch sofort beendet.")' in image
+)
+checks["image failure reports preserve durable parameter diagnostics"] = (
+    '.put("parameterCount", imageParameterCount)' in image
+    and '.put("changedParametersMaxPerImage", maxChangedParameters)' in image
+    and 'imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }' in image
+)
+
+checks["pending image candidates are resumed before any new discovery request"] = (
+    "if (savedPendingCandidates.isEmpty())" in image
+    and "var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates" in image
+    and image.index("if (savedPendingCandidates.isEmpty())") < image.index("var candidates = if (savedPendingCandidates.isNotEmpty())")
+)
+checks["compact image license and skip counters are derived from per-source outcomes"] = all(token in activity for token in (
+    "val imageLicenseReviewOpen = imageOutcomeItems.count",
+    'it.optString("skipCategory") == "license_review_open"',
+    "val imageTrainingEligibleSources = imageOutcomeItems.count",
+    "val imageSkipReasonCounts = JSONObject()",
+    '.put("lizenzpruefung_offen", imageLicenseReviewOpen)',
+    '.put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts',
+))
+checks["terminal source pages are skipped and oversized pages are parsed with a bounded prefix"] = (
+    "val terminalSourcePage = isTerminalHttpFailure(message)" in catalog
+    and 'message.contains("HTTP 403")' in catalog
+    and "Quellserver verweigert oder beendet den Abruf" in catalog
+    and "while (output.size() < MAX_PAGE_BYTES)" in catalog
+    and "val writable = minOf(count, MAX_PAGE_BYTES - output.size())" in catalog
+    and "if (writable < count) break" in catalog
+    and "output.size() + count > MAX_PAGE_BYTES" not in catalog
+)
+checks["public page fetch retries one transient socket timeout"] = (
+    "var timeoutRetries = 0" in catalog
+    and "if (timeoutRetries >= 1 || shouldStop()) throw error" in catalog
+)
+
 
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():

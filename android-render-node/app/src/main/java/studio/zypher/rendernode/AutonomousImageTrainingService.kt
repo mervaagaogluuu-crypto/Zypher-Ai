@@ -19,13 +19,15 @@ import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.PushbackInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Autonomous public-web image ingestion with provenance-only license metadata and on-device prototype training. */
+/** Autonomous public-web image ingestion with fail-closed license review and on-device prototype training. */
 internal class AutonomousImageTrainingService : Service() {
     private data class ImageDownloadResult(
         val httpStatus: Int,
@@ -121,6 +123,27 @@ internal class AutonomousImageTrainingService : Service() {
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
+        fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
+        val workerThread = Thread.currentThread()
+        // Enforce the selected runtime even if a remote server stalls during a blocking read.
+        // At the deadline, close only this worker's active public requests; the normal
+        // deadline path then records the current source for the next run.
+        val deadlineWatcher = Thread({
+            while (active && !stopRequested() && !deadlineReached()) {
+                try {
+                    Thread.sleep((deadline - android.os.SystemClock.elapsedRealtime()).coerceIn(1L, 250L))
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            if (active && !stopRequested() && deadlineReached()) {
+                activeConnection?.disconnect()
+                PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)
+            }
+        }, "ZypherImageDeadline")
+        deadlineWatcher.isDaemon = true
+        deadlineWatcher.start()
+        var retryCurrentCandidateAtDeadline = false
         var processed = 0
         var skipped = 0
         var failures = 0
@@ -131,10 +154,20 @@ internal class AutonomousImageTrainingService : Service() {
         var maxChangedParameters = 0
         var trainingEligibleSources = 0
         var licenseReviewOpen = 0
+        var licenseRestrictedSources = 0
+        var archiveFilesDownloaded = 0
+        var archiveEntriesInspected = 0
+        var archiveEntriesSkipped = 0
+        var archiveImagesExtracted = 0
+        var archiveImagesTrained = 0
+        var archiveExpandedBytes = 0L
+        val archiveSkipReasons = linkedMapOf<String, Int>()
         var totalLossBefore = 0.0
         var totalLossAfter = 0.0
         var allCheckpointReloadsVerified = true
         var latestModelHash = ""
+        var initialTrainingSteps = 0L
+        var initialCheckpointFileSha256 = ""
         val reports = JSONArray()
         val tempDir = File(cacheDir, "zypher-image-ingestion").apply { mkdirs() }
         try {
@@ -177,7 +210,17 @@ internal class AutonomousImageTrainingService : Service() {
                 "Bildtraining pausiert: weniger als 64 MB Speicherreserve plus 20 MB Downloadplatz."
             }
             val engine = OnDeviceImageTrainingEngine(File(filesDir, "zypher-training/image-model"))
+            // Report the durable checkpoint state even when this run learns zero images.
+            // A zero-step run must not rewrite the model's real lifetime counter as zero.
+            initialTrainingSteps = engine.totalTrainingSteps
+            totalTrainingSteps = engine.totalTrainingSteps
+            totalOptimizerUpdates = engine.totalOptimizerUpdates
+            imageParameterCount = engine.captureParameterSnapshot().size
+            val imageCheckpointFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
+            initialCheckpointFileSha256 = if (imageCheckpointFile.isFile) sha256(imageCheckpointFile) else ""
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
+            val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
+            val permanentlyUnavailableImageUrls = prefs.getStringSet("permanently_unavailable_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
             val initialBootstrapSearchHistoryCount = runCatching {
                 val state = JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
@@ -191,11 +234,29 @@ internal class AutonomousImageTrainingService : Service() {
                 return info?.optString("thumburl").orEmpty().ifBlank { info?.optString("url").orEmpty() }
                     .ifBlank { page.optString("sourcePage") }
             }
-            val attemptedUrls = seen.toMutableSet()
-            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
-                excludedMediaUrls = attemptedUrls,
-                shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
-            var candidates = discovery.candidates
+            val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
+            val savedPendingCandidates = runCatching {
+                val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
+                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
+            }.getOrDefault(emptyList())
+            // Resume durable candidates before spending any of this run's budget on discovery.
+            // A pending interrupted source always has priority over fresh search results.
+            var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
+                if (savedPendingCandidates.isEmpty()) {
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                        excludedMediaUrls = attemptedUrls,
+                        shouldStop = { stopRequested() || deadlineReached() })
+                } else {
+                    PublicWebMediaCatalog.Discovery(
+                        candidates = emptyList(), pagesVisited = 0, linksQueued = 0,
+                        remainingFrontier = 0, errors = emptyList(),
+                        bootstrapRequired = false, rateLimited = false
+                    )
+                }
+            var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates
+            prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                candidates.forEach { put(it) }
+            }.toString()).apply()
             var totalCandidatesFound = candidates.size
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
@@ -220,34 +281,37 @@ internal class AutonomousImageTrainingService : Service() {
             while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
                 if (candidates.isEmpty()) {
-                    if (discovery.rateLimited) {
-                        if (!waitForDiscoveryRetry(30_000L)) break
-                    } else if (discovery.bootstrapRequired) {
-                        // An empty/temporarily unavailable search bootstrap is not
-                        // permission to end a six-hour run after its first failed query.
+                    if (discovery.bootstrapRequired) {
+                        // Wait only when no eligible source page remains. A rate-limited
+                        // page is already persisted in cooldown; immediately try the next
+                        // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
                         excludedMediaUrls = attemptedUrls,
-                        shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline })
+                        shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
                     candidates = discovery.candidates
+                    prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                        candidates.forEach { put(it) }
+                    }.toString()).apply()
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
                     totalDiscoveryLinks += discovery.linksQueued
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
-                    if (candidates.isEmpty() && (discovery.bootstrapRequired || discovery.rateLimited)) {
-                        val retryDelay = if (discovery.rateLimited) 30_000L else 5_000L
-                        if (!waitForDiscoveryRetry(retryDelay)) break
+                    if (candidates.isEmpty() && discovery.bootstrapRequired) {
+                        if (!waitForDiscoveryRetry(5_000L)) break
                         continue
                     }
+                    // If only a page was throttled, its URL is now cooled down by the
+                    // crawler and the next loop iteration processes another host.
                     // An empty exhausted frontier is not the end of the run: the next
                     // pass asks the persisted search cursor for another query batch.
                 }
-                val currentCandidates = candidates
+                val currentCandidates = candidates.toMutableList()
                 prefs.edit()
                     .putInt("images_candidates_found", totalCandidatesFound)
                     .putInt("images_discovery_pages_visited", totalDiscoveryPages)
@@ -265,10 +329,13 @@ internal class AutonomousImageTrainingService : Service() {
                         .putInt("images_failed", failures).apply()
                 }
                 var nextCandidateIndex = 0
-                for ((index, page) in currentCandidates.withIndex()) {
+                var index = 0
+                while (index < currentCandidates.size) {
+                val page = currentCandidates[index]
+                index++
                 if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L) break
-                nextCandidateIndex = index + 1
+                nextCandidateIndex = index
                 val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
                 if (info == null) {
                     attemptedUrls.add(imageCandidateKey(page))
@@ -284,16 +351,64 @@ internal class AutonomousImageTrainingService : Service() {
                     publishProgress(index)
                     continue
                 }
-                // License, creator and copyright data are provenance only. Publicly
-                // reachable media is not excluded merely because this metadata is absent,
-                // unknown or restrictive; access controls and robots policy are enforced upstream.
+                // Preserve provenance, but permanently exclude a specific media URL when
+                // its declared terms explicitly conflict with Zypher's intended use. Unknown
+                // or ambiguous metadata remains review-open and is not misrepresented as cleared.
                 val meta = info.optJSONObject("extmetadata") ?: JSONObject()
                 val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
                 val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
                 val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
                 val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+                val copyrighted = meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().stripHtml()
+                val usageTerms = meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml()
+                val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
+                    license, normalizedLicenseUrl, copyrighted, usageTerms
+                )
                 attemptedUrls.add(imageUrl)
+                if (licenseDecision == "explicitly_restricted") {
+                    permanentlyExcludedLicenseUrls.add(imageUrl)
+                    prefs.edit().putStringSet("permanently_excluded_image_license_urls", permanentlyExcludedLicenseUrls).apply()
+                    skipped++
+                    licenseRestrictedSources++
+                    reports.put(JSONObject()
+                        .put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
+                        .put("license", license)
+                        .put("licenseUrl", normalizedLicenseUrl)
+                        .put("usageTerms", usageTerms)
+                        .put("copyrighted", copyrighted)
+                        .put("licenseReviewStatus", "explicitly_restricted")
+                        .put("skipCategory", "license_restricted_permanent")
+                        .put("downloadStatus", "not_started")
+                        .put("reason", "Explizite Lizenz-/Nutzungsbedingungen schließen Zyphers vorgesehene Nutzung aus; Medien-URL dauerhaft ausgeschlossen"))
+                    publishProgress(index)
+                    continue
+                }
+                if (!PublicWebMediaCatalog.isImageLicenseApprovedForTraining(licenseDecision)) {
+                    // Unknown, ambiguous and ShareAlike metadata is not training clearance.
+                    // Keep the candidate visible for later review, but do not download or train it.
+                    skipped++
+                    licenseReviewOpen++
+                    reports.put(JSONObject()
+                        .put("outcome", "skipped")
+                        .put("title", page.optString("title"))
+                        .put("sourcePage", page.optString("sourcePage"))
+                        .put("mediaUrl", imageUrl)
+                        .put("license", license)
+                        .put("licenseUrl", normalizedLicenseUrl)
+                        .put("usageTerms", usageTerms)
+                        .put("copyrighted", copyrighted)
+                        .put("licenseReviewStatus", "open")
+                        .put("licenseDecision", licenseDecision)
+                        .put("skipCategory", "license_review_open")
+                        .put("downloadStatus", "not_started")
+                        .put("reason", "Lizenz/Nutzungsrechte nicht eindeutig für das Training freigegeben; Quelle bleibt zur Prüfung offen"))
+                    publishProgress(index)
+                    continue
+                }
                 if (!imageUrl.startsWith("https://") || imageUrl in seen) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
@@ -354,20 +469,23 @@ internal class AutonomousImageTrainingService : Service() {
                         .putLong("current_image_expected_bytes", imageExpectedBytes).apply()
                     UnifiedAutonomousTrainingCoordinator.updatePhase(this, "Bildlernen: $imagePhase")
                     publishNotification(imagePhase, force = true)
-                    val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))
-                        .coerceIn(100L * 1024L * 1024L, 2L * 1024L * 1024L * 1024L)
+                    val perFileLimit = ImageDownloadPolicy.perFileLimitBytes(duration)
                     var lastProgressPercent = -2
                     var lastProgressAt = 0L
-                    val download = downloadImage(
+                    val localImagePath = info.optString("localFilePath").takeIf { it.isNotBlank() }
+                    val download = if (localImagePath != null) {
+                        File(localImagePath).copyTo(temp, overwrite = true)
+                        ImageDownloadResult(200, info.optString("mime"), temp.length(), temp.length(), imageUrl)
+                    } else downloadImage(
                         imageUrl, temp, runId, perFileLimit,
                         expectedMime = info.optString("mime").orEmpty(),
-                        shouldStop = { stopRequested() },
+                        shouldStop = { stopRequested() || deadlineReached() },
                         onResponse = { status, mime, expected, finalUrl ->
                             imageHttpStatus = status
                             imageDownloadStatus = when {
                                 status !in 200..299 -> "http_error"
                                 mime.startsWith("video/", ignoreCase = true) -> "unsupported_media_type"
-                                mime.isNotBlank() && mime !in setOf("application/octet-stream", "binary/octet-stream") &&
+                                mime.isNotBlank() && mime !in setOf("application/octet-stream", "binary/octet-stream", "application/zip", "application/x-zip-compressed", "application/x-tar", "application/gzip", "application/x-gzip") &&
                                     !mime.startsWith("image/", ignoreCase = true) -> "unsupported_mime"
                                 else -> "downloading"
                             }
@@ -394,10 +512,74 @@ internal class AutonomousImageTrainingService : Service() {
                             }
                         }
                     )
-                    imageBytes = download.downloadedBytes
+                    imageBytes = if (localImagePath != null) 0L else download.downloadedBytes
                     imageMime = download.contentType
                     imageHttpMime = download.contentType
                     imageDownloadStatus = "downloaded"
+                    // Extracted archive entries already live as local image files. Their provenance URL
+                    // intentionally retains the parent .zip URL, so URL-only detection here
+                    // would recursively feed each JPEG/PNG back into the archive extractor.
+                    val archiveDetected = ImageDownloadPolicy.shouldExtractArchive(
+                        localImagePath, imageFinalUrl, imageHttpMime, "",
+                        hasArchiveSignature(temp)
+                    )
+                    if (archiveDetected) {
+                        val extracted = ArchiveImageExtractor.extract(
+                            temp, tempDir, perFileLimit,
+                            shouldStop = { stopRequested() || deadlineReached() }
+                        )
+                        archiveFilesDownloaded++
+                        archiveImagesExtracted += extracted.images.size
+                        archiveEntriesInspected += extracted.entriesInspected
+                        archiveEntriesSkipped += extracted.entriesSkipped
+                        archiveExpandedBytes += extracted.expandedBytes
+                        extracted.reasonCounts.forEach { (reason, count) ->
+                            archiveSkipReasons[reason] = (archiveSkipReasons[reason] ?: 0) + count
+                        }
+                        val archiveCandidates = extracted.images.map { entry ->
+                            val suffix = java.net.URLEncoder.encode(entry.entryPath, "UTF-8")
+                            val entryUrl = "$imageUrl#archive-entry=$suffix"
+                            val entryMime = when (entry.entryPath.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+                                "jpg", "jpeg" -> "image/jpeg"
+                                "png" -> "image/png"
+                                "webp" -> "image/webp"
+                                "gif" -> "image/gif"
+                                "bmp" -> "image/bmp"
+                                "avif" -> "image/avif"
+                                "heic", "heif" -> "image/heic"
+                                else -> "application/octet-stream"
+                            }
+                            val entryInfo = JSONObject()
+                                .put("url", entryUrl)
+                                .put("mime", entryMime)
+                                .put("size", entry.bytes)
+                                .put("localFilePath", entry.file.absolutePath)
+                                .put("extmetadata", meta)
+                            JSONObject()
+                                .put("title", page.optString("title") + " · " + entry.entryPath)
+                                .put("sourcePage", page.optString("sourcePage"))
+                                .put("archiveSourceUrl", imageUrl)
+                                .put("archiveEntryPath", entry.entryPath)
+                                .put("imageinfo", JSONArray().put(entryInfo))
+                        }
+                        currentCandidates.addAll(index, archiveCandidates)
+                        totalCandidatesFound += archiveCandidates.size
+                        reports.put(JSONObject()
+                            .put("outcome", "archive_expanded")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("archiveFormat", extracted.format)
+                            .put("entriesInspected", extracted.entriesInspected)
+                            .put("imagesExtracted", extracted.images.size)
+                            .put("entriesSkipped", extracted.entriesSkipped)
+                            .put("expandedBytes", extracted.expandedBytes)
+                            .put("licenseDecision", licenseDecision)
+                            .put("skipReasons", JSONObject(extracted.reasonCounts)))
+                        if (archiveCandidates.isEmpty()) skipped++
+                        publishProgress(index - 1)
+                        continue
+                    }
                     prefs.edit().putString("current_image_download_status", "analyzing")
                         .putInt("current_image_download_percent", 100)
                         .putString("phase", "Bild wird analysiert und dekodiert")
@@ -437,6 +619,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("mediaUrl", imageUrl)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
+                            .put("archiveEntryBytes", if (page.optString("archiveEntryPath").isNotBlank()) info.optLong("size", 0L) else 0L)
                             .put("mimeType", imageMime)
                             .put("httpMimeType", imageHttpMime)
                             .put("width", imageWidth)
@@ -455,6 +638,12 @@ internal class AutonomousImageTrainingService : Service() {
                         .putString("message", "Bild wird trainiert · 4 Epochen").apply()
                     publishNotification("Bild wird trainiert", force = true)
                     try {
+                        // This is an additive metadata probe for every accepted image source.
+                        // A missing pair never prevents ordinary image training or the next search.
+                        val pair = TextToImagePairMetadata.fetchForImage(
+                            page.optString("sourcePage"), imageUrl,
+                            shouldStop = { stopRequested() }
+                        )
                         val imageParameterSnapshot = engine.captureParameterSnapshot()
                         val trainingReport = engine.train(
                             bitmap,
@@ -473,8 +662,11 @@ internal class AutonomousImageTrainingService : Service() {
                                     .apply()
                                 publishNotification("Bildtraining · Schritt $steps")
                             },
-                            shouldStop = { stopRequested() }
+                            shouldStop = { stopRequested() },
+                            pairedPrompt = pair?.prompt
                         ).toJson()
+                        trainingReport.put("paired_text_image", pair != null)
+                        if (pair != null) trainingReport.put("paired_prompt_sha256", pair.promptSha256)
                         totalTrainingSteps = maxOf(totalTrainingSteps, trainingReport.optLong("training_steps", 0L))
                         totalOptimizerUpdates = maxOf(totalOptimizerUpdates, trainingReport.optLong("optimizer_updates", 0L))
                         imageParameterCount = trainingReport.optInt("parameter_count", imageParameterCount)
@@ -508,13 +700,16 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
                             .put("mediaUrl", imageUrl)
+                            .put("archiveSourceUrl", page.optString("archiveSourceUrl"))
+                            .put("archiveEntryPath", page.optString("archiveEntryPath"))
                             .put("license", license)
                             .put("licenseUrl", normalizedLicenseUrl)
                             .put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())
                             .put("creator", creator)
                             .put("credit", meta.optJSONObject("Credit")?.optString("value").orEmpty().stripHtml())
                             .put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())
-                            .put("licenseReviewStatus", if (license.isBlank() || normalizedLicenseUrl.isBlank()) "open" else "metadata_present")
+                            .put("licenseReviewStatus", if (licenseDecision == "permissive_metadata") "permissive_metadata" else "open")
+                            .put("licenseDecision", licenseDecision)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
                             .put("mimeType", imageMime)
@@ -523,6 +718,8 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("height", imageHeight)
                             .put("resolution", "${imageWidth}x${imageHeight}")
                             .put("featureSha256", trainingReport.optString("input_sha256"))
+                            .put("pairedTextImage", trainingReport.optBoolean("paired_text_image", false))
+                            .put("pairedPromptSha256", trainingReport.optString("paired_prompt_sha256"))
                             .put("training", trainingReport)
                             .put("outcome", "processed")
                         reports.put(source)
@@ -530,13 +727,19 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
                         trainingEligibleSources++
-                        if (license.isBlank() || normalizedLicenseUrl.isBlank()) licenseReviewOpen++
+                        if (licenseDecision != "permissive_metadata") licenseReviewOpen++
                         prefs.edit().putInt("images_processed", processed).apply()
                     } finally {
                         bitmap.recycle()
                     }
                 } catch (error: Throwable) {
+                    if (imageHttpStatus in setOf(401, 403, 404, 410)) {
+                        permanentlyUnavailableImageUrls.add(imageUrl)
+                        attemptedUrls.add(imageUrl)
+                        prefs.edit().putStringSet("permanently_unavailable_image_urls", permanentlyUnavailableImageUrls).apply()
+                    }
                     if (error is SkippedImageException) {
                         val terminalSkip = classifyImageSkip(error) in setOf(
                             "low_resolution", "unsupported_format", "unsupported_mime",
@@ -566,11 +769,24 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("resolution", if (imageWidth > 0 && imageHeight > 0) "${imageWidth}x${imageHeight}" else "unbekannt")
                             .put("skipCategory", classifyImageSkip(error))
                             .put("reason", error.message ?: "Bildformat oder Quelle nicht verwendbar"))
-                    } else if (error is InterruptedException && stopRequested()) {
+                    } else if (error is InterruptedException && (stopRequested() || deadlineReached())) {
+                        retryCurrentCandidateAtDeadline = deadlineReached() && !stopRequested()
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
-                            .put("reason", "Abbruch vor Beginn des Bilddownloads angefordert"))
+                            .put("mediaUrl", imageUrl)
+                            .put("downloadedBytes", imageBytes)
+                            .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else "not_started")
+                            .put("reason", if (stopRequested()) "Manueller Abbruch" else "Fünf-Minuten-Limit erreicht; Quelle wird beim nächsten Lauf erneut versucht"))
+                    } else if (deadlineReached() && !stopRequested()) {
+                        retryCurrentCandidateAtDeadline = true
+                        reports.put(JSONObject().put("outcome", "not_attempted")
+                            .put("title", page.optString("title"))
+                            .put("sourcePage", page.optString("sourcePage"))
+                            .put("mediaUrl", imageUrl)
+                            .put("downloadedBytes", imageBytes)
+                            .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else imageDownloadStatus)
+                            .put("reason", "Fünf-Minuten-Limit erreicht; Quelle wird beim nächsten Lauf erneut versucht"))
                     } else {
                         failures++
                         reports.put(JSONObject().put("outcome", "failed")
@@ -616,8 +832,13 @@ internal class AutonomousImageTrainingService : Service() {
             }
             // Preserve every discovered candidate in the run report, including sources
             // that were not attempted because the deadline, cancellation or storage guard fired.
-            for (index in nextCandidateIndex until currentCandidates.size) {
-                val page = currentCandidates[index]
+            val pendingForNextRun = mutableListOf<JSONObject>()
+            if (retryCurrentCandidateAtDeadline && nextCandidateIndex > 0) {
+                pendingForNextRun += currentCandidates[nextCandidateIndex - 1]
+            }
+            pendingForNextRun += currentCandidates.drop(nextCandidateIndex)
+            for (pendingIndex in nextCandidateIndex until currentCandidates.size) {
+                val page = currentCandidates[pendingIndex]
                 reports.put(JSONObject().put("outcome", "not_attempted")
                     .put("title", page.optString("title"))
                     .put("sourcePage", page.optString("sourcePage"))
@@ -627,8 +848,10 @@ internal class AutonomousImageTrainingService : Service() {
                         else -> "Sicherheits- oder Speichergrenze erreicht"
                     }))
             }
+                prefs.edit().putString("pending_image_candidates", JSONArray().apply {
+                    pendingForNextRun.forEach { put(it) }
+                }.toString()).apply()
                 candidates = emptyList()
-                if (discovery.bootstrapRequired || discovery.rateLimited) break
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
@@ -644,7 +867,7 @@ internal class AutonomousImageTrainingService : Service() {
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 stopRequested() -> "stopped_partial"
-                processed > 0 && completionReason == "time_limit_reached" -> "completed"
+                completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
                 anyRateLimited -> "partial"
@@ -735,12 +958,25 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
+                .put("archivesDownloaded", archiveFilesDownloaded)
+                .put("archiveEntriesInspected", archiveEntriesInspected)
+                .put("archiveEntriesSkipped", archiveEntriesSkipped)
+                .put("archiveImagesExtracted", archiveImagesExtracted)
+                .put("archiveImagesTrained", archiveImagesTrained)
+                .put("archiveImagesExtractedBytes", archiveExpandedBytes)
+                .put("archiveSkipReasons", JSONObject(archiveSkipReasons))
                 .put("trainingEligibleSources", trainingEligibleSources)
                 .put("licenseReviewOpen", licenseReviewOpen)
+                .put("licenseRestrictedSources", licenseRestrictedSources)
                 .put("skipReasonCounts", skipReasonCounts)
                 .put("failureTypeCounts", failureTypeCounts)
                 .put("discoveryErrorCount", allDiscoveryErrors.size)
+                .put("trainingStepsBefore", initialTrainingSteps)
                 .put("trainingSteps", totalTrainingSteps)
+                .put("trainingStepsAfter", totalTrainingSteps)
+                .put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
+                .put("checkpointFileSha256Before", initialCheckpointFileSha256)
+                .put("checkpointFileSha256After", runCatching { sha256(File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")) }.getOrDefault(""))
                 .put("optimizerUpdates", totalOptimizerUpdates)
                 .put("parameterCount", imageParameterCount)
                 .put("changedParametersMaxPerImage", maxChangedParameters)
@@ -751,6 +987,9 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
                 .put("completionReason", completionReason)
+                .put("pendingCandidatesForNextRun", runCatching {
+                    JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty()).length()
+                }.getOrDefault(0))
                 .put("trainingScope", "CPU reconstruction prototype only; not image generation")
                 .put("generationReady", false).put("items", reports)
             val reportFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
@@ -761,7 +1000,7 @@ internal class AutonomousImageTrainingService : Service() {
             val diagnosticLastError = firstImageFailure?.optString("error", "Bildverarbeitung fehlgeschlagen").orEmpty()
             prefs.edit().putString("latest_report_path", reportFile.absolutePath)
                 .putString("latest_report", report.toString()).putString("status", status)
-                .putLong("training_steps_delta", totalTrainingSteps)
+                .putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
                 .putInt("training_examples_created", processed)
                 .putBoolean("training_checkpoint_reload_verified", processed > 0 && allCheckpointReloadsVerified)
                 .putString("last_error", diagnosticLastError)
@@ -779,6 +1018,8 @@ internal class AutonomousImageTrainingService : Service() {
             if (durableEngine != null) {
                 totalTrainingSteps = durableEngine.totalTrainingSteps
                 totalOptimizerUpdates = durableEngine.totalOptimizerUpdates
+                imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }
+                    .getOrDefault(imageParameterCount)
                 prefs.edit()
                     .putLong("live_training_steps", totalTrainingSteps)
                     .putLong("live_optimizer_updates", totalOptimizerUpdates)
@@ -792,25 +1033,32 @@ internal class AutonomousImageTrainingService : Service() {
             }
             val failureReport = JSONObject()
                 .put("runId", runId)
-                .put("status", if (stopRequested()) "stopped_partial" else "failed")
+                .put("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })
                 .put("sourceProvider", "Public web")
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() })
                 .put("candidatesFound", prefs.getInt("images_candidates_found", 0))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("trainingStepsBefore", initialTrainingSteps)
                 .put("trainingSteps", totalTrainingSteps)
+                .put("trainingStepsAfter", totalTrainingSteps)
+                .put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))
+                .put("checkpointFileSha256Before", initialCheckpointFileSha256)
+                .put("checkpointFileSha256After", runCatching { sha256(File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")) }.getOrDefault(""))
                 .put("optimizerUpdates", totalOptimizerUpdates)
+                .put("parameterCount", imageParameterCount)
+                .put("changedParametersMaxPerImage", maxChangedParameters)
                 .put("checkpointReloadVerified", processed > 0 && allCheckpointReloadsVerified)
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started)
                 .put("targetDurationMs", duration)
-                .put("completionReason", if (stopRequested()) "manual_stop" else "preflight_or_worker_failure")
+                .put("completionReason", when { stopRequested() -> "manual_stop"; deadlineReached() -> "time_limit_reached"; else -> "preflight_or_worker_failure" })
                 .put("lastError", failureMessage)
                 .put("items", reports)
             val failureFile = File(filesDir, "zypher-training/image-learning-reports/image-$runId.json").apply { parentFile?.mkdirs() }
             runCatching { failureFile.writeText(failureReport.toString(2)) }
-            prefs.edit().putString("status", if (stopRequested()) "stopped_partial" else "failed")
-                .putString("last_error", failureMessage)
+            prefs.edit().putString("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })
+                .putString("last_error", if (deadlineReached() && !stopRequested()) "" else failureMessage)
                 .putString("latest_report_path", failureFile.absolutePath)
                 .putString("latest_report", failureReport.toString()).apply()
         } finally {
@@ -889,8 +1137,19 @@ internal class AutonomousImageTrainingService : Service() {
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): ImageDownloadResult {
         var retry = 0
+        var timeoutRetries = 0
         while (true) {
             try { return downloadImageAttempt(url, target, runId, maxImageBytes, expectedMime, shouldStop, onResponse, onProgress) }
+            catch (error: java.net.SocketTimeoutException) {
+                if (timeoutRetries >= 1 || shouldStop()) throw error
+                timeoutRetries++
+                target.delete()
+                val until = android.os.SystemClock.elapsedRealtime() + 1_000L
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    if (shouldStop()) throw InterruptedException("Bildabruf wegen Laufzeitende oder Abbruch vor Timeout-Wiederholung beendet.")
+                    Thread.sleep(100L)
+                }
+            }
             catch (error: HttpImageException) {
                 val retryable = error.status == 408 || error.status == 429 || error.status in 500..599
                 if (!retryable || retry >= 2 || shouldStop()) throw error
@@ -928,23 +1187,34 @@ internal class AutonomousImageTrainingService : Service() {
                 val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L)
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
+            val contentDisposition = connection.getHeaderField("Content-Disposition").orEmpty()
+            val archiveResource = ImageDownloadPolicy.isArchiveResource(finalUrl, mime, contentDisposition)
             val extension = finalUrl.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.ROOT)
             val sourceMime = expectedMime.substringBefore(";").trim().lowercase(Locale.ROOT)
             val genericMime = mime.isBlank() || mime == "application/octet-stream" || mime == "binary/octet-stream"
             val effectiveMime = if (genericMime && sourceMime.startsWith("image/")) sourceMime else mime
             val unsupportedMime = effectiveMime in setOf("image/svg+xml", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon", "image/jp2")
-            if (unsupportedMime || extension == "svg") {
+            if (!archiveResource && (unsupportedMime || extension == "svg")) {
                 throw SkippedImageException("Nicht unterstütztes Bildformat: ${effectiveMime.ifBlank { extension }}.")
             }
             val rasterExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif")
-            if (!effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
+            if (!archiveResource && !genericMime && !effectiveMime.startsWith("image/") && !(genericMime && extension in rasterExtensions)) {
                 throw SkippedImageException("Quelle liefert kein unterstütztes Rasterbild (HTTP-MIME: ${mime.ifBlank { "unbekannt" }}, Quell-MIME: ${sourceMime.ifBlank { "unbekannt" }}, URL-Endung: ${extension.ifBlank { "unbekannt" }}).")
             }
             val maxImage = maxImageBytes
             if (declared > maxImage) throw SkippedImageException("Bild überschreitet das konfigurierte Einzeldatei-Limit von ${maxImage / (1024L * 1024L)} MiB.")
             var downloaded = 0L
             onProgress(0L, declared)
-            connection.inputStream.use { input ->
+            connection.inputStream.use { rawInput ->
+                val input = PushbackInputStream(rawInput, 8)
+                val signature = ByteArray(8)
+                var signatureCount = 0
+                while (signatureCount < signature.size) {
+                    val count = input.read(signature, signatureCount, signature.size - signatureCount)
+                    if (count <= 0) break
+                    signatureCount += count
+                }
+                if (signatureCount > 0) input.unread(signature, 0, signatureCount)
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
@@ -1080,6 +1350,7 @@ internal class AutonomousImageTrainingService : Service() {
                 message.contains("http 410") || message.contains("http 451") || message.contains("öffentlich nicht abrufbar") -> "access_denied_or_unavailable"
             message.contains("badge-weiterleitung") || message.contains("dekorative bildquelle") -> "decorative_image"
             message.contains("bereits bekannt") -> "duplicate"
+            message.contains("archivdatei") || message.contains("archivcontainer") || message.contains("archivformat") -> "unsupported_container"
             message.contains("überschreitet") || message.contains("datei-limit") -> "size_limit"
             message.contains("svg") || message.contains("tiff") || message.contains("icon") -> "unsupported_format"
             message.contains("mime") || message.contains("rasterbild") -> "unsupported_mime"
@@ -1121,6 +1392,22 @@ internal class AutonomousImageTrainingService : Service() {
             error is java.io.IOException -> "io"
             else -> error.javaClass.simpleName.ifBlank { "unknown" }
         }
+    }
+
+    private fun hasArchiveSignature(file: File): Boolean {
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val bytes = ByteArray(512)
+                var count = 0
+                while (count < bytes.size) {
+                    val read = input.read(bytes, count, bytes.size - count)
+                    if (read < 0) break
+                    count += read
+                }
+                ImageDownloadPolicy.isArchiveSignature(bytes, count) ||
+                    (count >= 262 && String(bytes, 257, 5, Charsets.US_ASCII) == "ustar")
+            }
+        }.getOrDefault(false)
     }
 
     private fun sha256(file: File): String {
@@ -1205,6 +1492,5 @@ internal class AutonomousImageTrainingService : Service() {
         private const val PREFS = "zypher_autonomous_image_training"
         private const val CHANNEL = "zypher_autonomous_image_training"
         private const val NOTIFICATION_ID = 13014
-        private const val MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L
     }
 }

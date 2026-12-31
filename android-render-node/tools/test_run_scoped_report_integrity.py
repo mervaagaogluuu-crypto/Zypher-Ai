@@ -73,7 +73,7 @@ assert '"lastQuery"' in catalog and '"lastEngine"' in catalog
 # Each worker has its own thematic query plan, cursor, and durable frontier.
 assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
-assert '"images" -> listOf(' in catalog
+assert 'imageSearchSeedQueries()' in catalog
 assert '"videos" -> listOf(' in catalog
 assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
 assert 'searchProfile = kind' in catalog

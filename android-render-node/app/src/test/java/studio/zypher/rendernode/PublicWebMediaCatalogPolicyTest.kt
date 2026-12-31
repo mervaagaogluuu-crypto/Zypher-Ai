@@ -1,5 +1,7 @@
 package studio.zypher.rendernode
 
+import org.json.JSONObject
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,12 +16,182 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun explicitCreativeCommonsAttributionAndPublicDomainEvidenceIsRecognizedButSaAndNcAreNot() {
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "Creative Commons Attribution 4.0 International", "", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC0 1.0 Universal", "", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "Public Domain Mark 1.0", "", "", ""))
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC BY-SA 4.0", "", "", ""))
+        assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC BY-NC 4.0", "", "", ""))
+    }
+
+    @Test
+    fun wikimediaCommonsFileTemplateProvidesExplicitCcByEvidence() {
+        val html = """
+            <table class="licensetpl">
+              <tr><td><span class="licensetpl_short">CC BY 4.0</span></td></tr>
+              <tr><td><a class="licensetpl_link" href="https://creativecommons.org/licenses/by/4.0/">license</a></td></tr>
+            </table>
+        """.trimIndent()
+        val evidence = PublicWebMediaCatalog.extractWikimediaLicenseEvidence(
+            "https://commons.wikimedia.org/wiki/File:Example.jpg", html
+        )
+        assertEquals("CC BY 4.0", evidence.name)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", evidence.url)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            evidence.name, evidence.url, "", ""
+        ))
+    }
+
+    @Test
+    fun openverseApiSearchUsesExplicitCommercialModifiablePermissiveLicenseFilters() {
+        val urls = PublicWebMediaCatalog.openverseApiSearchUrls()
+        assertTrue(urls.size >= 6)
+        urls.forEach { url ->
+            assertTrue(PublicWebMediaCatalog.isOpenverseApiSearchUrl(url))
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            assertTrue(decoded.contains("license=cc0,by,pdm"))
+            assertTrue(decoded.contains("license_type=commercial,modification"))
+            assertTrue(decoded.contains("mature=false"))
+        }
+        assertFalse(urls.any { java.net.URLDecoder.decode(it, "UTF-8").contains("license=by-sa") })
+        assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
+            "https://api.openverse.org/v1/images/?q=cat"))
+        assertFalse(PublicWebMediaCatalog.isOpenverseApiSearchUrl(
+            "https://commons.wikimedia.org/w/api.php?action=query"))
+    }
+
+    @Test
+    fun openverseRecordsPreserveMediaLandingCreatorAndExplicitLicenseEvidence() {
+        val json = """
+            {
+              "results": [{
+                "id": "sample-image-id",
+                "title": "Open portrait",
+                "url": "https://images.example.org/open-portrait.jpg",
+                "foreign_landing_url": "https://source.example.org/photos/open-portrait",
+                "creator": "Example Artist",
+                "license": "by",
+                "license_version": "4.0",
+                "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                "filetype": "image/jpeg"
+              }]
+            }
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractOpenverseApiMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("Open portrait", media.single().title)
+        assertEquals("https://source.example.org/photos/open-portrait", media.single().pageUrl)
+        assertEquals("Example Artist", media.single().creator)
+        assertEquals("CC BY 4.0", media.single().license)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", media.single().licenseUrl)
+        assertEquals("image/jpeg", media.single().mime)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun openverseParserDoesNotTreatShareAlikeOrNonCommercialRecordsAsCleared() {
+        val json = """
+            {"results":[
+              {"id":"sa","title":"Share alike","url":"https://images.example.org/sa.jpg",
+               "foreign_landing_url":"https://source.example.org/sa","license":"by-sa",
+               "license_version":"4.0","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"},
+              {"id":"nc","title":"Non commercial","url":"https://images.example.org/nc.jpg",
+               "foreign_landing_url":"https://source.example.org/nc","license":"by-nc",
+               "license_version":"4.0","license_url":"https://creativecommons.org/licenses/by-nc/4.0/"}
+            ]}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractOpenverseApiMedia(json)
+        assertEquals(2, media.size)
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            media[0].license, media[0].licenseUrl, "", ""))
+        assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
+            media[1].license, media[1].licenseUrl, "", ""))
+    }
+
+    @Test
+    fun wikimediaCommonsShareAlikeRemainsReviewOpen() {
+        val html = """
+            <table class="licensetpl">
+              <tr><td><span class="licensetpl_short">CC BY-SA 4.0</span></td></tr>
+              <tr><td><a class="licensetpl_link" href="https://creativecommons.org/licenses/by-sa/4.0/">license</a></td></tr>
+            </table>
+        """.trimIndent()
+        val evidence = PublicWebMediaCatalog.extractWikimediaLicenseEvidence(
+            "https://commons.wikimedia.org/wiki/File:Example.jpg", html
+        )
+        assertEquals("CC BY-SA 4.0", evidence.name)
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            evidence.name, evidence.url, "", ""
+        ))
+    }
+
+    @Test
+    fun wikimediaLicenseTemplateIsNotInferredFromUnrelatedPages() {
+        val html = """
+            <table class="licensetpl">
+              <span class="licensetpl_short">CC BY 4.0</span>
+              <a class="licensetpl_link" href="https://creativecommons.org/licenses/by/4.0/">license</a>
+            </table>
+        """.trimIndent()
+        assertEquals(PublicWebMediaCatalog.LicenseEvidence(),
+            PublicWebMediaCatalog.extractWikimediaLicenseEvidence("https://example.org/wiki/File:Example.jpg", html))
+        assertEquals(PublicWebMediaCatalog.LicenseEvidence(),
+            PublicWebMediaCatalog.extractWikimediaLicenseEvidence("https://commons.wikimedia.org/wiki/Main_Page", html))
+    }
+
+    @Test
+    fun malformedConcatenatedHttpsAuthorityIsRejected() {
+        assertNull(PublicWebMediaCatalog.normalizePublicUrl(
+            "https://www.xencelabs.comhttps:/download01.xencelabs.com/image.webp"))
+    }
+
+    @Test
     fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
         assertEquals(6L * 60L * 60L * 1000L,
             PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
         assertEquals(15L * 60L * 1000L,
             PublicWebMediaCatalog.searchProviderCooldownMs("HTTP 429"))
         assertNull(PublicWebMediaCatalog.searchProviderCooldownMs("DNS lookup failed"))
+    }
+
+    @Test
+    fun rateLimitedPagesMoveBehindEligibleFrontierEntries() {
+        val throttled = "https://secondhang.art/"
+        val other = listOf("https://open.example/a", "https://open.example/b")
+        assertEquals(other + throttled,
+            PublicWebMediaCatalog.prioritizeAfterRateLimit(listOf(throttled) + other, setOf(throttled)))
+    }
+
+    @Test
+    fun expiredRateLimitEntriesArePrunedFromAStableKeySnapshot() {
+        val persisted = JSONObject()
+            .put("https://expired.example/", 1_000L)
+            .put("https://active.example/", 5_000L)
+
+        val active = PublicWebMediaCatalog.pruneExpiredRateLimits(persisted, 2_000L)
+
+        assertEquals(mapOf("https://active.example/" to 5_000L), active)
+        assertFalse(persisted.has("https://expired.example/"))
+        assertTrue(persisted.has("https://active.example/"))
+    }
+
+    @Test
+    fun crawlBatchSkipsPagesDuringTheirRateLimitCooldown() {
+        val throttled = "https://secondhang.art/"
+        val ready = "https://open.example/image"
+        val frontier = listOf(throttled, ready)
+        assertEquals(listOf(ready), PublicWebMediaCatalog.selectEligibleCrawlBatch(
+            frontier, emptySet(), mapOf(throttled to 20_000L), 10_000L, 1))
+        assertEquals(listOf(throttled), PublicWebMediaCatalog.selectEligibleCrawlBatch(
+            frontier, emptySet(), mapOf(throttled to 20_000L), 20_000L, 1))
     }
 
     @Test
@@ -240,6 +412,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun openverseServerAndTransportFailuresAreRetriedInsteadOfSilentlyRetired() {
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 500"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 504 Gateway Timeout"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("stream was reset: CANCEL"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("Read timed out"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 404"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 503"))
+        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("DNS lookup failed"))
+    }
+
+    @Test
     fun terminalHttpFailuresAreRetiredButTransientFailuresRemainRetryable() {
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 401"))
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 403 · forbidden"))
@@ -300,6 +487,133 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(1, media.size)
         assertEquals("", media.single().licenseUrl)
         assertEquals("", media.single().license)
+    }
+
+    @Test
+    fun imageLicensePolicyOnlyPermanentlyExcludesExplicitlyIncompatibleTerms() {
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY-NC 4.0", "", "", ""))
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("", "https://creativecommons.org/licenses/by-nd/4.0/", "", ""))
+        assertEquals("explicitly_restricted",
+            PublicWebMediaCatalog.imageLicenseDecision("All rights reserved", "", "True", ""))
+        assertEquals("permissive_metadata",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "", ""))
+        assertEquals("permissive_metadata",
+            PublicWebMediaCatalog.imageLicenseDecision("CC0 1.0", "", "", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("", "", "True", ""))
+        assertEquals("review_open",
+            PublicWebMediaCatalog.imageLicenseDecision("Some custom license", "https://example.org/license", "", ""))
+    }
+
+    @Test
+    fun institutionApiSeedsPrioritizeBoundedMuseumQueriesBeforeOpenverseFallback() {
+        val urls = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
+        assertEquals(10, urls.size)
+        assertTrue(PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(urls[0]))
+        assertTrue(PublicWebMediaCatalog.isArtInstituteApiSearchUrl(urls[1]))
+        assertTrue(urls.all { it.startsWith("https://") })
+        assertTrue(urls.drop(2).all { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) })
+        assertTrue(urls[0].contains("cc0=1"))
+        assertTrue(urls[0].contains("randomize=1"))
+        assertTrue(urls[1].contains("is_public_domain"))
+        assertFalse(urls.any { it.contains("commons.wikimedia.org/w/api.php") })
+    }
+
+    @Test
+    fun clevelandApiAcceptsOnlyCc0RecordsWithImageAndPreservesRightsEvidence() {
+        val json = """
+            {"data":[
+              {"id":1,"title":"CC0 artwork","share_license_status":"CC0",
+               "url":"https://clevelandart.org/art/1",
+               "creators":[{"name":"Example Artist"}],
+               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/1/1_web.jpg"}}},
+              {"id":2,"title":"Copyrighted artwork","share_license_status":"Copyrighted",
+               "url":"https://clevelandart.org/art/2",
+               "images":{"web":{"url":"https://openaccess-cdn.clevelandart.org/2/2_web.jpg"}}},
+              {"id":3,"title":"Untrusted image host","share_license_status":"CC0",
+               "url":"https://clevelandart.org/art/3",
+               "images":{"web":{"url":"https://attacker.example/3.jpg"}}}
+            ]}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractClevelandOpenAccessMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("CC0 1.0", media.single().license)
+        assertEquals("https://creativecommons.org/publicdomain/zero/1.0/", media.single().licenseUrl)
+        assertEquals("Example Artist", media.single().creator)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun artInstituteApiAcceptsOnlyPublicDomainRecordsAndBuildsIiifImageUrl() {
+        val json = """
+            {"config":{"iiif_url":"https://www.artic.edu/iiif/2"},
+             "data":[
+              {"id":42,"title":"Public domain work","artist_title":"Example Artist",
+               "image_id":"12345678-abcd-1234-abcd-123456789012","is_public_domain":true},
+              {"id":43,"title":"Copyrighted work","image_id":"87654321-abcd-1234-abcd-123456789012",
+               "is_public_domain":false}
+             ]}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractArtInstitutePublicDomainMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("https://www.artic.edu/iiif/2/12345678-abcd-1234-abcd-123456789012/full/1686,/0/default.jpg",
+            media.single().mediaUrl)
+        assertEquals("https://www.artic.edu/artworks/42", media.single().pageUrl)
+        assertEquals("Public Domain", media.single().license)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+        assertTrue(PublicWebMediaCatalog.extractArtInstitutePublicDomainMedia(
+            json.replace("https://www.artic.edu/iiif/2", "https://attacker.example/iiif/2")).isEmpty())
+    }
+
+    @Test
+    fun imageTrainingRequiresPositivePermissiveLicenseDecision() {
+        assertTrue(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("permissive_metadata"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("review_open"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("explicitly_restricted"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(""))
+    }
+
+    @Test
+    fun imageSearchSeedsCoverTheAgreedVisualLearningBreadth() {
+        val seeds = PublicWebMediaCatalog.imageSearchSeedQueries().joinToString(" ").lowercase()
+        listOf(
+            "diffusion", "text to image", "anime", "manga", "character design",
+            "portrait", "facial expressions", "concept art", "architecture",
+            "landscape", "lighting", "shadow", "color", "texture", "materials",
+            "perspective", "composition", "3d rendered", "image-to-image"
+        ).forEach { topic ->
+            assertTrue("Missing visual-learning topic: $topic", seeds.contains(topic))
+        }
+        val queries = PublicWebMediaCatalog.imageSearchSeedQueries()
+        assertTrue(queries.size >= 70)
+        val licenseFirst = queries.take(32).joinToString(" ").lowercase()
+        listOf(
+            "site:commons.wikimedia.org/wiki/file/",
+            "cc0",
+            "cc by 4.0",
+            "public domain",
+            "site:metmuseum.org",
+            "site:artic.edu",
+            "site:si.edu",
+            "site:rijksmuseum.nl",
+            "site:openverse.org"
+        ).forEach { marker ->
+            assertTrue("Missing rights-first discovery marker: $marker", licenseFirst.contains(marker))
+        }
+        // Broad visual topics remain in the tail; license-first probing is additive,
+        // not a replacement for the visual-learning subject coverage.
+        val broadCoverage = queries.drop(32).joinToString(" ").lowercase()
+        listOf("anime", "manga", "character design", "portrait", "concept art",
+            "architecture", "landscape", "lighting", "texture", "materials",
+            "perspective", "composition", "3d rendered").forEach { topic ->
+            assertTrue("Missing broad visual topic: $topic", broadCoverage.contains(topic))
+        }
     }
 
     @Test

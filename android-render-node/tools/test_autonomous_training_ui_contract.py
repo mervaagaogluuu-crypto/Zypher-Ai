@@ -86,8 +86,8 @@ for required in (
     'latest_report_path',
 
     'Quelldetails kopiert (max. 2.400 Zeichen).',
-    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)',
-    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)',
+    '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)',
+    '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) imageLicenseReviewOpen else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
     '.take(2400)',
     'imageOutcomeItems.firstOrNull()',
@@ -184,12 +184,18 @@ print("Current independent training UI/stop/cleanup contract: PASS")
 assert "private fun stopRequested(): Boolean" in image_service
 assert 'workerState in setOf("stopping", "cancelling")' in image_service
 assert 'unified.getString("run_id", "") == runId && unified.getBoolean("stop_requested", false)' in image_service
-assert 'shouldStop = { stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline }' in image_service
+# Image discovery and transfer stop at the hard runtime deadline; manual stop remains immediate.
+assert 'shouldStop = { stopRequested() || deadlineReached() }' in image_service
+assert 'val deadlineWatcher = Thread({' in image_service
+assert 'PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)' in image_service
+assert 'putString("pending_image_candidates"' in image_service
+assert 'completionReason == "time_limit_reached" -> "completed"' in image_service
+assert 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||' in image_service
 
 # Completed image metrics come from the matching final report, not reset live counters.
 assert 'val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")' in activity
 assert 'else if (imageReportMatchesRun)' in activity
-assert '.putLong("training_steps_delta", totalTrainingSteps)' in image_service
+assert '.putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))' in image_service
 assert '.putInt("training_examples_created", processed)' in image_service
 assert 'report.optInt("imagesProcessed", report.optInt("images_processed"' in activity
 
@@ -201,9 +207,9 @@ assert 'thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrup
 assert 'cancelActiveRequestsFor(thread)' in image_service
 assert 'fun cancelActiveRequestsFor(owner: Thread?)' in image_catalog
 assert 'activeConnectionsByThread' in image_catalog
-assert 'shouldStop = { stopRequested() }' in image_service
+assert 'shouldStop = { stopRequested() || deadlineReached() }' in image_service
 assert 'stopRequested() -> "stopped_partial"' in image_service
-assert 'putString("status", if (stopRequested()) "stopped_partial" else "failed")' in image_service
+assert 'putString("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })' in image_service
 assert 'Bildlernen abgebrochen' in image_service
 # Android's shade notification must expose the current phase and a native remaining-time chronometer.
 assert 'setUsesChronometer(true)' in image_service
@@ -221,3 +227,12 @@ assert 'val workerActive = worker.getString("status", "idle") in activeStates' i
 assert 'if (unifiedActive || workerActive)' in activity
 assert 'val shouldStop = recorded || workerActive' in coordinator
 assert 'if (workerActive && !recorded) unified.edit().putBoolean(selectedKey, true).apply()' in coordinator
+
+
+# Image report counters are derived from the exact per-source outcomes used by details.
+assert "val imageLicenseReviewOpen = imageOutcomeItems.count" in activity
+assert "val imageTrainingEligibleSources = imageOutcomeItems.count" in activity
+assert "val imageSkipReasonCounts = JSONObject()" in activity
+assert '.put("lizenzpruefung_offen", imageLicenseReviewOpen)' in activity
+assert '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)' in activity
+assert '.put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts' in activity

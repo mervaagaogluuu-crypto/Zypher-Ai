@@ -93,9 +93,9 @@ def main() -> None:
         "cancelled.get()",
         "activeConnection?.disconnect()",
         "consumeMediaBytes",
-        "MAX_IMAGE_FILE_BYTES = 100L * 1024L * 1024L",
-        "val perFileLimit = (100L * 1024L * 1024L * duration / (5L * 60_000L))",
-        "val download = downloadImage(",
+        "ImageDownloadPolicy.perFileLimitBytes(duration)",
+        "val perFileLimit = ImageDownloadPolicy.perFileLimitBytes(duration)",
+        "val download = if (localImagePath != null)",
         "shouldStop = { stopRequested() },",
         "Manual cancellation is immediate: abort the active HTTP request and interrupt the worker.",
         "val maxImage = maxImageBytes",
@@ -200,6 +200,25 @@ def main() -> None:
         'processed > 0 -> "partial"',
         '.put("completionReason", completionReason)',
     ), "image source exhaustion is not reported as full completion")
+    require(IMAGE, (
+        "archiveImagesExtracted += extracted.images.size",
+        'if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++',
+        '.put("archiveImagesExtracted", archiveImagesExtracted)',
+        '.put("archiveImagesTrained", archiveImagesTrained)',
+        '.put("trainingStepsBefore", initialTrainingSteps)',
+        '.put("trainingStepsAfter", totalTrainingSteps)',
+        '.put("trainingStepsDelta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))',
+        '.put("checkpointFileSha256Before", initialCheckpointFileSha256)',
+        '.put("checkpointFileSha256After",',
+        '.putLong("training_steps_delta", (totalTrainingSteps - initialTrainingSteps).coerceAtLeast(0L))',
+    ), "image archive learning and checkpoint continuity diagnostics")
+    require(COORDINATOR, (
+        'imageReport.optInt("archiveImagesExtracted", 0)',
+        'imageReport.optInt("archiveImagesTrained", 0)',
+        'imageReport.optLong("trainingStepsDelta", 0L)',
+        'imageReport.optString("checkpointFileSha256Before", "")',
+        'imageReport.optString("checkpointFileSha256After", "")',
+    ), "unified image report exposes archive learning and checkpoint continuity")
     require(VIDEO, (
         "UnifiedAutonomousTrainingCoordinator.consumeMediaBytes",
         "Video-Download konnte keinem aktiven Lauf zugeordnet werden.",
@@ -251,6 +270,13 @@ def main() -> None:
         "Laufzeit: 5 Minuten",
     ), "duration selector exposes 5 minutes through 6 hours")
     require(ACTIVITY, (
+        'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
+        'report.optInt("archiveImagesExtracted", 0)',
+        'report.optInt("archiveImagesTrained", 0)',
+        'report.optString("checkpointFileSha256Before", "")',
+        'report.optString("checkpointFileSha256After", "")',
+    ), "compact image report exposes actual step delta, archive learning and checkpoint continuity")
+    require(ACTIVITY, (
         'addTrainingTab("research", "KI-Forschung")',
         'addTrainingTab("images", "Bilder lernen")',
         'addTrainingTab("video", "Video lernen")',
@@ -269,7 +295,7 @@ def main() -> None:
         '"lizenzpruefung_offen"',
         '"auflösung"',
         '"parameter_geaendert_max_pro_bild"',
-        'report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L))',
+        'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
         '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
         'image.getInt("current_image_download_percent", -1)',
     ), "minimal independent training page and separate worker reports")

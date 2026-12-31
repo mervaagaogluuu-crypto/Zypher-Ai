@@ -20,6 +20,7 @@ import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
@@ -384,9 +385,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private var dashboardReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Put the animated intro on screen first. Building the large dashboard before
+        // the first frame kept Android's static system splash visible for too long.
+        showZypherIntro()
+        worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
+        NightRunCoordinator.schedule(this, startIfInWindow = true)
+    }
+
+    private fun showZypherIntro() {
+        val intro = ZypherIntroView(this) { finishIntroAndBuildDashboard() }
+        setContentView(intro)
+    }
+
+    private fun finishIntroAndBuildDashboard() {
+        if (dashboardReady || isFinishing || isDestroyed) return
         buildDashboard()
+        dashboardReady = true
         val filter = android.content.IntentFilter().apply {
             addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
             addAction("studio.zypher.rendernode.action.BENCHMARK_RESULT")
@@ -398,16 +416,27 @@ class MainActivity : Activity() {
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
         startLocalServer()
-        ResearchEngine.recoverInterruptedReports(this, filesDir)
-        NightRunCoordinator.schedule(this, startIfInWindow = true)
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
         refreshOnDeviceStatus()
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val state = trainingPrefs.getString("status", "idle") ?: "idle"
+        val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val imageState = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        val researchState = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+            .getString("status", "idle") ?: "idle"
+        if (state in activeStates || unifiedState in activeStates ||
+            imageState in activeStates || researchState in activeStates) {
+            startTrainingStatusPolling()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         NightRunCoordinator.schedule(this, startIfInWindow = true)
+        if (!dashboardReady) return
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
@@ -1194,6 +1223,25 @@ class MainActivity : Activity() {
             val imageOutcomeItems = (0 until imageItems.length()).mapNotNull { imageItems.optJSONObject(it) }
                 .filter { it.optString("outcome") in setOf("processed", "skipped", "failed") }
                 .sortedBy { when (it.optString("outcome")) { "failed" -> 0; "skipped" -> 1; else -> 2 } }
+            // Derive image policy/skip metrics from the same per-source records shown
+            // in the detailed report. This prevents stale or partially written summary
+            // counters from contradicting the actual source outcomes.
+            val imageLicenseReviewOpen = imageOutcomeItems.count {
+                it.optString("outcome") == "skipped" &&
+                    (it.optString("skipCategory") == "license_review_open" ||
+                        it.optString("licenseReviewStatus") == "open")
+            }
+            val imageTrainingEligibleSources = imageOutcomeItems.count {
+                it.optString("outcome") == "processed" &&
+                    (it.optString("licenseDecision") == "permissive_metadata" ||
+                        it.optString("licenseReviewStatus") == "permissive_metadata")
+            }
+            val imageSkipReasonCounts = JSONObject().apply {
+                imageOutcomeItems.filter { it.optString("outcome") == "skipped" }.forEach { item ->
+                    val category = item.optString("skipCategory").ifBlank { "unspecified" }
+                    put(category, optInt(category, 0) + 1)
+                }
+            }
             // Keep one actionable failed/skipped example in the compact report.
             // Full per-image records remain in the private on-device JSON report.
             val imageSamples = JSONArray().apply {
@@ -1259,8 +1307,8 @@ class MainActivity : Activity() {
                 .put("laufzeit_sekunden", elapsed)
                 .put("laufzeit_ziel_sekunden", report.optLong("targetDurationMs", unified.getLong("run_duration_ms", 0L)) / 1000L)
                 .put("quellen_gefunden", found)
-                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) report.optInt("trainingEligibleSources", learned) else JSONObject.NULL)
-                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) report.optInt("licenseReviewOpen", 0) else JSONObject.NULL)
+                .put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)
+                .put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) imageLicenseReviewOpen else JSONObject.NULL)
                 .put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)
                 .put("gelernt_oder_gespeichert", learned)
                 .put("uebersprungen", skipped + if (isResearch) lastProviderCycle.optInt("unsupportedContentTypeCount", 0) else 0)
@@ -1270,7 +1318,7 @@ class MainActivity : Activity() {
                 .put("download_bytes", downloaded)
                 .put("temp_dateien_geloescht", report.optInt("temporary_files_deleted", report.optInt("temporaryFilesDeleted", prefs.getInt("last_cleanup_files", 0))))
                 .put("temp_bytes_freigegeben", report.optLong("temporary_bytes_freed", report.optLong("temporaryBytesFreed", prefs.getLong("last_cleanup_bytes", 0L))))
-                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else if (isImage) report.optLong("trainingSteps", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
+                .put("trainingsschritte_delta", if (isResearch) researchTraining.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else if (isImage) report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L)) else report.optLong("training_steps_delta", 0L))
                 .put("trainingsbeispiele", if (isResearch) researchTraining.optInt("trainingExamplesCreated", prefs.getInt("training_examples_created", 0)) else if (isImage) learned else 0)
                 .put("parameter_anzahl", if (isResearch) researchTraining.optInt("parameterCount", 0) else if (isImage) report.optInt("parameterCount", 0) else 0)
                 .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else if (isImage) report.optInt("changedParametersMaxPerImage", 0) else 0)
@@ -1289,13 +1337,22 @@ class MainActivity : Activity() {
                     })
                     .put("entdeckungsfehler_gesamt", report.optInt("discoveryErrorCount", (report.optJSONArray("discoveryErrors") ?: JSONArray()).length()))
                     .put("richtlinien_uebersprungen", report.optInt("policySkipCount", report.optInt("discoveryPolicySkipCount", (report.optJSONArray("discoveryPolicySkips") ?: JSONArray()).length())))
-                    .put("skip_arten", report.optJSONObject("skipReasonCounts") ?: JSONObject())
+                    .put("skip_arten", if (imageItems.length() > 0) imageSkipReasonCounts else report.optJSONObject("skipReasonCounts") ?: JSONObject())
                     .put("fehler_arten", report.optJSONObject("failureTypeCounts") ?: JSONObject())
-                    .put("lizenzpruefung_offen", report.optInt("licenseReviewOpen", 0))
-                    .put("trainingsfaehige_quellen", report.optInt("trainingEligibleSources", 0))
+                    .put("lizenzpruefung_offen", imageLicenseReviewOpen)
+                    .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
                     .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length()))
                     .put("beispiele", imageSamples)
-                    .put("trainingsschritte", report.optLong("trainingSteps", 0L))
+                    .put("trainingsschritte", report.optLong("trainingStepsAfter", report.optLong("trainingSteps", 0L)))
+                    .put("checkpoint_schritte_vorher", report.optLong("trainingStepsBefore", 0L))
+                    .put("checkpoint_schritte_nachher", report.optLong("trainingStepsAfter", report.optLong("trainingSteps", 0L)))
+                    .put("checkpoint_sha256_vorher", report.optString("checkpointFileSha256Before", ""))
+                    .put("checkpoint_sha256_nachher", report.optString("checkpointFileSha256After", ""))
+                    .put("archive_dateien", report.optInt("archivesDownloaded", 0))
+                    .put("archive_eintraege_geprueft", report.optInt("archiveEntriesInspected", 0))
+                    .put("archive_bilder_extrahiert", report.optInt("archiveImagesExtracted", 0))
+                    .put("archive_bilder_gelernt", report.optInt("archiveImagesTrained", 0))
+                    .put("archive_bytes_entpackt", report.optLong("archiveImagesExtractedBytes", 0L))
                     .put("optimizer_updates", report.optLong("optimizerUpdates", 0L))
                     .put("parameter_anzahl", report.optInt("parameterCount", 0))
                     .put("parameter_geaendert_max_pro_bild", report.optInt("changedParametersMaxPerImage", 0))

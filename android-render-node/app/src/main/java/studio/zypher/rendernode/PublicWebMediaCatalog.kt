@@ -32,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Zypher bootstraps from query-driven public search indexes when no saved graph exists,
  * then follows ordinary public links and extracts openly declared media metadata.
  * Content platforms and topics are not privileged by the app.
- * License metadata is retained for provenance but never gates public media discovery.
+ * License evidence is retained for provenance; only positively identified permissive
+ * terms may pass the separate image-training gate.
  */
 internal object PublicWebMediaCatalog {
     data class Discovery<T>(
@@ -51,7 +52,7 @@ internal object PublicWebMediaCatalog {
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
 
-    private data class PageMedia(
+    internal data class PageMedia(
         val pageUrl: String,
         val title: String,
         val creator: String,
@@ -218,6 +219,34 @@ internal object PublicWebMediaCatalog {
 
     internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
         (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
+
+    /** Keep throttled pages durable but move them behind all currently eligible pages. */
+    internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
+        (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
+
+    internal fun selectEligibleCrawlBatch(
+        frontier: List<String>,
+        visited: Set<String>,
+        cooldowns: Map<String, Long>,
+        nowMs: Long,
+        pageBudget: Int
+    ): List<String> = frontier.asSequence()
+        .filterNot { it in visited }
+        .filter { (cooldowns[it] ?: 0L) <= nowMs }
+        .take(pageBudget.coerceAtLeast(1))
+        .toList()
+
+    /** Snapshot keys before pruning: JSONObject.keys() iterates its live backing map. */
+    internal fun pruneExpiredRateLimits(rateLimitedPages: JSONObject, nowMs: Long): Map<String, Long> {
+        val keysSnapshot = rateLimitedPages.keys().asSequence().toList()
+        val activeCooldowns = linkedMapOf<String, Long>()
+        for (url in keysSnapshot) {
+            val until = rateLimitedPages.optLong(url, 0L)
+            if (until > nowMs) activeCooldowns[url] = until
+            else rateLimitedPages.remove(url)
+        }
+        return activeCooldowns
+    }
     private fun persistSearchProviders(state: JSONObject, providers: List<SearchProvider>) {
         state.put("searchProviders", JSONArray().apply {
             providers.forEach { put(JSONObject().put("id", it.id).put("template", it.template).put("descriptorUrl", it.descriptorUrl)) }
@@ -275,6 +304,296 @@ internal object PublicWebMediaCatalog {
         return normalizePublicUrl(expanded) ?: throw IllegalArgumentException("Ungültige OpenSearch-Vorlage.")
     }
 
+    /**
+     * Broad, intentionally interleaved image-discovery themes. Search results are only
+     * candidate pages: every media URL still passes robots, MIME, resolution and license
+     * policy before it can enter the on-device training pipeline.
+     */
+    /**
+     * Openverse offers a documented image-search API with explicit license filters.
+     * Keep the query set focused and small: each response returns multiple independently
+     * attributed records. The result is still revalidated locally before any download.
+     */
+    internal fun openverseApiSearchUrls(): List<String> {
+        val topics = listOf(
+            "anime character illustration",
+            "fantasy architecture environment",
+            "landscape concept art",
+            "portrait lighting photography",
+            "material texture close up",
+            "digital painting illustration",
+            "3D environment render",
+            "botanical illustration"
+        )
+        return topics.map { query ->
+            "https://api.openverse.org/v1/images/?q=" +
+                java.net.URLEncoder.encode(query, "UTF-8") +
+                "&license=cc0%2Cby%2Cpdm&license_type=commercial%2Cmodification" +
+                "&mature=false&filter_dead=true&page_size=20"
+        }
+    }
+
+
+    /**
+     * Direct, documented museum APIs with explicit per-item image-rights fields.
+     * Each endpoint is still subject to the same HTTPS, DNS-pinning and robots checks.
+     * Query volume is intentionally small and sequential.
+     */
+    internal fun imageLicenseFirstApiSearchUrls(): List<String> {
+        // Put the two institutional, item-level rights registries first. One bounded
+        // broad request per institution avoids spending the five-minute run on many
+        // near-identical queries before the first eligible records can be trained.
+        val results = mutableListOf(
+            "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&randomize=1&fields=id,title,share_license_status,creators,url,images",
+            "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&fields=id,title,artist_title,image_id,is_public_domain"
+        )
+        // Openverse remains a secondary broad source. Its per-record rights evidence
+        // is independently checked before any image can be downloaded or trained.
+        results += openverseApiSearchUrls()
+        return results
+    }
+
+    internal fun isClevelandOpenAccessApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("openaccess-api.clevelandart.org", true) &&
+            uri.path == "/api/artworks/" &&
+            uri.rawQuery.orEmpty().contains("cc0") &&
+            uri.rawQuery.orEmpty().contains("has_image=1")
+    }
+
+    internal fun isArtInstituteApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("api.artic.edu", true) &&
+            uri.path == "/api/v1/artworks/search" &&
+            uri.rawQuery.orEmpty().contains("is_public_domain")
+    }
+
+    /** Only records explicitly marked CC0 and carrying an image URL enter the catalog. */
+    internal fun extractClevelandOpenAccessMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val records = JSONObject(jsonText).optJSONArray("data") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                if (!item.optString("share_license_status").equals("CC0", true)) continue
+                val images = item.optJSONObject("images") ?: continue
+                val image = images.optJSONObject("web") ?: images.optJSONObject("print") ?: continue
+                val mediaUrl = image.optString("url").ifBlank { image.optString("uri") }
+                val landing = item.optString("url")
+                val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
+                val landingUri = runCatching { URI(landing) }.getOrNull()
+                if (!mediaUri?.scheme.equals("https", true) ||
+                    !mediaUri?.host.equals("openaccess-cdn.clevelandart.org", true) ||
+                    !landingUri?.scheme.equals("https", true) ||
+                    landingUri?.host?.lowercase(Locale.ROOT) !in setOf("clevelandart.org", "www.clevelandart.org")) continue
+                val creators = item.optJSONArray("creators")
+                val creator = (0 until (creators?.length() ?: 0)).mapNotNull { i ->
+                    creators?.optJSONObject(i)?.let { it.optString("name").ifBlank { it.optString("description") } }
+                }.filter { it.isNotBlank() }.distinct().joinToString(", ")
+                result += PageMedia(
+                    pageUrl = landing,
+                    title = item.optString("title").ifBlank { "Cleveland Museum artwork " + item.optString("id") },
+                    creator = creator,
+                    license = "CC0 1.0",
+                    licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+                    copyrighted = "False",
+                    mediaUrl = mediaUrl,
+                    mime = "image/jpeg"
+                )
+            }
+            result
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** Only records explicitly flagged Public Domain by the Art Institute are accepted. */
+    internal fun extractArtInstitutePublicDomainMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val root = JSONObject(jsonText)
+            val config = root.optJSONObject("config") ?: JSONObject()
+            // The documented API normally returns config.iiif_url. Keep a
+            // verified official fallback for older search responses that omit config.
+            val iiifBase = config.optString("iiif_url")
+                .ifBlank { "https://www.artic.edu/iiif/2" }
+            val baseUri = runCatching { URI(iiifBase) }.getOrNull()
+            if (!baseUri?.scheme.equals("https", true) ||
+                baseUri?.host?.lowercase(Locale.ROOT) !in setOf("www.artic.edu", "artic.edu") ||
+                baseUri?.path.orEmpty().trimEnd('/') != "/iiif/2") return emptyList()
+            val records = root.optJSONArray("data") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                if (!item.optBoolean("is_public_domain", false)) continue
+                val imageId = item.optString("image_id").trim()
+                if (!imageId.matches(Regex("[A-Za-z0-9-]{8,80}"))) continue
+                val id = item.optLong("id", 0L)
+                if (id <= 0L) continue
+                val mediaUrl = iiifBase.trimEnd('/') + "/" + imageId + "/full/1686,/0/default.jpg"
+                val title = item.optString("title").ifBlank { "Art Institute artwork $id" }
+                result += PageMedia(
+                    pageUrl = "https://www.artic.edu/artworks/$id",
+                    title = title,
+                    creator = item.optString("artist_title"),
+                    license = "Public Domain",
+                    licenseUrl = "https://creativecommons.org/publicdomain/mark/1.0/",
+                    copyrighted = "False",
+                    mediaUrl = mediaUrl,
+                    mime = "image/jpeg"
+                )
+            }
+            result
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    internal fun isOpenverseApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals("api.openverse.org", ignoreCase = true) &&
+            uri.path == "/v1/images/" &&
+            uri.rawQuery.orEmpty().contains("license=") &&
+            uri.rawQuery.orEmpty().contains("license_type=")
+    }
+
+    /**
+     * Parse Openverse records without treating its search filter as legal proof.
+     * The exact license code, version, license deed, creator and original landing
+     * page are retained for the separate fail-closed training decision and report.
+     */
+    internal fun extractOpenverseApiMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val root = JSONObject(jsonText)
+            val records = root.optJSONArray("results") ?: JSONArray()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until records.length()) {
+                val item = records.optJSONObject(index) ?: continue
+                val mediaUrl = item.optString("url")
+                if (!mediaUrl.startsWith("https://", ignoreCase = true)) continue
+                val id = item.optString("id")
+                val landing = item.optString("foreign_landing_url")
+                    .takeIf { it.startsWith("https://", ignoreCase = true) }
+                    ?: "https://openverse.org/image/" + java.net.URLEncoder.encode(id, "UTF-8")
+                val code = item.optString("license").trim().lowercase(Locale.ROOT)
+                val version = item.optString("license_version").trim()
+                val license = when (code) {
+                    "by" -> "CC BY" + if (version.isNotBlank()) " $version" else ""
+                    "cc0" -> "CC0" + if (version.isNotBlank()) " $version" else ""
+                    "pdm" -> "Public Domain Mark" + if (version.isNotBlank()) " $version" else ""
+                    "by-sa" -> "CC BY-SA" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc" -> "CC BY-NC" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc-sa" -> "CC BY-NC-SA" + if (version.isNotBlank()) " $version" else ""
+                    "by-nd" -> "CC BY-ND" + if (version.isNotBlank()) " $version" else ""
+                    "by-nc-nd" -> "CC BY-NC-ND" + if (version.isNotBlank()) " $version" else ""
+                    else -> code
+                }
+                fun clean(value: String): String = decodeHtml(value)
+                    .replace(Regex("<[^>]+>"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                result += PageMedia(
+                    pageUrl = landing,
+                    title = clean(item.optString("title")).ifBlank { "Openverse image $id" },
+                    creator = clean(item.optString("creator")).ifBlank { clean(item.optString("attribution")) },
+                    license = license,
+                    licenseUrl = item.optString("license_url").trim(),
+                    copyrighted = "",
+                    mediaUrl = mediaUrl,
+                    mime = item.optString("filetype").ifBlank { "image/unknown" }
+                )
+            }
+            result
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    internal fun imageSearchSeedQueries(): List<String> = listOf(
+        // License-first discovery: the search result should expose a usable rights record,
+        // not merely mention "open access" somewhere in an unrelated article.
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" illustration image",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" photograph",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 3.0\" artwork",
+        "site:commons.wikimedia.org/wiki/File/ \"Public domain\" high resolution image",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0 1.0 Universal\" portrait",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" anime illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" architecture",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" texture",
+        "site:commons.wikimedia.org/wiki/File/ \"Creative Commons Attribution\" landscape",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" character design",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" manga illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" material texture",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" lighting photography",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" 3D render",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" botanical illustration",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" anatomy drawing",
+        "site:commons.wikimedia.org/wiki/File/ \"CC BY 4.0\" visual art",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" abstract art",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" historical painting",
+        "site:commons.wikimedia.org/wiki/File/ \"CC0\" facial expression reference",
+        "site:metmuseum.org/art/collection/search public domain open access image",
+        "site:artic.edu/artworks \"Public Domain\" image artwork",
+        "site:si.edu/object \"CC0\" image open access",
+        "site:rijksmuseum.nl/en/collection \"Public Domain\" image",
+        "site:clevelandart.org/art \"CC0\" open access image",
+        "site:nga.gov/collection/art-object \"open access\" image",
+        "site:collections.lacma.org \"Public Domain\" image",
+        "site:openverse.org image search CC0 public domain",
+        "Openverse CC BY 4.0 image search illustration",
+        "Openverse CC0 anime background illustration",
+        "Creative Commons CC BY 4.0 image dataset with image source license metadata",
+        "CC0 public domain image collection downloadable original image metadata",
+        // Broader visual coverage remains active after the high-yield rights-first probes.
+        "open access text to image diffusion model generated artwork examples",
+        "open licensed text image paired prompt dataset generation prompt image records",
+        "CC0 image prompt pairs text-to-image training dataset samples",
+        "public domain diffusion prompt image pair benchmark dataset",
+        "open access text image pair corpus image generation prompts metadata",
+        "Creative Commons prompt image aligned dataset text to image examples",
+        "Hugging Face image prompt dataset openly licensed image caption prompt pairs",
+        "CC0 anime inspired original character design illustration collection",
+        "public domain portrait photography facial expressions reference images",
+        "open license digital painting concept art environment collection",
+        "public domain architecture buildings perspective photography collection",
+        "CC BY lighting shadow color theory photography examples",
+        "CC0 material texture surface samples fabric metal wood stone",
+        "open access manga illustration sequential composition examples",
+        "public domain landscape nature environment high resolution photographs",
+        "open license 3D rendered objects materials lighting examples",
+        "CC0 character turnaround model sheet pose anatomy illustration",
+        "open access image super resolution restoration before after examples",
+        "Creative Commons fantasy creature creature design concept art",
+        "public domain still life object photography composition examples",
+        "CC BY color palette gradients atmosphere visual design images",
+        "open license urban architecture interior design reference photography",
+        "CC0 hand gesture body pose drawing reference collection",
+        "open access generative adversarial network image synthesis examples",
+        "public domain botanical illustration flowers plants scientific images",
+        "open license landscape matte painting environment concept art",
+        "CC0 face portrait expression sheet illustration reference",
+        "open access image segmentation object recognition visual datasets",
+        "Creative Commons anime manga background scenery illustration",
+        "public domain macro photography natural textures surfaces details",
+        "open license cinematic composition camera angle framing examples",
+        "CC0 stylized 3D character design model renders",
+        "open access diffusion model latent image generation visual examples",
+        "public domain historical paintings art movements high resolution",
+        "open license typography graphic design poster composition examples",
+        "CC BY architectural materials facade concrete glass wood textures",
+        "CC0 animal anatomy wildlife pose reference photography",
+        "open access image-to-image translation style transfer examples",
+        "public domain skies clouds weather atmospheric lighting photography",
+        "open license product photography reflective transparent materials",
+        "CC0 fantasy architecture cityscape environment illustration",
+        "open access image generation evaluation prompt image benchmark examples",
+        "Creative Commons illustration line art shading perspective drawing",
+        "public domain maps diagrams scientific visualization image examples",
+        "open license textile clothing folds fabric texture reference images",
+        "CC0 abstract art geometry color composition visual examples"
+    )
+
     @Synchronized
     fun discoverBootstrapUrls(filesDir: File, maxUrls: Int = 100, searchProfile: String = "research",
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): BootstrapResult {
@@ -283,11 +602,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 2) {
-            // Earlier image runs mixed research-catalog phrases into image queries and
-            // accumulated a large stale frontier. Start a clean image-only discovery
-            // profile once, while retaining the media catalog and historical diagnostics.
-            state.put("imageDiscoveryProfileVersion", 2)
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 8) {
+            // Reset stale search-only candidates once and place institution APIs with
+            // item-level Public Domain/CC0 evidence at the front of the image frontier.
+            // Preserve prior search history and provenance, but clear stale pending URLs.
+            state.put("imageDiscoveryProfileVersion", 8)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -301,6 +620,9 @@ internal object PublicWebMediaCatalog {
         val cached = state.optJSONArray("cachedUrls") ?: JSONArray()
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         val urls = linkedSetOf<String>()
+        // Institution APIs with item-level CC0/Public Domain evidence must lead the
+        // batch; a large stale search cache must never push them past maxUrls.
+        if (searchProfile == "images") imageLicenseFirstApiSearchUrls().forEach { urls += it }
         (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
         val providers = loadSearchProviders(state)
         discoverDirectorySearchProviders(state, providers, shouldStop)
@@ -310,18 +632,7 @@ internal object PublicWebMediaCatalog {
         val pending = ArrayDeque<String>()
         state.optJSONArray("pendingQueries")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { pending.addLast(it) } }
         val seeds = when (searchProfile) {
-            "images" -> listOf(
-                "AI generated images generative art",
-                "text to image generated artwork",
-                "AI illustration collection high resolution",
-                "generative image model outputs",
-                "public domain high resolution artwork images",
-                "Creative Commons illustration collection",
-                "open access computer vision image dataset",
-                "Wikimedia Commons featured pictures",
-                "CC0 digital art and illustration",
-                "open licensed concept art collection"
-            )
+            "images" -> imageSearchSeedQueries()
             "videos" -> listOf("AI generated animation video", "text to video generative AI", "AI animated short films", "image to video motion")
             else -> listOf("artificial intelligence research methods", "generative AI model architecture", "machine learning research datasets",
                 "deep learning algorithms", "neural network training optimization", "transformer attention research",
@@ -830,13 +1141,23 @@ internal object PublicWebMediaCatalog {
         // Discover one source page and return only the next unattempted image.
         // The worker asks for another candidate only after processing and deleting this image.
         val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        val policyFile = File(File(filesDir, "zypher-sources").apply { mkdirs() }, "images-robots-denied-media-v1.json")
+        val permanentlyRobotsDenied = linkedSetOf<String>().apply {
+            runCatching {
+                val saved = JSONArray(policyFile.readText(StandardCharsets.UTF_8))
+                for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { add(it) }
+            }
+        }
         val rejectedByRobots = mutableListOf<String>()
         val candidates = crawl.items.asSequence()
             .filter { item ->
                 if (shouldStop() || item.mediaUrl in excludedMediaUrls ||
+                    item.mediaUrl in permanentlyRobotsDenied ||
                     isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
                     item.mime.startsWith("video/", ignoreCase = true)) false
                 else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+                    permanentlyRobotsDenied.add(item.mediaUrl)
+                    writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
                     if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
                     false
                 } else true
@@ -955,8 +1276,14 @@ internal object PublicWebMediaCatalog {
         // A large persisted frontier must not starve fresh search-engine queries for
         // hours. Image learning refreshes its independent query cursor after every
         // bounded batch of source pages, even while older pages remain queued.
+        val rateLimitedPagesFile = File(root, "$kind-rate-limited-pages-v1.json")
+        val rateLimitedPages = runCatching {
+            JSONObject(rateLimitedPagesFile.readText(StandardCharsets.UTF_8))
+        }.getOrElse { JSONObject() }
+        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, System.currentTimeMillis())
         val refreshBootstrap = frontier.isEmpty() ||
-            (mediaKind == "image" && pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
+            (mediaKind == "image" && (pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
+                frontier.none { it !in cooldownSnapshot.keys }))
         if (refreshBootstrap) {
             val bootstrap = discoverBootstrapUrls(
                 filesDir,
@@ -982,8 +1309,11 @@ internal object PublicWebMediaCatalog {
             val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
         }
-        val batch = frontier.filter { it !in visited }.take(pageBudget)
-        val bootstrapRequired = batch.isEmpty() && frontier.isEmpty()
+        val batch = selectEligibleCrawlBatch(frontier.toList(), visited, cooldownSnapshot,
+            System.currentTimeMillis(), pageBudget)
+        val onlyCoolingDown = batch.isEmpty() && frontier.any { it !in visited } &&
+            frontier.filterNot { it in visited }.all { (cooldownSnapshot[it] ?: 0L) > System.currentTimeMillis() }
+        val bootstrapRequired = batch.isEmpty() && (frontier.isEmpty() || onlyCoolingDown)
         val found = linkedMapOf<String, PageMedia>()
         val fresh = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
@@ -1035,6 +1365,27 @@ internal object PublicWebMediaCatalog {
                     visited += pageUrl
                     continue
                 }
+                if (mediaKind == "image" &&
+                    (isOpenverseApiSearchUrl(pageUrl) || isClevelandOpenAccessApiSearchUrl(pageUrl) ||
+                        isArtInstituteApiSearchUrl(pageUrl))) {
+                    visited += pageUrl
+                    pagesVisited++
+                    val apiItems = when {
+                        isOpenverseApiSearchUrl(pageUrl) -> extractOpenverseApiMedia(html)
+                        isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
+                        else -> extractArtInstitutePublicDomainMedia(html)
+                    }
+                    if (apiItems.isEmpty() && errors.size < 100) {
+                        errors += "$pageUrl: Institution lieferte keine passenden, explizit CC0/Public-Domain-freigegebenen Bilddatensätze."
+                    }
+                    for (item in apiItems) {
+                        if (found.putIfAbsent(item.mediaUrl, item) == null) {
+                            fresh.putIfAbsent(item.mediaUrl, item)
+                            newCandidatesAdded++
+                        }
+                    }
+                    continue
+                }
                 val providerStateFile = File(root, "public-web-bootstrap-$kind-state.json")
                 val providerState = runCatching { JSONObject(providerStateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
                 val discoveredProviders = loadSearchProviders(providerState)
@@ -1054,6 +1405,8 @@ internal object PublicWebMediaCatalog {
                         }
                     }
                 }
+                // License metadata is retained for provenance but never gates public media discovery.
+                // Training eligibility is decided later, per exact media asset, before download and learning.
                 for (item in pageItems) {
                     if (found.putIfAbsent(item.mediaUrl, item) == null) {
                         fresh.putIfAbsent(item.mediaUrl, item)
@@ -1065,21 +1418,44 @@ internal object PublicWebMediaCatalog {
                 }
             } catch (error: Throwable) {
                 val message = (error.message ?: error.javaClass.simpleName).take(240)
-                errors += "$pageUrl: $message"
-                if (isTerminalHttpFailure(message)) {
-                    // Authentication/authorization and other permanent client errors
-                    // must not remain at the head of the durable frontier forever.
+                // Terminal source responses and pages beyond the bounded parser limit
+                // are not transient crawler failures. Mark them visited so one oversized
+                // or access-denied page cannot consume every later five-minute run.
+                // Openverse has had intermittent 5xx/timeouts. These are transient
+                // service failures, not terminal source exclusions: retain the URL,
+                // report the error and retry after a bounded cooldown.
+                val openverseCooldownMs = if (isOpenverseApiSearchUrl(pageUrl)) {
+                    openverseTransientCooldownMs(message)
+                } else null
+                val terminalSourcePage = isTerminalHttpFailure(message) ||
+                    message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
+                if (terminalSourcePage) {
                     visited += pageUrl
+                    if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
+                        message.contains("HTTP 404") || message.contains("HTTP 410")) {
+                        if (policySkips.size < 100) {
+                            policySkips += "$pageUrl: Quellserver verweigert oder beendet den Abruf ($message); wird nicht erneut versucht"
+                        }
+                    }
+                } else {
+                    errors += "$pageUrl: $message"
+                }
+                // A throttled page stays durable but is cooled down so other hosts can run.
+                if (openverseCooldownMs != null) {
+                    rateLimited = true
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + openverseCooldownMs)
+                    continue
                 }
                 if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
                     rateLimited = true
-                    // Preserve this URL in the frontier, but continue other queued
-                    // hosts/pages instead of treating one 429/503 as a run-wide stop.
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + 15L * 60L * 1000L)
                     continue
                 }
             }
         }
-        val remaining = frontier.filter { it !in visited }.distinct()
+        val remaining = prioritizeAfterRateLimit(frontier.filter { it !in visited }.distinct(),
+            rateLimitedPages.keys().asSequence().filter { rateLimitedPages.optLong(it, 0L) > System.currentTimeMillis() }.toSet())
+        writeAtomic(rateLimitedPagesFile, rateLimitedPages.toString(2))
         if (mediaKind == "image") {
             pagesSinceBootstrap = (pagesSinceBootstrap + pagesScanned)
                 .coerceAtMost(IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL)
@@ -1093,7 +1469,17 @@ internal object PublicWebMediaCatalog {
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
         val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
         return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
-            errors, bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage, policySkips, mediaTypeSkips)
+            errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
+            policySkips.distinct(), mediaTypeSkips.distinct())
+    }
+
+    /** Retry transient Openverse server and transport failures without retiring the source. */
+    internal fun openverseTransientCooldownMs(message: String): Long? {
+        val transient = Regex(
+            "HTTP 5(?!03)\\d\\d|timed out|timeout|stream was reset",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(message)
+        return if (transient) 5L * 60L * 1000L else null
     }
 
     internal fun isTerminalHttpFailure(message: String): Boolean {
@@ -1171,8 +1557,13 @@ internal object PublicWebMediaCatalog {
             .let(::decodeHtml).replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(400)
         val creator = meta(html, "author", "dc.creator", "article:author", "creator").let(::decodeHtml).take(500)
         val copyright = meta(html, "copyrighted", "dc.rights.copyrighted").let(::decodeHtml)
-        val licenseMeta = meta(html, "license", "dc.rights", "rights", "copyright")
-        val licenseLink = extractLicenseLink(html).orEmpty()
+        // Wikimedia Commons exposes file-level rights in its visible license template,
+        // not consistently in HTML meta tags or Schema.org JSON-LD. Read only the
+        // dedicated license template block; never infer rights from surrounding prose.
+        val wikimediaLicense = extractWikimediaLicenseEvidence(pageUrl, html)
+        val licenseMeta = meta(html, "license", "dc.rights", "rights", "og:license", "dc.rights.license", "dcterms.license")
+            .ifBlank { wikimediaLicense.name }
+        val licenseLink = extractLicenseLink(html).orEmpty().ifBlank { wikimediaLicense.url }
         val licenseUrl = resolve(pageUrl, licenseLink).orEmpty()
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
@@ -1217,6 +1608,17 @@ internal object PublicWebMediaCatalog {
             for (key in listOf("og:image", "og:image:url", "twitter:image", "image_src")) {
                 val value = meta(html, key)
                 if (value.isNotBlank()) mediaUrls += value to null
+            }
+            // Public dataset and artwork collections often publish licensed ZIP/TAR bundles
+            // as ordinary download links rather than <img> elements. Discover only explicit
+            // archive suffixes; the download still needs page-level license evidence and
+            // the archive signature/entry checks before any extracted image can be trained.
+            for (tag in Regex("(?is)<a\\b[^>]*>").findAll(html)) {
+                val href = attribute(tag.value, "href").trim()
+                val path = href.substringBefore("?").substringBefore("#").lowercase(Locale.ROOT)
+                if (listOf(".zip", ".tar", ".tar.gz", ".tgz", ".gz").any(path::endsWith)) {
+                    mediaUrls += href to null
+                }
             }
         } else {
             for (tag in Regex("(?is)<(?:video|source)\\b[^>]*>").findAll(html)) {
@@ -1271,6 +1673,9 @@ internal object PublicWebMediaCatalog {
                 mediaUrl.substringBefore('?').endsWith(".gif", true) -> "image/gif"
                 mediaUrl.substringBefore('?').endsWith(".webp", true) -> "image/webp"
                 mediaUrl.substringBefore('?').endsWith(".avif", true) -> "image/avif"
+                mediaUrl.substringBefore('?').endsWith(".zip", true) -> "application/zip"
+                mediaUrl.substringBefore('?').endsWith(".tar", true) -> "application/x-tar"
+                mediaUrl.substringBefore('?').endsWith(".tgz", true) || mediaUrl.substringBefore('?').endsWith(".gz", true) -> "application/gzip"
                 else -> if (kind == "image") "image/unknown" else "video/unknown"
             }
             PageMedia(pageUrl, itemTitle, itemCreator, itemLicense, itemLicenseUrl,
@@ -1382,6 +1787,85 @@ internal object PublicWebMediaCatalog {
             json.getString("mediaUrl"), json.optString("mime"))
     }.getOrNull()
 
+    /** Only positively identified permissive metadata may enter training; unknown and SA stay review-open. */
+    internal fun isImageLicenseApprovedForTraining(decision: String): Boolean =
+        decision == "permissive_metadata"
+
+    /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
+    internal data class LicenseEvidence(val name: String = "", val url: String = "")
+
+    /**
+     * Extract the explicit license shown in Wikimedia Commons' machine-readable
+     * license template. A file page can expose og:image while leaving the rights
+     * only in licensetpl_short/licensetpl_link markup, which otherwise became
+     * review_open despite an explicit CC BY or CC0 grant.
+     */
+    internal fun extractWikimediaLicenseEvidence(pageUrl: String, html: String): LicenseEvidence {
+        val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return LicenseEvidence()
+        if (!uri.host.equals("commons.wikimedia.org", ignoreCase = true)) return LicenseEvidence()
+        val isFilePage = uri.path.startsWith("/wiki/File:", ignoreCase = true) ||
+            (uri.path == "/w/index.php" && uri.rawQuery.orEmpty().contains("title=File:", ignoreCase = true))
+        if (!isFilePage) return LicenseEvidence()
+
+        val marker = Regex("""(?is)class\s*=\s*["'][^"']*\blicensetpl_short\b[^"']*["']""").find(html)
+            ?: return LicenseEvidence()
+        val tableStart = html.lastIndexOf("<table", marker.range.first, ignoreCase = true)
+        val tableEnd = if (tableStart >= 0) html.indexOf("</table>", marker.range.last + 1, ignoreCase = true) else -1
+        val block = if (tableStart >= 0 && tableEnd > marker.range.last) {
+            html.substring(tableStart, tableEnd + "</table>".length)
+        } else {
+            html.substring(marker.range.first, (marker.range.last + 2400).coerceAtMost(html.length))
+        }
+        val shortTag = Regex("""(?is)<([a-z0-9]+)\b(?=[^>]*class\s*=\s*["'][^"']*\blicensetpl_short\b[^"']*["'])[^>]*>(.*?)</\1>""")
+            .find(block)
+        val name = shortTag?.groupValues?.getOrNull(2)?.let(::decodeHtml)
+            ?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val link = Regex("""(?is)<a\b(?=[^>]*class\s*=\s*["'][^"']*\blicensetpl_link\b[^"']*["'])[^>]*href\s*=\s*["']([^"']+)["'][^>]*>""")
+            .find(block)?.groupValues?.getOrNull(1).orEmpty()
+        val safeLicenseUrl = link.takeIf {
+            val licenseUri = runCatching { URI(it) }.getOrNull()
+            licenseUri?.scheme.equals("https", true) &&
+                licenseUri?.host.equals("creativecommons.org", true) &&
+                (licenseUri?.path.orEmpty().startsWith("/licenses/by/") ||
+                    licenseUri?.path.orEmpty().startsWith("/licenses/by-sa/") ||
+                    licenseUri?.path.orEmpty().startsWith("/publicdomain/zero/") ||
+                    licenseUri?.path.orEmpty().startsWith("/publicdomain/mark/"))
+        }.orEmpty()
+        return LicenseEvidence(name, safeLicenseUrl)
+    }
+
+    internal fun imageLicenseDecision(
+        license: String,
+        licenseUrl: String,
+        copyrighted: String,
+        usageTerms: String
+    ): String {
+        val evidence = listOf(license, licenseUrl, usageTerms)
+            .joinToString(" ").lowercase(Locale.ROOT).replace('_', '-')
+        val restricted = listOf(
+            "all rights reserved", "non-commercial", "noncommercial", "by-nc",
+            "no derivatives", "no-derivatives", "by-nd", "no ai training",
+            "no machine learning", "not for ai training", "not for machine learning",
+            "personal use only", "no redistribution", "proprietary"
+        ).any { evidence.contains(it) }
+        if (restricted) return "explicitly_restricted"
+        val explicitCcBy = listOf(
+            "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
+            "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0",
+            "creative commons attribution 1.0", "creative commons attribution 2.0",
+            "creative commons attribution 2.5", "creative commons attribution 3.0",
+            "creative commons attribution 4.0", "attribution 4.0 international"
+        ).any { evidence.contains(it) }
+        val knownPermissive = explicitCcBy || listOf(
+            "cc0", "cc0 1.0 universal", "public domain", "public domain mark 1.0",
+            "creativecommons.org/publicdomain/zero/", "creativecommons.org/publicdomain/mark/",
+            "creativecommons.org/licenses/by/"
+        ).any { evidence.contains(it) }
+        if (knownPermissive) return "permissive_metadata"
+        // A copyright marker by itself is not a license restriction. Keep it open for review.
+        return "review_open"
+    }
+
     private fun normalizeLicenseName(raw: String, licenseUrl: String): String {
         val value = decodeHtml(raw).replace(Regex("\\s+"), " ").trim()
         if (value.isNotBlank()) return value
@@ -1438,6 +1922,9 @@ internal object PublicWebMediaCatalog {
     internal fun normalizePublicUrl(raw: String): String? = runCatching {
         val uri = URI(raw.trim()).normalize()
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
+        // Reject malformed concatenations such as host.comhttps:/download/... rather
+        // than carrying a broken host through search and source diagnostics.
+        require(uri.rawAuthority?.contains("https:", ignoreCase = true) != true)
         require(uri.rawUserInfo == null)
         // Keep already-escaped path/query octets intact. The multi-argument URI
         // constructor accepts decoded components and would turn '%' into '%25'.
@@ -1514,6 +2001,7 @@ internal object PublicWebMediaCatalog {
     private fun fetchText(rawUrl: String, checkRobots: Boolean = true, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): String? {
         var current = normalizePublicUrl(rawUrl) ?: throw IllegalArgumentException("Nur öffentliche HTTPS-Seiten sind erlaubt.")
         var redirects = 0
+        var timeoutRetries = 0
         while (true) {
             if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
             if (checkRobots && !isAllowedByRobots(current, shouldStop)) throw IllegalStateException("robots.txt verbietet den Abruf dieser URL: " + current.take(180))
@@ -1522,7 +2010,10 @@ internal object PublicWebMediaCatalog {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", CONTACT_AGENT)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9")
+                if (uri.host.equals("api.artic.edu", true)) {
+                    setRequestProperty("AIC-User-Agent", "ZAIpher AI (https://github.com/mervaagaogluuu-crypto/Zypher-Ai)")
+                }
+                setRequestProperty("Accept", "application/json,text/html,application/xhtml+xml,application/xml;q=0.9")
                 setRequestProperty("Accept-Encoding", "identity")
             }
             trackActiveConnection(connection)
@@ -1540,19 +2031,34 @@ internal object PublicWebMediaCatalog {
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
                 val mime = connection.contentType.orEmpty().lowercase(Locale.ROOT)
                 if (mime.isNotBlank() && !(mime.contains("html") || mime.contains("xml") || mime.contains("json") || mime.startsWith("text/"))) return null
-                if (connection.contentLengthLong > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
-                val output = ByteArrayOutputStream()
+                // Parse a bounded prefix instead of discarding an otherwise useful page
+                // solely because its declared or streamed body exceeds the parser budget.
+                // The connection is still closed immediately after MAX_PAGE_BYTES.
+                val output = ByteArrayOutputStream(32_768)
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(8192)
-                    while (true) {
+                    while (output.size() < MAX_PAGE_BYTES) {
                         if (shouldStop()) throw InterruptedException("Öffentlicher Webabruf wurde gestoppt.")
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (output.size() + count > MAX_PAGE_BYTES) throw IllegalStateException("Webseite überschreitet das Größenlimit.")
-                        output.write(buffer, 0, count)
+                        val writable = minOf(count, MAX_PAGE_BYTES - output.size())
+                        if (writable > 0) output.write(buffer, 0, writable)
+                        if (writable < count) break
                     }
                 }
                 return output.toString("UTF-8")
+            } catch (error: java.net.SocketTimeoutException) {
+                // A single transient origin timeout must not retire an otherwise useful page.
+                // Keep retries bounded so slow hosts cannot consume the complete learning run.
+                if (timeoutRetries >= 1 || shouldStop()) throw error
+                timeoutRetries++
+                try {
+                    Thread.sleep(750L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedException("Öffentlicher Webabruf wurde während der Timeout-Wiederholung gestoppt.")
+                }
+                continue
             } finally {
                 untrackActiveConnection(connection)
                 connection.disconnect()
