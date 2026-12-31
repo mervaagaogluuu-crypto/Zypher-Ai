@@ -17,9 +17,9 @@ import androidx.media3.ui.PlayerView
 
 /**
  * Full-screen playback of the user's original packaged ZAIpher intro MP4.
- * Media3 renders H.264 video through a TextureView-backed PlayerView and plays
- * the AAC soundtrack from the same file. Guarded timeouts and tap-to-skip
- * ensure a decoder problem can never strand the dashboard behind the intro.
+ * Media3 renders H.264 video using PlayerView's supported default video surface
+ * and plays the AAC soundtrack from the same file. Guarded timeouts and
+ * tap-to-skip ensure a decoder problem can never strand the dashboard.
  */
 internal class ZypherIntroView(
     context: Context,
@@ -32,7 +32,6 @@ internal class ZypherIntroView(
 
     private val playerView = PlayerView(context).apply {
         useController = false
-        setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.rgb(5, 7, 16))
         setKeepContentOnPlayerReset(true)
