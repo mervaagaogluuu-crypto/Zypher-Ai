@@ -16,6 +16,37 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun githubRepositoryLicenseMetadataIsCapturedWithoutGrantingAssetClearance() {
+        val imageUrl = "https://github.com/zhang-haojie/LetsTalk/blob/main/assets/teaser_tmm.png?raw=true"
+        assertEquals("zhang-haojie" to "LetsTalk",
+            PublicWebMediaCatalog.githubRepositoryCoordinates(imageUrl))
+        assertEquals("https://api.github.com/repos/zhang-haojie/LetsTalk/license",
+            PublicWebMediaCatalog.githubRepositoryLicenseApiUrl(imageUrl))
+        val evidence = PublicWebMediaCatalog.extractGitHubRepositoryLicenseEvidence(
+            imageUrl,
+            """{"name":"Apache License 2.0","path":"LICENSE","html_url":"https://github.com/zhang-haojie/LetsTalk/blob/main/LICENSE","license":{"key":"apache-2.0","name":"Apache License 2.0","spdx_id":"Apache-2.0"}}"""
+        )
+        assertNotNull(evidence)
+        assertEquals("Apache-2.0", evidence?.spdxId)
+        assertEquals("repository_metadata_only_asset_clearance_not_inferred",
+            evidence?.toJson()?.optString("scope"))
+        assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(
+            PublicWebMediaCatalog.imageLicenseDecision("", "", "", "")))
+        assertNull(PublicWebMediaCatalog.githubRepositoryCoordinates(
+            "https://github.com/zhang-haojie/LetsTalk"))
+        assertNull(PublicWebMediaCatalog.extractGitHubRepositoryLicenseEvidence(
+            imageUrl, """{"license":{"spdx_id":"NOASSERTION","name":"Other"}}"""))
+    }
+
+    @Test
+    fun rightsFirstApiPolicyVersionForcesARecheckOfPreviouslyVisitedEndpoints() {
+        assertEquals(4, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
+        assertTrue(PublicWebMediaCatalog.isImageRightsApiSearchUrl(
+            "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&prop=imageinfo&iiprop=extmetadata"))
+        assertFalse(PublicWebMediaCatalog.isImageRightsApiSearchUrl("https://example.org/image.jpg"))
+    }
+
+    @Test
     fun explicitCreativeCommonsAttributionAndPublicDomainEvidenceIsRecognizedButSaAndNcAreNot() {
         assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             "", "https://creativecommons.org/licenses/by/4.0/", "", ""))
