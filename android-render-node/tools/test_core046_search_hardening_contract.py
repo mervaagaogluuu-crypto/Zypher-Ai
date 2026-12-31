@@ -87,7 +87,7 @@ checks = {
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = 1,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+        'discoverImages(filesDir, maxCandidates = 4,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
         'val download = if (localImagePath != null)' in IMAGE and 'else downloadImage(' in IMAGE
         and 'shouldStop = { stopRequested() || deadlineReached() }' in IMAGE
