@@ -261,6 +261,14 @@ internal object PublicWebMediaCatalog {
         return (priority.filterNot { it in visited } + existing.filterNot { it in priority }).distinct()
     }
 
+    /** Defer legacy, unlicensed cache entries while an eligible rights-first API seed remains. */
+    internal fun shouldDeferLegacyImageCandidates(
+        prioritySources: List<String>,
+        visited: Set<String>,
+        cooldowns: Map<String, Long>,
+        nowMs: Long
+    ): Boolean = prioritySources.any { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
+
     /** Keep throttled pages durable but move them behind all currently eligible pages. */
     internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
         (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
@@ -1661,7 +1669,15 @@ internal object PublicWebMediaCatalog {
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
         writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
-        val orderedItems = fresh.values + found.values.filterNot { it.mediaUrl in fresh }
+        // Do not drain a legacy catalog full of unknown-license search hits while
+        // eligible official rights registries are still waiting in the frontier.
+        // Return only results from the current API page until the rights-first wave
+        // has been attempted (or every remaining endpoint is in cooldown).
+        val deferLegacyImageCatalog = mediaKind == "image" && shouldDeferLegacyImageCandidates(
+            imageLicenseFirstApiSearchUrls(), visited, cooldownSnapshot, System.currentTimeMillis()
+        )
+        val orderedItems = if (deferLegacyImageCatalog) fresh.values.toList()
+            else fresh.values + found.values.filterNot { it.mediaUrl in fresh }
         return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
             policySkips.distinct(), mediaTypeSkips.distinct())
