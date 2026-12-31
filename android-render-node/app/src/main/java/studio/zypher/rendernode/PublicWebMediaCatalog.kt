@@ -831,12 +831,23 @@ internal object PublicWebMediaCatalog {
                     continue
                 }
                 discoverOpenSearchProviders(attempt.html, attempt.searchUrl, providers, shouldStop)
+                batchSuccessCount++
                 attempt.urls.forEach { urls += it }
                 batchResultCount += attempt.urls.size
-                batchSuccessCount++
-                history.put(JSONObject().put("query", query).put("provider", provider.id)
-                    .put("resultCount", attempt.urls.size).put("timestampEpochMs", now)
-                    .put("status", if (attempt.urls.isEmpty()) "empty" else "success"))
+                if (attempt.urls.isEmpty()) {
+                    // Preserve empty-but-reachable provider responses as durable diagnostics.
+                    // A successful HTTP response with no extractable links is not a useful
+                    // search result and must remain visible after the batch is saved.
+                    val emptyResultError = "${provider.id}: Suchanbieter lieferte 0 extrahierbare Ergebnislinks."
+                    failure = emptyResultError
+                    history.put(JSONObject().put("query", query).put("provider", provider.id)
+                        .put("resultCount", 0).put("timestampEpochMs", now)
+                        .put("status", "empty").put("error", emptyResultError))
+                } else {
+                    history.put(JSONObject().put("query", query).put("provider", provider.id)
+                        .put("resultCount", attempt.urls.size).put("timestampEpochMs", now)
+                        .put("status", "success"))
+                }
             }
             if (shouldStop()) {
                 // A user stop or run deadline must not consume a query whose provider
@@ -849,6 +860,8 @@ internal object PublicWebMediaCatalog {
             cursor += batch.size
             if (batchResultCount == 0 && batchSuccessCount == 0) {
                 failure = failure.ifBlank { "Alle Suchanbieter dieses parallelen Suchlaufs sind fehlgeschlagen." }
+            } else if (batchResultCount == 0) {
+                failure = failure.ifBlank { "Alle erreichbaren Suchanbieter lieferten 0 extrahierbare Ergebnislinks." }
             } else {
                 failure = ""
             }
