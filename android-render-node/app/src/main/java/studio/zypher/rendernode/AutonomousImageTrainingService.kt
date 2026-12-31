@@ -393,6 +393,14 @@ internal class AutonomousImageTrainingService : Service() {
                 val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
                     license, normalizedLicenseUrl, copyrighted, usageTerms
                 )
+                // Repository-level GitHub licensing is recorded as provenance only.
+                // It never substitutes for an asset-specific license grant.
+                val repositoryLicenseEvidence = if (licenseDecision == "review_open") {
+                    PublicWebMediaCatalog.fetchGitHubRepositoryLicenseEvidence(
+                        page.optString("sourcePage").ifBlank { imageUrl },
+                        shouldStop = { stopRequested() || deadlineReached() }
+                    )
+                } else null
                 attemptedUrls.add(imageUrl)
                 if (licenseDecision == "explicitly_restricted") {
                     permanentlyExcludedLicenseUrls.add(imageUrl)
@@ -431,6 +439,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("copyrighted", copyrighted)
                         .put("licenseReviewStatus", "open")
                         .put("licenseDecision", licenseDecision)
+                        .put("repositoryLicenseEvidence", repositoryLicenseEvidence?.toJson() ?: JSONObject.NULL)
                         .put("skipCategory", "license_review_open")
                         .put("downloadStatus", "not_started")
                         .put("reason", "Lizenz/Nutzungsrechte nicht eindeutig für das Training freigegeben; Quelle bleibt zur Prüfung offen"))
@@ -931,6 +940,18 @@ internal class AutonomousImageTrainingService : Service() {
             val bootstrapError = bootstrapState.optString("lastError", "").ifBlank {
                 lastBootstrapEntry?.optString("error").orEmpty()
             }
+            val searchProviderDiagnostics = JSONObject()
+            for (historyIndex in 0 until bootstrapHistory.length()) {
+                val entry = bootstrapHistory.optJSONObject(historyIndex) ?: continue
+                val provider = entry.optString("provider").ifBlank { "unknown" }
+                val stats = searchProviderDiagnostics.optJSONObject(provider) ?: JSONObject()
+                val statusName = entry.optString("status").ifBlank { "unknown" }
+                stats.put("attempts", stats.optInt("attempts", 0) + 1)
+                    .put("results", stats.optInt("results", 0) + entry.optInt("resultCount", 0))
+                    .put(statusName, stats.optInt(statusName, 0) + 1)
+                searchProviderDiagnostics.put(provider, stats)
+            }
+            val rightsApiDiagnostics = PublicWebMediaCatalog.imageRightsApiDiagnostics(filesDir)
             val skipReasonCounts = JSONObject()
             val failureTypeCounts = JSONObject()
             val policySkipUrls = linkedSetOf<String>()
@@ -973,6 +994,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryMediaTypeSkips", JSONArray().apply { allDiscoveryMediaTypeSkips.forEach { put(it) } })
                 .put("discoveryMediaTypeSkipCount", allDiscoveryMediaTypeSkips.size)
                 .put("bootstrapSearchHistory", bootstrapHistory)
+                .put("searchProviderDiagnostics", searchProviderDiagnostics)
+                .put("imageRightsApiDiagnostics", rightsApiDiagnostics)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
