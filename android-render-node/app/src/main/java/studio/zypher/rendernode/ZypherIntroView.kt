@@ -99,7 +99,7 @@ internal class ZypherIntroView(
                 }
             })
 
-            val uri = Uri.parse("android.resource://" + context.packageName + "/" + R.raw.zaipher_intro)
+            val uri = Uri.parse("android.resource://" + context.packageName + "/" + R.raw.zaipher_intro2)
             exoPlayer.setMediaItem(MediaItem.fromUri(uri))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
