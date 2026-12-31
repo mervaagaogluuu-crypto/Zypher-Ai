@@ -1616,7 +1616,7 @@ internal object PublicWebMediaCatalog {
             isArtInstituteApiSearchUrl(rawUrl)
         if (!isImageApi) return null
         val transient = Regex(
-            "HTTP 5\\d\\d|timed out|timeout|stream was reset",
+            "HTTP 5(?!03)\\d\\d|timed out|timeout|stream was reset",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(message)
         return if (transient) 5L * 60L * 1000L else null
