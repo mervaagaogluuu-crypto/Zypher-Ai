@@ -389,9 +389,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Put the animated intro on screen first. Building the large dashboard before
-        // the first frame kept Android's static system splash visible for too long.
-        showZypherIntro()
+        // Play the intro only for a genuinely new task launch. When Android
+        // restores this Activity after Home/app switching or process recreation,
+        // restore the dashboard directly instead of replaying the full intro.
+        if (savedInstanceState == null) {
+            showZypherIntro()
+        } else {
+            finishIntroAndBuildDashboard()
+        }
         worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
         NightRunCoordinator.schedule(this, startIfInWindow = true)
     }
