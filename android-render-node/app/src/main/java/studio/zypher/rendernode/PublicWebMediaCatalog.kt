@@ -105,7 +105,7 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
-    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 4
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 5
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
