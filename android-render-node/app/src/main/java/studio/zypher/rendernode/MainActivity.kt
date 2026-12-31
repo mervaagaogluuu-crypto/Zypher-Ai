@@ -346,12 +346,14 @@ class MainActivity : Activity() {
             if (!isFinishing && !isDestroyed &&
                 (state in activeStates || unifiedState in activeStates || imageState in activeStates || researchState in activeStates || trainingStatusPollsRemaining > 0)) {
                 if (trainingStatusPollsRemaining > 0) trainingStatusPollsRemaining--
-                mainHandler.postDelayed(this, 1000L)
+                mainHandler.postDelayed(this, 2500L)
             }
         }
     }
     private val trainingPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        mainHandler.post { refreshOnDeviceStatus() }
+        // Coalesce bursts of worker preference writes into one dashboard refresh.
+        mainHandler.removeCallbacks(statusRefresh)
+        mainHandler.postDelayed(statusRefresh, 180L)
     }
     private val permissionCode = 47008
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
@@ -386,13 +388,20 @@ class MainActivity : Activity() {
     }
 
     private var dashboardReady = false
+    private val taskRestorePrefs by lazy { getSharedPreferences("zypher_task_restore", MODE_PRIVATE) }
+    private val statusRefresh = Runnable {
+        if (dashboardReady && !isFinishing && !isDestroyed) refreshOnDeviceStatus()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Play the intro only for a genuinely new task launch. When Android
-        // restores this Activity after Home/app switching or process recreation,
-        // restore the dashboard directly instead of replaying the full intro.
-        if (savedInstanceState == null) {
+        // Android can recreate an existing Recents task without a saved instance
+        // bundle. Remember the task ID when it backgrounds so returning to that
+        // task never replays the intro. A genuinely new task still gets the intro.
+        val returningToBackgroundTask =
+            taskRestorePrefs.getInt("background_task_id", -1) == taskId
+        taskRestorePrefs.edit().remove("background_task_id").apply()
+        if (savedInstanceState == null && !returningToBackgroundTask) {
             showZypherIntro()
         } else {
             finishIntroAndBuildDashboard()
@@ -420,6 +429,7 @@ class MainActivity : Activity() {
             registerReceiver(benchmarkReceiver, filter)
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
+        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         startLocalServer()
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
@@ -440,8 +450,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        taskRestorePrefs.edit().remove("background_task_id").apply()
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         if (!dashboardReady) return
+        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
@@ -455,7 +467,15 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         mainHandler.removeCallbacks(trainingStatusPoll)
+        mainHandler.removeCallbacks(statusRefresh)
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Persist only the task identity, not a global "intro already played" flag:
+        // a new launcher task must still show the cold-start intro.
+        taskRestorePrefs.edit().putInt("background_task_id", taskId).apply()
+        super.onStop()
     }
 
     private fun requestNightAlarmPermissionIfNeeded() {
@@ -489,7 +509,6 @@ class MainActivity : Activity() {
     }
 
     private fun refreshOnDeviceStatus() {
-        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val unifiedRunId = unified.getString("run_id", "").orEmpty()
         val unifiedState = unified.getString("status", "idle") ?: "idle"
