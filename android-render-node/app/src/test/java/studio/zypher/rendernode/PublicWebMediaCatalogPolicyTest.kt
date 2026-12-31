@@ -166,6 +166,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun legacyImageCandidatesWaitForEligibleRightsFirstApis() {
+        val priority = listOf("https://api.example.org/cc0", "https://api.example.org/openverse")
+        assertTrue(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
+            priority, emptySet(), emptyMap(), 1_000L))
+        assertTrue(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
+            priority, setOf(priority[0]), emptyMap(), 1_000L))
+        assertFalse(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
+            priority, priority.toSet(), emptyMap(), 1_000L))
+        assertFalse(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
+            priority, emptySet(), priority.associateWith { 2_000L }, 1_000L))
+        assertTrue(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
+            priority, emptySet(), priority.associateWith { 500L }, 1_000L))
+    }
+
+    @Test
     fun parallelSearchProviderBatchesRotateAcrossTheWholeProviderPool() {
         val providers = (1..13).map { "provider-$it" }
         assertEquals(providers.take(8),
