@@ -154,6 +154,18 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun parallelSearchProviderBatchesRotateAcrossTheWholeProviderPool() {
+        val providers = (1..13).map { "provider-$it" }
+        assertEquals(providers.take(8),
+            PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 0L, 8))
+        assertEquals(providers.drop(8) + providers.take(3),
+            PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 8L, 8))
+        assertEquals(providers.take(8),
+            PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 16L, 8))
+        assertTrue(PublicWebMediaCatalog.selectParallelSearchProviderIds(emptyList(), 0L).isEmpty())
+    }
+
+    @Test
     fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
         assertEquals(6L * 60L * 60L * 1000L,
             PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
