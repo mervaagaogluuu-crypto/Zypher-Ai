@@ -838,6 +838,14 @@ internal object PublicWebMediaCatalog {
                     .put("resultCount", attempt.urls.size).put("timestampEpochMs", now)
                     .put("status", if (attempt.urls.isEmpty()) "empty" else "success"))
             }
+            if (shouldStop()) {
+                // A user stop or run deadline must not consume a query whose provider
+                // batch was only partially processed. Keep it at the front for next run.
+                seen.remove(query)
+                pending.addFirst(query)
+                save()
+                break
+            }
             cursor += batch.size
             if (batchResultCount == 0 && batchSuccessCount == 0) {
                 failure = failure.ifBlank { "Alle Suchanbieter dieses parallelen Suchlaufs sind fehlgeschlagen." }
