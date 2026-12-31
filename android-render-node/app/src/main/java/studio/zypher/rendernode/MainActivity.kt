@@ -386,6 +386,7 @@ class MainActivity : Activity() {
     }
 
     private var dashboardReady = false
+    @Volatile private var preparedDashboard: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -397,13 +398,20 @@ class MainActivity : Activity() {
     }
 
     private fun showZypherIntro() {
-        val intro = ZypherIntroView(this) { finishIntroAndBuildDashboard() }
+        val intro = ZypherIntroView(this, onFirstFrame = { prepareDashboard() }) { finishIntroAndBuildDashboard() }
         setContentView(intro)
+    }
+
+    private fun prepareDashboard() {
+        if (preparedDashboard != null || dashboardReady || isFinishing || isDestroyed) return
+        preparedDashboard = buildDashboard()
     }
 
     private fun finishIntroAndBuildDashboard() {
         if (dashboardReady || isFinishing || isDestroyed) return
-        buildDashboard()
+        val dashboard = preparedDashboard ?: buildDashboard()
+        preparedDashboard = null
+        setContentView(dashboard)
         dashboardReady = true
         val filter = android.content.IntentFilter().apply {
             addAction("studio.zypher.rendernode.action.BENCHMARK_PROGRESS")
@@ -802,7 +810,7 @@ class MainActivity : Activity() {
      * Shows the actual source records emitted by the three independent workers.
      * Search history and download outcomes are read from run-scoped reports, never inferred.
      */
-    private fun buildDashboard() {
+    private fun buildDashboard(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 18, 18, 12)
@@ -1808,9 +1816,9 @@ class MainActivity : Activity() {
         root.addView(pageHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        setContentView(root)
         showPage("Studio")
         refreshJobViews()
+        return root
     }
 
     private fun updateDeviceStatus() {

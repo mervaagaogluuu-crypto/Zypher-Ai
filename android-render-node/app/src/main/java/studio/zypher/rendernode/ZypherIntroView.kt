@@ -23,11 +23,13 @@ import androidx.media3.ui.PlayerView
  */
 internal class ZypherIntroView(
     context: Context,
+    private val onFirstFrame: () -> Unit = {},
     private val onFinished: () -> Unit
 ) : FrameLayout(context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var finished = false
+    private var firstFrameHandled = false
     private var player: ExoPlayer? = null
 
     private val playerView = PlayerView(context).apply {
@@ -91,6 +93,10 @@ internal class ZypherIntroView(
 
                 override fun onRenderedFirstFrame() {
                     Log.i(TAG, "Original MP4 first video frame rendered.")
+                    if (!firstFrameHandled) {
+                        firstFrameHandled = true
+                        onFirstFrame()
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
