@@ -1177,12 +1177,17 @@ internal class AutonomousImageTrainingService : Service() {
     private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { stopRequested() }): HttpURLConnection {
         if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
         pacePublicRequests(shouldStop)
+        val host = runCatching { java.net.URI(url).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        val requestHeaders = if (host == "www.artic.edu" || host == "artic.edu") {
+            mapOf("AIC-User-Agent" to "ZAIpher AI (https://github.com/mervaagaogluuu-crypto/Zypher-Ai)")
+        } else emptyMap()
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = url,
             connectTimeoutMs = connectTimeout,
             readTimeoutMs = readTimeout,
             onConnection = { activeConnection = it },
-            shouldStop = shouldStop
+            shouldStop = shouldStop,
+            requestHeaders = requestHeaders
         )
     }
 
