@@ -600,6 +600,39 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageElementRightsAreReadFromTheExactImageTag() {
+        val rights = PublicWebMediaCatalog.extractImageElementRights(
+            """<img src="https://cdn.example.org/art.jpg" alt="Example art"
+                data-license="CC BY 4.0"
+                data-license-url="https://creativecommons.org/licenses/by/4.0/"
+                data-creator="Example Artist">""",
+            "https://cdn.example.org/art.jpg"
+        )
+        assertNotNull(rights)
+        assertEquals("CC BY 4.0", rights?.license)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", rights?.licenseUrl)
+        assertEquals("Example Artist", rights?.creator)
+        assertEquals("Example art", rights?.title)
+        assertNull(PublicWebMediaCatalog.extractImageElementRights(
+            """<img src="https://cdn.example.org/other.jpg">""",
+            ""
+        ))
+    }
+
+    @Test
+    fun pageLevelLicenseIsNotCopiedAcrossMultipleUnrelatedImages() {
+        val single = PublicWebMediaCatalog.pageLicenseEvidenceForMedia(
+            1, "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"
+        )
+        assertEquals("CC BY 4.0", single.name)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", single.url)
+        val multiple = PublicWebMediaCatalog.pageLicenseEvidenceForMedia(
+            3, "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"
+        )
+        assertEquals(PublicWebMediaCatalog.LicenseEvidence(), multiple)
+    }
+
+    @Test
     fun imageLicensePolicyOnlyPermanentlyExcludesExplicitlyIncompatibleTerms() {
         assertEquals("explicitly_restricted",
             PublicWebMediaCatalog.imageLicenseDecision("CC BY-NC 4.0", "", "", ""))
