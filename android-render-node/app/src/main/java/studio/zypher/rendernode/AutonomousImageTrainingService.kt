@@ -100,14 +100,42 @@ internal class AutonomousImageTrainingService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_START && !active) {
-            active = true
-            cancelled.set(false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val duration = intent.getLongExtra(EXTRA_DURATION_MS, 60L * 60L * 1000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
             val allowMobile = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
-            thread = Thread({ runWorker(startId, runId, duration, allowMobile) }, "ZypherAutonomousImageLearning").also { it.start() }
+            prefs.edit()
+                .putLong("service_deadline_epoch_ms", System.currentTimeMillis() + duration)
+                .putBoolean("service_allow_mobile_data", allowMobile)
+                .apply()
+            launchWorker(startId, runId, duration, allowMobile)
+        } else if (intent == null && !active) {
+            // Android may recreate a killed foreground-service process with a null
+            // Intent. Resume the same on-device run only while its original deadline
+            // and unified-run ownership are still valid.
+            val runId = prefs.getString("run_id", "").orEmpty()
+            val status = prefs.getString("status", "idle").orEmpty()
+            val remaining = prefs.getLong("service_deadline_epoch_ms", 0L) - System.currentTimeMillis()
+            val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            val ownedRun = unified.getString("run_id", "").orEmpty() == runId &&
+                !unified.getBoolean("stop_requested", false)
+            if (runId.isNotBlank() && status in setOf("starting", "running") && ownedRun && remaining > 0L) {
+                launchWorker(startId, runId, remaining,
+                    prefs.getBoolean("service_allow_mobile_data", false))
+                publishNotification("Bildlernen nach System-Neustart fortgesetzt", force = true)
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        return if (active) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun launchWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
+        active = true
+        cancelled.set(false)
+        thread = Thread({ runWorker(startId, runId, duration, allowMobile) },
+            "ZypherAutonomousImageLearning").also { it.start() }
     }
 
     private fun stopRequested(): Boolean {
@@ -1063,7 +1091,11 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("latest_report", failureReport.toString()).apply()
         } finally {
             cleanupImageTempFiles()
-            prefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
+            prefs.edit()
+                .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                .remove("service_deadline_epoch_ms")
+                .remove("service_allow_mobile_data")
+                .apply()
             active = false
             if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
             wakeLock?.let { if (it.isHeld) it.release() }
