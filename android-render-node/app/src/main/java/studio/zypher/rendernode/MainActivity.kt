@@ -1468,8 +1468,19 @@ class MainActivity : Activity() {
                     else -> item.optString("reason", outcome)
                 }
                 val decoded = item.optString("decodedMediaUrl")
+                val license = item.optString("license").ifBlank {
+                    item.optString("licenseShortName")
+                }.ifBlank { "nicht angegeben" }
+                val licenseUrl = item.optString("licenseUrl")
+                val licenseDecision = item.optString("licenseDecision")
+                    .ifBlank { item.optString("licenseReviewStatus") }
+                    .ifBlank { "nicht geprüft" }
+                val usageTerms = item.optString("usageTerms")
                 val entry = "[$outcome] $title\nQuelle: $source\nBild: $media" +
                     (if (decoded.isNotBlank() && decoded != media) "\nZiel: $decoded" else "") +
+                    "\nLizenz: $license · Entscheidung: $licenseDecision" +
+                    (if (licenseUrl.isNotBlank()) "\nLizenznachweis: $licenseUrl" else "") +
+                    (if (usageTerms.isNotBlank()) "\nNutzungsbedingungen: ${usageTerms.take(180)}" else "") +
                     "\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
                 if (out.length + entry.length > 2250) break
                 out.append(entry)
