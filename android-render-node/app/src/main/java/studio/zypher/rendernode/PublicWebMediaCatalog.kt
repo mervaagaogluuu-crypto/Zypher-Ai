@@ -380,18 +380,75 @@ internal object PublicWebMediaCatalog {
      * Each endpoint is still subject to the same HTTPS, DNS-pinning and robots checks.
      * Query volume is intentionally small and sequential.
      */
-    internal fun imageLicenseFirstApiSearchUrls(): List<String> {
-        // Put the two institutional, item-level rights registries first. One bounded
-        // broad request per institution avoids spending the five-minute run on many
-        // near-identical queries before the first eligible records can be trained.
-        val results = mutableListOf(
-            "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&randomize=1&fields=id,title,share_license_status,creators,url,images",
-            "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&fields=id,title,artist_title,image_id,is_public_domain"
+    internal fun wikimediaCommonsApiSearchUrls(): List<String> {
+        val topics = listOf(
+            "CC0 anime illustration", "CC BY 4.0 character design",
+            "CC0 fantasy landscape", "CC BY-SA 4.0 material texture",
+            "CC0 architecture photography", "CC BY 4.0 portrait lighting",
+            "CC0 botanical illustration", "CC BY 4.0 3D render"
         )
-        // Openverse remains a secondary broad source. Its per-record rights evidence
-        // is independently checked before any image can be downloaded or trained.
-        results += openverseApiSearchUrls()
-        return results
+        return topics.map { query ->
+            "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+                "&gsrnamespace=6&gsrlimit=50&gsrsearch=" +
+                java.net.URLEncoder.encode(query, "UTF-8") +
+                "&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata" +
+                "&iiurlwidth=1280&format=json&formatversion=2"
+        }
+    }
+
+    internal fun isWikimediaCommonsApiSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val query = uri.rawQuery.orEmpty()
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("commons.wikimedia.org", true) &&
+            uri.path == "/w/api.php" && query.contains("generator=search") &&
+            query.contains("gsrnamespace=6") && query.contains("extmetadata")
+    }
+
+    /** Commons API records carry item-level license metadata, not page-level guesses. */
+    internal fun extractWikimediaCommonsApiMedia(jsonText: String): List<PageMedia> {
+        return try {
+            val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+            val result = mutableListOf<PageMedia>()
+            for (index in 0 until pages.length()) {
+                val page = pages.optJSONObject(index) ?: continue
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val mediaUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+                val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
+                if (!mediaUri?.scheme.equals("https", true) ||
+                    !mediaUri?.host.equals("upload.wikimedia.org", true)) continue
+                val mime = info.optString("mime")
+                if (!mime.startsWith("image/", true) ||
+                    info.optInt("width", 0) < 256 || info.optInt("height", 0) < 256) continue
+                val meta = info.optJSONObject("extmetadata") ?: continue
+                fun metadata(name: String): String =
+                    meta.optJSONObject(name)?.optString("value").orEmpty().let(::decodeHtml)
+                        .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                val license = metadata("LicenseShortName")
+                val licenseUrl = metadata("LicenseUrl")
+                if (license.isBlank() || licenseUrl.isBlank()) continue
+                val title = page.optString("title").removePrefix("File:")
+                val description = info.optString("descriptionurl")
+                val landingUri = runCatching { URI(description) }.getOrNull()
+                val landing = if (landingUri?.scheme.equals("https", true) &&
+                    landingUri?.host.equals("commons.wikimedia.org", true)) description
+                    else "https://commons.wikimedia.org/wiki/" +
+                        java.net.URLEncoder.encode(page.optString("title"), "UTF-8").replace("+", "_")
+                result += PageMedia(landing, title.ifBlank { "Wikimedia Commons image" },
+                    metadata("Artist"), license, licenseUrl, metadata("Copyrighted"), mediaUrl, mime)
+            }
+            result.distinctBy { it.mediaUrl }
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    internal fun imageLicenseFirstApiSearchUrls(): List<String> {
+        // High-throughput, machine-readable license registries first; the Cleveland
+        // endpoint remains available but comes last because it can be slow.
+        return openverseApiSearchUrls() + wikimediaCommonsApiSearchUrls() +
+            listOf(
+                "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&fields=id,title,artist_title,image_id,is_public_domain",
+                "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&randomize=1&fields=id,title,share_license_status,creators,url,images"
+            )
     }
 
     internal fun isClevelandOpenAccessApiSearchUrl(rawUrl: String): Boolean {
@@ -1431,9 +1488,9 @@ internal object PublicWebMediaCatalog {
             val appliedPolicyVersion = runCatching {
                 policyVersionFile.readText(StandardCharsets.UTF_8).trim()
             }.getOrDefault("")
-            if (appliedPolicyVersion != "2") {
+            if (appliedPolicyVersion != "3") {
                 visited.removeAll(rightsFirstSources.toSet())
-                writeAtomic(policyVersionFile, "2")
+                writeAtomic(policyVersionFile, "3")
             }
             // Old devices can carry a huge legacy frontier. Always process official
             // per-record rights APIs before those stale search hits, not only after
@@ -1502,12 +1559,13 @@ internal object PublicWebMediaCatalog {
                     continue
                 }
                 if (mediaKind == "image" &&
-                    (isOpenverseApiSearchUrl(pageUrl) || isClevelandOpenAccessApiSearchUrl(pageUrl) ||
-                        isArtInstituteApiSearchUrl(pageUrl))) {
+                    (isOpenverseApiSearchUrl(pageUrl) || isWikimediaCommonsApiSearchUrl(pageUrl) ||
+                        isClevelandOpenAccessApiSearchUrl(pageUrl) || isArtInstituteApiSearchUrl(pageUrl))) {
                     visited += pageUrl
                     pagesVisited++
                     val apiItems = when {
                         isOpenverseApiSearchUrl(pageUrl) -> extractOpenverseApiMedia(html)
+                        isWikimediaCommonsApiSearchUrl(pageUrl) -> extractWikimediaCommonsApiMedia(html)
                         isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
                         else -> extractArtInstitutePublicDomainMedia(html)
                     }
@@ -1612,6 +1670,7 @@ internal object PublicWebMediaCatalog {
     /** Retry transient Openverse and institutional image-rights API failures without retiring them. */
     internal fun imageApiTransientCooldownMs(rawUrl: String, message: String): Long? {
         val isImageApi = isOpenverseApiSearchUrl(rawUrl) ||
+            isWikimediaCommonsApiSearchUrl(rawUrl) ||
             isClevelandOpenAccessApiSearchUrl(rawUrl) ||
             isArtInstituteApiSearchUrl(rawUrl)
         if (!isImageApi) return null
