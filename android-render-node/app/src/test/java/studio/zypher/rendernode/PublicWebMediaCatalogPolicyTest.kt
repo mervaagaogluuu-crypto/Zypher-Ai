@@ -25,7 +25,7 @@ class PublicWebMediaCatalogPolicyTest {
             "CC0 1.0 Universal", "", "", ""))
         assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             "Public Domain Mark 1.0", "", "", ""))
-        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             "CC BY-SA 4.0", "", "", ""))
         assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
             "CC BY-NC 4.0", "", "", ""))
@@ -110,7 +110,7 @@ class PublicWebMediaCatalogPolicyTest {
         """.trimIndent()
         val media = PublicWebMediaCatalog.extractOpenverseApiMedia(json)
         assertEquals(2, media.size)
-        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             media[0].license, media[0].licenseUrl, "", ""))
         assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
             media[1].license, media[1].licenseUrl, "", ""))
@@ -128,7 +128,7 @@ class PublicWebMediaCatalogPolicyTest {
             "https://commons.wikimedia.org/wiki/File:Example.jpg", html
         )
         assertEquals("CC BY-SA 4.0", evidence.name)
-        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             evidence.name, evidence.url, "", ""
         ))
     }
@@ -499,8 +499,8 @@ class PublicWebMediaCatalogPolicyTest {
             PublicWebMediaCatalog.imageLicenseDecision("All rights reserved", "", "True", ""))
         assertEquals("permissive_metadata",
             PublicWebMediaCatalog.imageLicenseDecision("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "", ""))
-        assertEquals("review_open",
-            PublicWebMediaCatalog.imageLicenseDecision("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "", ""))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "", ""))
         assertEquals("permissive_metadata",
             PublicWebMediaCatalog.imageLicenseDecision("CC0 1.0", "", "", ""))
         assertEquals("review_open",
@@ -574,6 +574,8 @@ class PublicWebMediaCatalogPolicyTest {
     @Test
     fun imageTrainingRequiresPositivePermissiveLicenseDecision() {
         assertTrue(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("permissive_metadata"))
+        assertTrue(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(
+            PublicWebMediaCatalog.imageLicenseDecision("CC BY-SA 4.0", "", "", "")))
         assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("review_open"))
         assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining("explicitly_restricted"))
         assertFalse(PublicWebMediaCatalog.isImageLicenseApprovedForTraining(""))
