@@ -477,9 +477,13 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        // Persist only the task identity, not a global "intro already played" flag:
-        // a new launcher task must still show the cold-start intro.
-        taskRestorePrefs.edit().putInt("background_task_id", taskId).apply()
+        // Persist only a task that is actually moving to the background. A finished
+        // Activity must not leave a stale marker for a later cold launch.
+        if (isFinishing) {
+            taskRestorePrefs.edit().remove("background_task_id").apply()
+        } else {
+            taskRestorePrefs.edit().putInt("background_task_id", taskId).apply()
+        }
         super.onStop()
     }
 
