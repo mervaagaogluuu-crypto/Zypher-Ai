@@ -288,8 +288,9 @@ class PublicWebMediaCatalogPolicyTest {
             PublicWebMediaCatalog.imageApiTransientCooldownMs(openverse, "read timeout"))
         assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
             "https://example.org/page", "Socket timed out"))
-        assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
-            institutionalApis.first(), "HTTP 503"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.imageApiTransientCooldownMs(
+                institutionalApis.first(), "HTTP 503"))
         assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
             institutionalApis.first(), "HTTP 403"))
     }
@@ -563,7 +564,8 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(5L * 60L * 1000L,
             PublicWebMediaCatalog.openverseTransientCooldownMs("Read timed out"))
         assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 404"))
-        assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 503"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.openverseTransientCooldownMs("HTTP 503"))
         assertNull(PublicWebMediaCatalog.openverseTransientCooldownMs("DNS lookup failed"))
     }
 
