@@ -1821,11 +1821,10 @@ internal object PublicWebMediaCatalog {
             // leaking MP4/WebM files into the image catalog.
             for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
-                val itemRights = extractImageElementRights(tag.value, value)
-                if (value.isNotBlank()) mediaUrls += value to itemRights
+                if (value.isNotBlank()) mediaUrls += value to extractImageElementRights(tag.value, value)
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }
-                    .forEach { mediaUrls += it to itemRights }
+                    .forEach { candidateUrl -> mediaUrls += candidateUrl to extractImageElementRights(tag.value, candidateUrl) }
             }
             // Record explicit <video> sources as media-type filters instead of
             // silently treating them as image candidates or attempting downloads.
