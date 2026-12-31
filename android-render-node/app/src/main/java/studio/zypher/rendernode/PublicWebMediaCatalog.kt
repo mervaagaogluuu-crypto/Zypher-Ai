@@ -149,6 +149,7 @@ internal object PublicWebMediaCatalog {
     }
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
     private val githubRepositoryLicenseCache = ConcurrentHashMap<String, GitHubRepositoryLicenseEvidence>()
+    private val githubRepositoryLicenseMisses = ConcurrentHashMap<String, Long>()
 
     /**
      * Query-driven public-web discovery. Search engines are indexes only; every
@@ -636,10 +637,27 @@ internal object PublicWebMediaCatalog {
         val coordinates = githubRepositoryCoordinates(rawUrl) ?: return null
         val key = coordinates.first.lowercase(Locale.ROOT) + "/" + coordinates.second.lowercase(Locale.ROOT)
         githubRepositoryLicenseCache[key]?.let { return it }
+        val now = System.currentTimeMillis()
+        if ((githubRepositoryLicenseMisses[key] ?: 0L) > now) return null
+        githubRepositoryLicenseMisses.remove(key)
         if (shouldStop()) return null
         val endpoint = "https://api.github.com/repos/${coordinates.first}/${coordinates.second}/license"
-        val body = runCatching { fetchText(endpoint, shouldStop = shouldStop) }.getOrNull() ?: return null
-        val evidence = extractGitHubRepositoryLicenseEvidence(rawUrl, body) ?: return null
+        val body = try {
+            fetchText(endpoint, shouldStop = shouldStop)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return null
+        } catch (_: Throwable) {
+            githubRepositoryLicenseMisses[key] = now + 5L * 60L * 1000L
+            return null
+        } ?: run {
+            githubRepositoryLicenseMisses[key] = now + 10L * 60L * 1000L
+            return null
+        }
+        val evidence = extractGitHubRepositoryLicenseEvidence(rawUrl, body) ?: run {
+            githubRepositoryLicenseMisses[key] = now + 10L * 60L * 1000L
+            return null
+        }
         githubRepositoryLicenseCache[key] = evidence
         return evidence
     }
