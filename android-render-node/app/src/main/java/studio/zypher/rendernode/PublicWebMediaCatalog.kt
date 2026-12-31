@@ -1787,7 +1787,7 @@ internal object PublicWebMediaCatalog {
             json.getString("mediaUrl"), json.optString("mime"))
     }.getOrNull()
 
-    /** Only positively identified permissive metadata may enter training; unknown and SA stay review-open. */
+    /** Only positively identified training-compatible open licenses may enter training; unknown rights remain excluded. */
     internal fun isImageLicenseApprovedForTraining(decision: String): Boolean =
         decision == "permissive_metadata"
 
@@ -1856,10 +1856,18 @@ internal object PublicWebMediaCatalog {
             "creative commons attribution 2.5", "creative commons attribution 3.0",
             "creative commons attribution 4.0", "attribution 4.0 international"
         ).any { evidence.contains(it) }
-        val knownPermissive = explicitCcBy || listOf(
+        // CC BY-SA permits commercial reuse and adaptations when attribution and
+        // ShareAlike obligations are respected. Preserve creator, source and license
+        // evidence with every training record.
+        val explicitCcBySa = listOf(
+            "cc by-sa 1.0", "cc by-sa 2.0", "cc by-sa 2.5", "cc by-sa 3.0", "cc by-sa 4.0",
+            "cc-by-sa 1.0", "cc-by-sa 2.0", "cc-by-sa 2.5", "cc-by-sa 3.0", "cc-by-sa 4.0",
+            "creative commons attribution-sharealike", "creative commons attribution share alike"
+        ).any { evidence.contains(it) }
+        val knownPermissive = explicitCcBy || explicitCcBySa || listOf(
             "cc0", "cc0 1.0 universal", "public domain", "public domain mark 1.0",
             "creativecommons.org/publicdomain/zero/", "creativecommons.org/publicdomain/mark/",
-            "creativecommons.org/licenses/by/"
+            "creativecommons.org/licenses/by/", "creativecommons.org/licenses/by-sa/"
         ).any { evidence.contains(it) }
         if (knownPermissive) return "permissive_metadata"
         // A copyright marker by itself is not a license restriction. Keep it open for review.
