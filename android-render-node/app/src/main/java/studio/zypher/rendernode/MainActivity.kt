@@ -335,6 +335,7 @@ class MainActivity : Activity() {
     private var trainingStorageView: TextView? = null
     private var temporaryStorageOverviewView: TextView? = null
     private var temporaryStorageDeleteButton: Button? = null
+    private var cachedTemporaryTrainingFileCount = 0
     private data class TemporaryTrainingFile(val file: File, val length: Long, val modifiedAt: Long)
     private var trainingStopButtonView: Button? = null
     private data class WorkerDashboardViews(
@@ -799,13 +800,15 @@ class MainActivity : Activity() {
         lastStatusIoRefreshAt = now
         statusIoExecutor.execute {
             val totals = runCatching { TrainingStepLedger.read(filesDir) }.getOrNull()
-            val storageSummary = runCatching { temporaryTrainingStorageSummary() }
+            val storageFiles = runCatching { temporaryTrainingStorageFiles() }.getOrElse { emptyList() }
+            val storageSummary = runCatching { temporaryTrainingStorageSummary(storageFiles) }
                 .getOrElse { "Temporärer Trainingsspeicher: Prüfung fehlgeschlagen" }
             runOnUiThread {
                 statusIoRefreshInFlight = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (totals != null) cachedLearningTotals = totals
                 cachedTemporaryTrainingStorageSummary = storageSummary
+                cachedTemporaryTrainingFileCount = storageFiles.size
                 if (activityResumed) {
                     refreshLifetimeLearningSteps(cachedLearningTotals)
                     trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
@@ -873,8 +876,7 @@ class MainActivity : Activity() {
         }.getOrElse { emptyList() }
     }
 
-    private fun temporaryTrainingStorageSummary(): String {
-        val files = temporaryTrainingStorageFiles()
+    private fun temporaryTrainingStorageSummary(files: List<TemporaryTrainingFile>): String {
         val bytes = files.sumOf { it.length }
         val megabytes = String.format(Locale.GERMANY, "%.2f", bytes / (1024.0 * 1024.0))
         return "Sicher entbehrliche temporäre Dateien: ${files.size} · $megabytes MB"
@@ -895,8 +897,7 @@ class MainActivity : Activity() {
 
     private fun refreshTemporaryStorageUi() {
         temporaryStorageOverviewView?.text = cachedTemporaryTrainingStorageSummary
-        val available = temporaryTrainingStorageFiles().isNotEmpty()
-        temporaryStorageDeleteButton?.isEnabled = available && !isAnyTrainingAreaActive()
+        temporaryStorageDeleteButton?.isEnabled = cachedTemporaryTrainingFileCount > 0 && !isAnyTrainingAreaActive()
         temporaryStorageDeleteButton?.alpha =
             if (temporaryStorageDeleteButton?.isEnabled == true) 1.0f else 0.45f
     }
@@ -955,6 +956,7 @@ class MainActivity : Activity() {
                                 if (isFinishing || isDestroyed) return@runOnUiThread
                                 val freedMb = String.format(Locale.GERMANY, "%.2f", deletedBytes / (1024.0 * 1024.0))
                                 val remainingMb = String.format(Locale.GERMANY, "%.2f", remainingBytes / (1024.0 * 1024.0))
+                                cachedTemporaryTrainingFileCount = remaining.size
                                 cachedTemporaryTrainingStorageSummary =
                                     "Gelöscht: $deletedCount Dateien · $freedMb MB freigegeben\n" +
                                         "Verbleibend: ${remaining.size} Dateien · $remainingMb MB"
