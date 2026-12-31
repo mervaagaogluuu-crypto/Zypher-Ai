@@ -269,6 +269,18 @@ internal object PublicWebMediaCatalog {
         nowMs: Long
     ): Boolean = prioritySources.any { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
 
+    /** Select only item-level rights API results while the rights-first wave is still pending. */
+    internal fun selectImageCandidatesForLicensePriority(
+        rightsFirstCandidates: List<PageMedia>,
+        freshCandidates: List<PageMedia>,
+        cachedCandidates: List<PageMedia>,
+        deferLegacy: Boolean
+    ): List<PageMedia> {
+        val candidates = if (deferLegacy) rightsFirstCandidates
+            else rightsFirstCandidates + freshCandidates + cachedCandidates
+        return candidates.distinctBy { it.mediaUrl }
+    }
+
     /** Keep throttled pages durable but move them behind all currently eligible pages. */
     internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
         (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
@@ -1517,6 +1529,7 @@ internal object PublicWebMediaCatalog {
         val bootstrapRequired = batch.isEmpty() && (frontier.isEmpty() || onlyCoolingDown)
         val found = linkedMapOf<String, PageMedia>()
         val fresh = linkedMapOf<String, PageMedia>()
+        val rightsFirstFresh = linkedMapOf<String, PageMedia>()
         if (catalogFile.isFile) runCatching {
             val saved = JSONArray(catalogFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) {
@@ -1583,6 +1596,7 @@ internal object PublicWebMediaCatalog {
                     for (item in apiItems) {
                         if (found.putIfAbsent(item.mediaUrl, item) == null) {
                             fresh.putIfAbsent(item.mediaUrl, item)
+                            rightsFirstFresh.putIfAbsent(item.mediaUrl, item)
                             newCandidatesAdded++
                         }
                     }
@@ -1676,8 +1690,12 @@ internal object PublicWebMediaCatalog {
         val deferLegacyImageCatalog = mediaKind == "image" && shouldDeferLegacyImageCandidates(
             imageLicenseFirstApiSearchUrls(), visited, cooldownSnapshot, System.currentTimeMillis()
         )
-        val orderedItems = if (deferLegacyImageCatalog) fresh.values.toList()
-            else fresh.values + found.values.filterNot { it.mediaUrl in fresh }
+        val orderedItems = selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = rightsFirstFresh.values.toList(),
+            freshCandidates = fresh.values.toList(),
+            cachedCandidates = found.values.filterNot { it.mediaUrl in fresh },
+            deferLegacy = deferLegacyImageCatalog
+        )
         return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
             policySkips.distinct(), mediaTypeSkips.distinct())
