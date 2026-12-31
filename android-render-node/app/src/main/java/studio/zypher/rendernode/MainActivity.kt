@@ -961,6 +961,84 @@ class MainActivity : Activity() {
         studioTiles.addView(text("RENDER ENGINE", 13f, 0xFFF4F7FB.toInt()))
         studioTiles.addView(text("Die Geräte- und Vulkan-Basis ist geprüft. Der Fokus liegt jetzt auf der eigenen Video-Datenpipeline.", 12f))
         studioContent.addView(studioTiles)
+        studioContent.addView(action("Modellstatus und Infrastruktur") {
+            val statusView = TextView(this).apply {
+                text = "Modell- und Geräteinformationen werden geladen …"
+                textSize = 12f
+                setTextColor(0xFFD0D8E2.toInt())
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setTextIsSelectable(true)
+            }
+            val refreshButton = Button(this).apply {
+                text = "Status aktualisieren"
+                isAllCaps = false
+            }
+            val dialogContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                addView(statusView)
+                addView(refreshButton)
+            }
+            val dialogScroll = ScrollView(this).apply { addView(dialogContent) }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Modellstatus und Infrastruktur")
+                .setView(dialogScroll)
+                .setPositiveButton("Schließen", null)
+                .create()
+            fun loadModelInfrastructureStatus() {
+                statusView.text = "Lokale Modell- und Gerätedaten werden gelesen …"
+                worker.execute {
+                    val device = runCatching { deviceStatus(this) }
+                        .getOrElse { JSONObject().put("readError", it.message ?: it.javaClass.simpleName) }
+                    val hardware = device.optJSONObject("hardware") ?: JSONObject()
+                    val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
+                    val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
+                    val videoPrefs = getSharedPreferences("zypher_ondevice_training", MODE_PRIVATE)
+                    fun workerLine(
+                        label: String,
+                        prefs: android.content.SharedPreferences,
+                        stepsKey: String,
+                        changedKey: String,
+                        parameterKey: String,
+                        reloadKey: String
+                    ): String {
+                        val report = runCatching {
+                            JSONObject(prefs.getString("latest_report", "{}") ?: "{}")
+                        }.getOrElse { JSONObject() }
+                        val steps = prefs.getLong(stepsKey, report.optLong("trainingSteps", 0L))
+                        val changed = prefs.getInt(changedKey, report.optInt("changedParameters", 0))
+                        val parameters = prefs.getInt(parameterKey, report.optInt("parameterCount", 0))
+                        val reload = prefs.getBoolean(reloadKey, report.optBoolean("checkpointReloadVerified", false))
+                        return "$label\nStatus: ${prefs.getString("status", "idle")} · Lernschritte: $steps\nParameter geändert: $changed / $parameters · Checkpoint-Reload: ${if (reload) "bestätigt" else "nicht bestätigt"}"
+                    }
+                    val totalRam = device.optLong("totalRamBytes", 0L)
+                    val availableRam = device.optLong("availableRamBytes", 0L)
+                    val summary = buildString {
+                        append("GERÄT & INFRASTRUKTUR\n")
+                        append("Gerät: ${device.optString("manufacturer")} ${device.optString("device")} · Android SDK ${device.optInt("androidSdk")}\n")
+                        append("RAM frei: ${availableRam / (1024L * 1024L)} / ${totalRam / (1024L * 1024L)} MB\n")
+                        append("Akku: ${device.optInt("batteryPercent", -1)} % · Temperatur: ${device.opt("batteryTemperatureC") ?: "nicht verfügbar"} °C · Thermalstatus: ${device.optInt("thermalStatus", -1)}\n")
+                        append("Vulkan unterstützt: ${hardware.optBoolean("vulkanSupported")}\n")
+                        append("Hardware-Rohdaten:\n").append(hardware.toString(2)).append("\n\n")
+                        append("MODELL- & TRAININGSSTATUS\n")
+                        append(workerLine("BILDER LERNEN", imagePrefs, "live_training_steps", "live_changed_parameters", "live_parameter_count", "training_checkpoint_reload_verified")).append("\n\n")
+                        append(workerLine("KI-FORSCHUNG", researchPrefs, "training_steps_delta", "training_parameters_changed", "training_parameter_count", "training_checkpoint_reload_verified")).append("\n\n")
+                        append("VIDEO LERNEN\n")
+                        append("Status: ${videoPrefs.getString("status", "idle")} · Lernschritte: ${videoPrefs.getLong("live_video_training_steps", 0L)}\n")
+                        append("Videos gelernt: ${videoPrefs.getInt("autonomous_videos_trained", 0)} · übersprungen: ${videoPrefs.getInt("autonomous_videos_skipped", 0)}")
+                        val readError = device.optString("readError")
+                        if (readError.isNotBlank()) append("\n\nGeräteabfrage: ").append(readError)
+                        append("\n\nHinweis: Angezeigt werden lokal gespeicherte Trainings- und Hardwaredaten. Ein Vulkan-Gerätefund ist kein GPU-Trainingsnachweis.")
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) statusView.text = summary
+                    }
+                }
+            }
+            refreshButton.setOnClickListener { loadModelInfrastructureStatus() }
+            dialog.show()
+            loadModelInfrastructureStatus()
+        })
 
         val videoGenerationCard = card()
         videoGenerationCard.addView(text("LOKALE ZYPHER-VIDEOGENERIERUNG", 11f, 0xFF9BAAC0.toInt()))
