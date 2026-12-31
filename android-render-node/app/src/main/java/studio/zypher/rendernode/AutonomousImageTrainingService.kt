@@ -271,7 +271,7 @@ internal class AutonomousImageTrainingService : Service() {
             // A pending interrupted source always has priority over fresh search results.
             var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
                 if (savedPendingCandidates.isEmpty()) {
-                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 4,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                 } else {
@@ -315,7 +315,7 @@ internal class AutonomousImageTrainingService : Service() {
                         // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 4,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
