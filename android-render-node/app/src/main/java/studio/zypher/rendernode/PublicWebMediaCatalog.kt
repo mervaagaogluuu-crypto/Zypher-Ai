@@ -281,6 +281,11 @@ internal object PublicWebMediaCatalog {
         return candidates.distinctBy { it.mediaUrl }
     }
 
+    /** Prefer a fresh API record only when it carries its own explicit license evidence. */
+    internal fun mergeRightsFirstApiCandidate(existing: PageMedia?, apiCandidate: PageMedia): PageMedia =
+        if (apiCandidate.license.isNotBlank() && apiCandidate.licenseUrl.isNotBlank()) apiCandidate
+        else existing ?: apiCandidate
+
     /** Keep throttled pages durable but move them behind all currently eligible pages. */
     internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
         (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
@@ -1596,9 +1601,11 @@ internal object PublicWebMediaCatalog {
                     for (item in apiItems) {
                         // An authoritative rights API record must upgrade an older cached
                         // URL entry; putIfAbsent would preserve the stale blank-license copy.
-                        val previous = found.put(item.mediaUrl, item)
-                        fresh.putIfAbsent(item.mediaUrl, item)
-                        rightsFirstFresh[item.mediaUrl] = item
+                        val previous = found[item.mediaUrl]
+                        val authoritative = mergeRightsFirstApiCandidate(previous, item)
+                        found[item.mediaUrl] = authoritative
+                        fresh.putIfAbsent(item.mediaUrl, authoritative)
+                        rightsFirstFresh[item.mediaUrl] = authoritative
                         if (previous == null) newCandidatesAdded++
                     }
                     continue
