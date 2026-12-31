@@ -720,19 +720,26 @@ class MainActivity : Activity() {
         }
         val imageReport = cachedImageReport
         val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
-        var imageParameterCount = 0
-        var imageChangedParameters = 0
+        // Item-level legacy keys are snake_case; the durable run report uses
+        // camelCase aggregate fields. Read both so a completed run never collapses
+        // to 0/0 merely because its item payload uses the newer schema.
+        var imageParameterCount = imageReport.optInt("parameterCount", 0)
+        var imageChangedParameters = imageReport.optInt("changedParametersMaxPerImage", 0)
         for (index in 0 until imageItems.length()) {
-            val training = imageItems.optJSONObject(index)?.optJSONObject("training") ?: continue
-            imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
-            imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
+            val item = imageItems.optJSONObject(index) ?: continue
+            val training = item.optJSONObject("training") ?: item
+            imageParameterCount = maxOf(imageParameterCount,
+                training.optInt("parameter_count", training.optInt("parameterCount", 0)))
+            imageChangedParameters = maxOf(imageChangedParameters,
+                training.optInt("changed_parameters", training.optInt("changedParameters", 0)))
         }
         val imageRunActive = image.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")
         val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")
         val imageTrainingSteps = if (imageRunActive) {
             image.getLong("live_training_steps", 0L)
         } else if (imageReportMatchesRun) {
-            imageReport.optLong("trainingSteps", image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L)))
+            imageReport.optLong("trainingStepsDelta",
+                image.getLong("training_steps_delta", imageReport.optLong("trainingSteps", 0L)))
         } else {
             image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L))
         }
@@ -766,8 +773,9 @@ class MainActivity : Activity() {
         }
         val imageDetails = currentImageLine + "\n" +
             "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
-            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
-            "Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Trainingsbeispiele: $imageTrainingExamples · Lernschritte dieses Laufs: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
+            "Parameter geändert (letztes Bild): ${maxOf(imageLiveChangedParameters, imageChangedParameters)} / $imageParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Lizenzprüfung offen: ${imageReport.optInt("licenseReviewOpen", 0)} · Trainingsfähig: ${imageReport.optInt("trainingEligibleSources", 0)}\n" +
             "Datenmenge: ${mb(imageBytes)}\n" +
             "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
         val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
