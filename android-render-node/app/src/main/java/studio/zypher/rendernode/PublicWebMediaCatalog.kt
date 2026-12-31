@@ -65,6 +65,21 @@ internal object PublicWebMediaCatalog {
         val mime: String
     )
 
+    internal data class GitHubRepositoryLicenseEvidence(
+        val owner: String,
+        val repository: String,
+        val spdxId: String,
+        val name: String,
+        val path: String,
+        val htmlUrl: String
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("owner", owner).put("repository", repository)
+            .put("spdxId", spdxId).put("name", name)
+            .put("path", path).put("licenseFileUrl", htmlUrl)
+            .put("scope", "repository_metadata_only_asset_clearance_not_inferred")
+    }
+
     internal data class StructuredMedia(
         val mediaUrl: String,
         val title: String,
@@ -90,6 +105,7 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 4
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
@@ -132,6 +148,7 @@ internal object PublicWebMediaCatalog {
         }
     }
     private val robotsCache = ConcurrentHashMap<String, List<RobotsRule>>()
+    private val githubRepositoryLicenseCache = ConcurrentHashMap<String, GitHubRepositoryLicenseEvidence>()
 
     /**
      * Query-driven public-web discovery. Search engines are indexes only; every
@@ -571,6 +588,69 @@ internal object PublicWebMediaCatalog {
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /** Extract a public GitHub repository from a file URL without treating it as asset-level license proof. */
+    internal fun githubRepositoryCoordinates(rawUrl: String): Pair<String, String>? {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        if (uri.scheme != "https" || host !in setOf("github.com", "raw.githubusercontent.com")) return null
+        val parts = uri.path.trim('/').split('/').filter { it.isNotBlank() }
+        if (parts.size < if (host == "github.com") 3 else 4) return null
+        val owner = parts[0]
+        val repository = parts[1].removeSuffix(".git")
+        if (!owner.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")) ||
+            !repository.matches(Regex("[A-Za-z0-9_.-]{1,100}"))) return null
+        return owner to repository
+    }
+
+    internal fun githubRepositoryLicenseApiUrl(rawUrl: String): String? {
+        val (owner, repository) = githubRepositoryCoordinates(rawUrl) ?: return null
+        return "https://api.github.com/repos/$owner/$repository/license"
+    }
+
+    /** Parse GitHub's repository license endpoint; this is provenance only, never automatic image clearance. */
+    internal fun extractGitHubRepositoryLicenseEvidence(
+        rawUrl: String,
+        jsonText: String
+    ): GitHubRepositoryLicenseEvidence? {
+        val (owner, repository) = githubRepositoryCoordinates(rawUrl) ?: return null
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val license = root.optJSONObject("license") ?: return null
+            val htmlUrl = root.optString("html_url")
+            val uri = URI(htmlUrl)
+            if (!uri.scheme.equals("https", true) || !uri.host.equals("github.com", true)) return null
+            val spdx = license.optString("spdx_id").trim()
+            val name = license.optString("name").trim()
+            val path = root.optString("path").trim()
+            if (spdx.isBlank() || spdx == "NOASSERTION" || name.isBlank() || path.isBlank()) return null
+            GitHubRepositoryLicenseEvidence(owner, repository, spdx, name, path, htmlUrl)
+        }.getOrNull()
+    }
+
+    internal fun fetchGitHubRepositoryLicenseEvidence(
+        rawUrl: String,
+        shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
+    ): GitHubRepositoryLicenseEvidence? {
+        val coordinates = githubRepositoryCoordinates(rawUrl) ?: return null
+        val key = coordinates.first.lowercase(Locale.ROOT) + "/" + coordinates.second.lowercase(Locale.ROOT)
+        githubRepositoryLicenseCache[key]?.let { return it }
+        if (shouldStop()) return null
+        val endpoint = "https://api.github.com/repos/${coordinates.first}/${coordinates.second}/license"
+        val body = runCatching { fetchText(endpoint, shouldStop = shouldStop) }.getOrNull() ?: return null
+        val evidence = extractGitHubRepositoryLicenseEvidence(rawUrl, body) ?: return null
+        githubRepositoryLicenseCache[key] = evidence
+        return evidence
+    }
+
+    internal fun isImageRightsApiSearchUrl(rawUrl: String): Boolean =
+        isOpenverseApiSearchUrl(rawUrl) || isWikimediaCommonsApiSearchUrl(rawUrl) ||
+            isClevelandOpenAccessApiSearchUrl(rawUrl) || isArtInstituteApiSearchUrl(rawUrl)
+
+    internal fun imageRightsApiDiagnostics(filesDir: File): JSONObject {
+        val file = File(File(filesDir, "zypher-sources"), "images-rights-api-diagnostics-v1.json")
+        return runCatching { JSONObject(file.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
     }
 
     internal fun isOpenverseApiSearchUrl(rawUrl: String): Boolean {
@@ -1463,6 +1543,17 @@ internal object PublicWebMediaCatalog {
         var bootstrapPage = -1
         val errors = mutableListOf<String>()
         val policySkips = mutableListOf<String>()
+        val rightsApiDiagnosticsFile = File(root, "images-rights-api-diagnostics-v1.json")
+        val rightsApiDiagnostics = runCatching {
+            JSONObject(rightsApiDiagnosticsFile.readText(StandardCharsets.UTF_8))
+        }.getOrElse { JSONObject() }
+        fun recordRightsApiAttempt(url: String, status: String, resultCount: Int, error: String = "") {
+            rightsApiDiagnostics.put(url, JSONObject()
+                .put("status", status).put("resultCount", resultCount)
+                .put("lastAttemptEpochMs", System.currentTimeMillis())
+                .put("lastError", error.take(300)))
+            writeAtomic(rightsApiDiagnosticsFile, rightsApiDiagnostics.toString(2))
+        }
         val mediaTypeSkips = mutableListOf<String>()
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
@@ -1513,9 +1604,11 @@ internal object PublicWebMediaCatalog {
             val appliedPolicyVersion = runCatching {
                 policyVersionFile.readText(StandardCharsets.UTF_8).trim()
             }.getOrDefault("")
-            if (appliedPolicyVersion != "3") {
+            if (appliedPolicyVersion != IMAGE_LICENSE_FIRST_API_POLICY_VERSION.toString()) {
+                // Force a fresh pass over every official rights registry after the
+                // previous build may have marked empty/unsupported API responses visited.
                 visited.removeAll(rightsFirstSources.toSet())
-                writeAtomic(policyVersionFile, "3")
+                writeAtomic(policyVersionFile, IMAGE_LICENSE_FIRST_API_POLICY_VERSION.toString())
             }
             // Old devices can carry a huge legacy frontier. Always process official
             // per-record rights APIs before those stale search hits, not only after
@@ -1595,8 +1688,9 @@ internal object PublicWebMediaCatalog {
                         isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
                         else -> extractArtInstitutePublicDomainMedia(html)
                     }
+                    recordRightsApiAttempt(pageUrl, if (apiItems.isEmpty()) "empty" else "success", apiItems.size)
                     if (apiItems.isEmpty() && errors.size < 100) {
-                        errors += "$pageUrl: Institution lieferte keine passenden, explizit CC0/Public-Domain-freigegebenen Bilddatensätze."
+                        errors += "$pageUrl: Rechte-API lieferte 0 Datensätze mit verwertbarem, explizitem Lizenznachweis."
                     }
                     for (item in apiItems) {
                         // An authoritative rights API record must upgrade an older cached
@@ -1642,6 +1736,9 @@ internal object PublicWebMediaCatalog {
                 }
             } catch (error: Throwable) {
                 val message = (error.message ?: error.javaClass.simpleName).take(240)
+                if (mediaKind == "image" && isImageRightsApiSearchUrl(pageUrl)) {
+                    recordRightsApiAttempt(pageUrl, "failed", 0, message)
+                }
                 // Terminal source responses and pages beyond the bounded parser limit
                 // are not transient crawler failures. Mark them visited so one oversized
                 // or access-denied page cannot consume every later five-minute run.
@@ -1717,7 +1814,7 @@ internal object PublicWebMediaCatalog {
             isArtInstituteApiSearchUrl(rawUrl)
         if (!isImageApi) return null
         val transient = Regex(
-            "HTTP 5(?!03)\\d\\d|timed out|timeout|stream was reset",
+            "HTTP 5\\d\\d|timed out|timeout|stream was reset|connection reset|unexpected end of stream",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(message)
         return if (transient) 5L * 60L * 1000L else null
