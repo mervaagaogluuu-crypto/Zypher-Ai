@@ -6,8 +6,7 @@
         <item name="android:navigationBarColor">#050710</item>
         <item name="android:statusBarColor">#050710</item>
         <item name="android:windowSplashScreenBackground">#050710</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_zai_splash</item>
-        <item name="android:windowSplashScreenAnimationDuration">1800</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/zai_splash_mark</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#050710</item>
     </style>
 </resources>
