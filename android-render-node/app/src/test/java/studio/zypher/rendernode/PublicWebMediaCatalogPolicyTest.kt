@@ -178,6 +178,29 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun timedOutRightsApisAreCooledDownSoOtherRegistriesCanRun() {
+        val rightsApis = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
+        val institutionalApis = rightsApis.filter {
+            PublicWebMediaCatalog.isClevelandOpenAccessApiSearchUrl(it) ||
+                PublicWebMediaCatalog.isArtInstituteApiSearchUrl(it)
+        }
+        assertEquals(2, institutionalApis.size)
+        institutionalApis.forEach { url ->
+            assertEquals(5L * 60L * 1000L,
+                PublicWebMediaCatalog.imageApiTransientCooldownMs(url, "Socket timed out"))
+        }
+        val openverse = rightsApis.first { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) }
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.imageApiTransientCooldownMs(openverse, "read timeout"))
+        assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
+            "https://example.org/page", "Socket timed out"))
+        assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
+            institutionalApis.first(), "HTTP 503"))
+        assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
+            institutionalApis.first(), "HTTP 403"))
+    }
+
+    @Test
     fun robotsBlockedSearchProvidersAreTemporarilyCooledDown() {
         assertEquals(6L * 60L * 60L * 1000L,
             PublicWebMediaCatalog.searchProviderCooldownMs("robots.txt verbietet den Abruf"))
