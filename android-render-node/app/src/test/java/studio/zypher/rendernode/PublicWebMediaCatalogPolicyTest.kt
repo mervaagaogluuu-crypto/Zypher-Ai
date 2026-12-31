@@ -154,6 +154,18 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun licenseFirstImageApisPreemptLegacyFrontierUntilVisited() {
+        val legacy = listOf("https://example.org/old-1", "https://example.org/old-2")
+        val priority = listOf("https://api.example.org/cc0", "https://api.example.org/openverse")
+        assertEquals(priority + legacy,
+            PublicWebMediaCatalog.prioritizeUnvisitedLicenseFirstSources(legacy, priority, emptySet()))
+        assertEquals(listOf(priority[1]) + legacy,
+            PublicWebMediaCatalog.prioritizeUnvisitedLicenseFirstSources(legacy, priority, setOf(priority[0])))
+        assertEquals(legacy,
+            PublicWebMediaCatalog.prioritizeUnvisitedLicenseFirstSources(legacy, priority, priority.toSet()))
+    }
+
+    @Test
     fun parallelSearchProviderBatchesRotateAcrossTheWholeProviderPool() {
         val providers = (1..13).map { "provider-$it" }
         assertEquals(providers.take(8),
