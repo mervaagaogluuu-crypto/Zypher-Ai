@@ -246,6 +246,16 @@ object BenchmarkControl {
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    // Disk-heavy status snapshots must never run on the UI thread.
+    private val statusIoExecutor = Executors.newSingleThreadExecutor()
+    private val statusIoRefreshIntervalMs = 5_000L
+    private var activityResumed = false
+    private var statusIoRefreshInFlight = false
+    private var lastStatusIoRefreshAt = 0L
+    private var cachedLearningTotals: TrainingStepLedger.Totals? = null
+    private var cachedTemporaryTrainingStorageSummary = "Temporärer Trainingsspeicher: wird geprüft …"
+    private var cachedImageReportSource: String? = null
+    private var cachedImageReport = JSONObject()
     private var server: RenderNodeServer? = null
     private lateinit var statusText: TextView
     private lateinit var progressText: TextView
@@ -356,9 +366,12 @@ class MainActivity : Activity() {
         }
     }
     private val trainingPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        // Coalesce bursts of worker preference writes into one dashboard refresh.
-        mainHandler.removeCallbacks(statusRefresh)
-        mainHandler.postDelayed(statusRefresh, 180L)
+        // Do not refresh hidden views while the Activity is backgrounded.
+        // Coalesce worker writes while visible instead of flooding the main thread.
+        if (activityResumed && !isFinishing && !isDestroyed) {
+            mainHandler.removeCallbacks(statusRefresh)
+            mainHandler.postDelayed(statusRefresh, 650L)
+        }
     }
     private val permissionCode = 47008
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
@@ -395,7 +408,7 @@ class MainActivity : Activity() {
     private var dashboardReady = false
     private val taskRestorePrefs by lazy { getSharedPreferences("zypher_task_restore", MODE_PRIVATE) }
     private val statusRefresh = Runnable {
-        if (dashboardReady && !isFinishing && !isDestroyed) refreshOnDeviceStatus()
+        if (dashboardReady && activityResumed && !isFinishing && !isDestroyed) refreshOnDeviceStatus()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -455,6 +468,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         taskRestorePrefs.edit().remove("background_task_id").apply()
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         if (!dashboardReady) return
@@ -471,6 +485,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        activityResumed = false
         mainHandler.removeCallbacks(trainingStatusPoll)
         mainHandler.removeCallbacks(statusRefresh)
         super.onPause()
@@ -518,6 +533,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshOnDeviceStatus() {
+        requestStatusIoSnapshot()
         val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val unifiedRunId = unified.getString("run_id", "").orEmpty()
         val unifiedState = unified.getString("status", "idle") ?: "idle"
@@ -531,7 +547,7 @@ class MainActivity : Activity() {
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
         refreshWorkerDashboards(trainingPrefs, imagePrefs, researchPrefs)
-        refreshLifetimeLearningSteps()
+        refreshLifetimeLearningSteps(cachedLearningTotals)
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
         val titleText = if (isUnifiedRun) {
@@ -606,7 +622,7 @@ class MainActivity : Activity() {
         } else {
             trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
             trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
-            trainingStorageView?.text = temporaryTrainingStorageSummary()
+            trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
         }
     }
 
@@ -697,7 +713,12 @@ class MainActivity : Activity() {
         val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
         val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
-        val imageReport = runCatching { JSONObject(image.getString("latest_report", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        val imageReportSource = image.getString("latest_report", "{}") ?: "{}"
+        if (imageReportSource != cachedImageReportSource) {
+            cachedImageReport = runCatching { JSONObject(imageReportSource) }.getOrElse { JSONObject() }
+            cachedImageReportSource = imageReportSource
+        }
+        val imageReport = cachedImageReport
         val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
         var imageParameterCount = 0
         var imageChangedParameters = 0
@@ -755,8 +776,34 @@ class MainActivity : Activity() {
         update("research", research, researchDetails)
     }
 
-    private fun refreshLifetimeLearningSteps() {
-        val persisted = TrainingStepLedger.read(filesDir)
+    private fun requestStatusIoSnapshot() {
+        if (!activityResumed || isFinishing || isDestroyed || statusIoRefreshInFlight) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatusIoRefreshAt < statusIoRefreshIntervalMs) return
+        statusIoRefreshInFlight = true
+        lastStatusIoRefreshAt = now
+        statusIoExecutor.execute {
+            val totals = runCatching { TrainingStepLedger.read(filesDir) }.getOrNull()
+            val storageSummary = runCatching { temporaryTrainingStorageSummary() }
+                .getOrElse { "Temporärer Trainingsspeicher: Prüfung fehlgeschlagen" }
+            runOnUiThread {
+                statusIoRefreshInFlight = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (totals != null) cachedLearningTotals = totals
+                cachedTemporaryTrainingStorageSummary = storageSummary
+                if (activityResumed) {
+                    refreshLifetimeLearningSteps(cachedLearningTotals)
+                    trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
+                }
+            }
+        }
+    }
+
+    private fun refreshLifetimeLearningSteps(persistedTotals: TrainingStepLedger.Totals?) {
+        val persisted = persistedTotals ?: run {
+            learningStepsView?.text = "Lernschritte: Datenprüfung"
+            return
+        }
         // The image worker publishes the checkpoint's cumulative step count on every optimizer
         // update. Prefer the larger live value while its current image is being trained.
         val imageLiveSteps = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
@@ -2139,6 +2186,7 @@ class MainActivity : Activity() {
         try { unregisterReceiver(benchmarkReceiver) } catch (_: IllegalArgumentException) { }
         trainingPrefs.unregisterOnSharedPreferenceChangeListener(trainingPrefsListener)
         mainHandler.removeCallbacks(trainingStatusPoll)
+        statusIoExecutor.shutdownNow()
         server?.stop()
         server = null
         super.onDestroy()
