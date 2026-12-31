@@ -25,6 +25,10 @@ import java.util.Date
 import java.util.TimeZone
 import java.text.SimpleDateFormat
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Provider-neutral public-web media discovery.
@@ -137,10 +141,17 @@ internal object PublicWebMediaCatalog {
      * Each worker owns its own query cursor, engine history and durable result cache.
      */
     private data class SearchProvider(val id: String, val template: String, val descriptorUrl: String = "")
+    private data class ProviderSearchResult(
+        val provider: SearchProvider,
+        val html: String = "",
+        val urls: List<String> = emptyList(),
+        val error: String = ""
+    )
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
     private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
-    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 8
+    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 16
+    private const val MAX_PARALLEL_SEARCH_PROVIDERS = 8
 
     /**
      * Discover independent SearXNG search instances from the public live-status
@@ -181,11 +192,31 @@ internal object PublicWebMediaCatalog {
 
     private fun defaultSearchProviders() = listOf(
         SearchProvider("ddg-html", "https://html.duckduckgo.com/html/?q={searchTerms}"),
-        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50"),
         SearchProvider("google-html", "https://www.google.com/search?q={searchTerms}&num=50"),
+        SearchProvider("bing-html", "https://www.bing.com/search?q={searchTerms}&count=50"),
         SearchProvider("brave-html", "https://search.brave.com/search?q={searchTerms}&source=web"),
-        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}")
+        SearchProvider("mojeek-html", "https://www.mojeek.com/search?q={searchTerms}"),
+        SearchProvider("yahoo-html", "https://search.yahoo.com/search?p={searchTerms}"),
+        SearchProvider("startpage-html", "https://www.startpage.com/sp/search?query={searchTerms}"),
+        SearchProvider("ecosia-html", "https://www.ecosia.org/search?q={searchTerms}"),
+        SearchProvider("qwant-html", "https://www.qwant.com/?q={searchTerms}&t=web"),
+        SearchProvider("swisscows-html", "https://swisscows.com/en/web?query={searchTerms}"),
+        SearchProvider("yep-html", "https://yep.com/web?q={searchTerms}")
     )
+
+    internal fun builtInSearchProviderIds(): List<String> =
+        defaultSearchProviders().map { it.id }
+
+    internal fun selectParallelSearchProviderIds(
+        providerIds: List<String>,
+        cursor: Long,
+        maxParallel: Int = MAX_PARALLEL_SEARCH_PROVIDERS
+    ): List<String> {
+        if (providerIds.isEmpty()) return emptyList()
+        val count = minOf(providerIds.size, maxParallel.coerceAtLeast(1))
+        val start = Math.floorMod(cursor, providerIds.size.toLong()).toInt()
+        return (0 until count).map { providerIds[(start + it) % providerIds.size] }
+    }
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
         // Built-in providers must stay ahead of directory-discovered SearXNG hosts.
         // Older state files may contain hundreds of SearXNG instances; loading them
@@ -735,33 +766,77 @@ internal object PublicWebMediaCatalog {
             }
             val query = pending.removeFirst()
             if (!seen.add(query)) { save(); continue }
-            val provider = eligible[(cursor % eligible.size).toInt()]
-            val providerId = provider.id
+            val selectedIds = selectParallelSearchProviderIds(eligible.map { it.id }, cursor)
+            val selectedProviders = selectedIds.mapNotNull { id -> eligible.firstOrNull { it.id == id } }
             lastQuery = query
-            lastProvider = providerId
+            val executor = Executors.newFixedThreadPool(selectedProviders.size.coerceAtLeast(1))
+            val completion = ExecutorCompletionService<ProviderSearchResult>(executor)
             try {
-                val searchUrl = expandSearchTemplate(provider.template, query)
-                val html = fetchText(searchUrl, shouldStop = shouldStop) ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
-                discoverOpenSearchProviders(html, searchUrl, providers, shouldStop)
-                val queryResults = extractSearchResultUrls(html, searchUrl)
-                queryResults.forEach { urls += it }
-                if (queryResults.isEmpty()) {
-                    failure = "$providerId: Suchanbieter lieferte 0 extrahierbare Ergebnislinks."
-                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
-                        .put("timestampEpochMs", now).put("status", "empty").put("error", failure))
-                } else {
-                    history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", queryResults.size)
-                        .put("timestampEpochMs", now).put("status", "success"))
-                    failure = ""
+                selectedProviders.forEach { provider ->
+                    completion.submit(Callable {
+                        try {
+                            if (shouldStop()) throw InterruptedException("Suche wurde gestoppt.")
+                            val searchUrl = expandSearchTemplate(provider.template, query)
+                            val html = fetchText(searchUrl, shouldStop = shouldStop)
+                                ?: throw IOException("Suchanbieter lieferte keine HTML-Ergebnisse.")
+                            ProviderSearchResult(provider, html, extractSearchResultUrls(html, searchUrl))
+                        } catch (error: Throwable) {
+                            ProviderSearchResult(
+                                provider = provider,
+                                error = (error.message ?: error.javaClass.simpleName).take(180)
+                            )
+                        }
+                    })
                 }
-            } catch (error: Throwable) {
-                if (error is InterruptedException || shouldStop()) { seen.remove(query); pending.addFirst(query); break }
-                failure = "$providerId: " + (error.message ?: error.javaClass.simpleName).take(180)
-                history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
-                    .put("timestampEpochMs", now).put("status", "error").put("error", failure))
-                searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }
+                repeat(selectedProviders.size) {
+                    if (shouldStop()) return@repeat
+                    val result = completion.take().get()
+                    val providerId = result.provider.id
+                    lastProvider = providerId
+                    if (result.error.isNotBlank()) {
+                        if (shouldStop() || result.error.contains("gestoppt", ignoreCase = true)) {
+                            failure = result.error
+                        } else {
+                            failure = providerId + ": " + result.error
+                            history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
+                                .put("timestampEpochMs", now).put("status", "error").put("error", failure))
+                            searchProviderCooldownMs(failure)?.let {
+                                cooldowns.put(providerId, System.currentTimeMillis() + it)
+                            }
+                        }
+                    } else {
+                        discoverOpenSearchProviders(
+                            result.html,
+                            expandSearchTemplate(result.provider.template, query),
+                            providers,
+                            shouldStop
+                        )
+                        result.urls.forEach { urls += it }
+                        if (result.urls.isEmpty()) {
+                            failure = providerId + ": Suchanbieter lieferte 0 extrahierbare Ergebnislinks."
+                            history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", 0)
+                                .put("timestampEpochMs", now).put("status", "empty").put("error", failure))
+                        } else {
+                            history.put(JSONObject().put("query", query).put("provider", providerId).put("resultCount", result.urls.size)
+                                .put("timestampEpochMs", now).put("status", "success"))
+                            failure = ""
+                        }
+                    }
+                }
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                failure = "Parallele Suche wurde unterbrochen."
+            } finally {
+                executor.shutdownNow()
+                runCatching { executor.awaitTermination(1, TimeUnit.SECONDS) }
             }
-            cursor++
+            cursor += selectedProviders.size
+            if (shouldStop()) {
+                seen.remove(query)
+                pending.addFirst(query)
+                save()
+                break
+            }
             save()
         }
         if (urls.isEmpty()) {
