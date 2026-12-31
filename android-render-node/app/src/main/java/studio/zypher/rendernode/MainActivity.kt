@@ -235,6 +235,11 @@ object VulkanNative {
     external fun computeTest(): String
 }
 
+internal object TaskResumePolicy {
+    fun shouldPlayIntro(hasSavedInstanceState: Boolean, returningToBackgroundTask: Boolean): Boolean =
+        !hasSavedInstanceState && !returningToBackgroundTask
+}
+
 object BenchmarkControl {
     @Volatile var stopRequested: Boolean = false
 }
@@ -401,7 +406,7 @@ class MainActivity : Activity() {
         val returningToBackgroundTask =
             taskRestorePrefs.getInt("background_task_id", -1) == taskId
         taskRestorePrefs.edit().remove("background_task_id").apply()
-        if (savedInstanceState == null && !returningToBackgroundTask) {
+        if (TaskResumePolicy.shouldPlayIntro(savedInstanceState != null, returningToBackgroundTask)) {
             showZypherIntro()
         } else {
             finishIntroAndBuildDashboard()
