@@ -181,6 +181,42 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun pendingRightsFirstWaveNeverLeaksFreshLegacyHtmlCandidates() {
+        val rightsFirst = PublicWebMediaCatalog.PageMedia(
+            "https://commons.wikimedia.org/wiki/File:Open.jpg", "Open", "Artist",
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
+            "False", "https://upload.wikimedia.org/open.jpg", "image/jpeg"
+        )
+        val legacy = PublicWebMediaCatalog.PageMedia(
+            "https://example.org/page", "Unknown", "", "", "", "",
+            "https://cdn.example.org/unknown.jpg", "image/jpeg"
+        )
+        val deferred = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = listOf(rightsFirst),
+            freshCandidates = listOf(legacy),
+            cachedCandidates = emptyList(),
+            deferLegacy = true
+        )
+        assertEquals(listOf(rightsFirst), deferred)
+
+        val noRightsApiResults = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = emptyList(),
+            freshCandidates = listOf(legacy),
+            cachedCandidates = emptyList(),
+            deferLegacy = true
+        )
+        assertTrue(noRightsApiResults.isEmpty())
+
+        val resumedLegacy = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = listOf(rightsFirst),
+            freshCandidates = listOf(legacy),
+            cachedCandidates = emptyList(),
+            deferLegacy = false
+        )
+        assertEquals(listOf(rightsFirst, legacy), resumedLegacy)
+    }
+
+    @Test
     fun parallelSearchProviderBatchesRotateAcrossTheWholeProviderPool() {
         val providers = (1..13).map { "provider-$it" }
         assertEquals(providers.take(8),
