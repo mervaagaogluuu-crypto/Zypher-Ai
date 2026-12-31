@@ -1594,11 +1594,12 @@ internal object PublicWebMediaCatalog {
                         errors += "$pageUrl: Institution lieferte keine passenden, explizit CC0/Public-Domain-freigegebenen Bilddatensätze."
                     }
                     for (item in apiItems) {
-                        if (found.putIfAbsent(item.mediaUrl, item) == null) {
-                            fresh.putIfAbsent(item.mediaUrl, item)
-                            rightsFirstFresh.putIfAbsent(item.mediaUrl, item)
-                            newCandidatesAdded++
-                        }
+                        // An authoritative rights API record must upgrade an older cached
+                        // URL entry; putIfAbsent would preserve the stale blank-license copy.
+                        val previous = found.put(item.mediaUrl, item)
+                        fresh.putIfAbsent(item.mediaUrl, item)
+                        rightsFirstFresh[item.mediaUrl] = item
+                        if (previous == null) newCandidatesAdded++
                     }
                     continue
                 }
