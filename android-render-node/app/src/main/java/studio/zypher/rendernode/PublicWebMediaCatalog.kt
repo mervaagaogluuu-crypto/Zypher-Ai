@@ -251,6 +251,16 @@ internal object PublicWebMediaCatalog {
     internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
         (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
 
+    /** Keep authoritative, item-level rights registries ahead of stale broad-web results. */
+    internal fun prioritizeUnvisitedLicenseFirstSources(
+        existing: List<String>,
+        prioritySources: List<String>,
+        visited: Set<String>
+    ): List<String> {
+        val priority = prioritySources.distinct()
+        return (priority.filterNot { it in visited } + existing.filterNot { it in priority }).distinct()
+    }
+
     /** Keep throttled pages durable but move them behind all currently eligible pages. */
     internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
         (frontier.filterNot { it in throttled } + frontier.filter { it in throttled }).distinct()
@@ -1411,6 +1421,17 @@ internal object PublicWebMediaCatalog {
         runCatching {
             val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
+        }
+        if (mediaKind == "image") {
+            // Old devices can carry a huge legacy frontier. Always process official
+            // per-record rights APIs before those stale search hits, not only after
+            // the 20-page refresh interval. This prevents a five-minute run from
+            // spending its entire budget on pages with no machine-readable license.
+            val rightsFirst = prioritizeUnvisitedLicenseFirstSources(
+                frontier.toList(), imageLicenseFirstApiSearchUrls(), visited
+            )
+            frontier.clear()
+            frontier.addAll(rightsFirst)
         }
         val batch = selectEligibleCrawlBatch(frontier.toList(), visited, cooldownSnapshot,
             System.currentTimeMillis(), pageBudget)
