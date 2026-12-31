@@ -367,6 +367,7 @@ internal object PublicWebMediaCatalog {
             }
         }
     }
+    @Synchronized
     internal fun learnSearchProviders(filesDir: File, profile: String, html: String, baseUrl: String, shouldStop: () -> Boolean) {
         if (profile !in setOf("research", "images", "videos") || shouldStop()) return
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
