@@ -121,7 +121,8 @@ checks = {
     "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
     "rate limits are recorded and not evaded": all(x in CATALOG for x in (
-        'searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }',
+        'searchProviderCooldownMs(failure)?.let {',
+        'cooldowns.put(provider.id, System.currentTimeMillis() + it)',
         'reason.contains("HTTP 429", ignoreCase = true)',
         'reason.contains("HTTP 503", ignoreCase = true)',
         'else -> null',
