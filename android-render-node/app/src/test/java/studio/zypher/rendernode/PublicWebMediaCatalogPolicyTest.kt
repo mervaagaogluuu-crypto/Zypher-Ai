@@ -571,6 +571,53 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun wikimediaCommonsApiPreservesPerFileLicenseEvidenceAndRejectsUnsafeMediaHosts() {
+        val json = """
+            {"query":{"pages":[
+              {"title":"File:Open portrait.jpg","imageinfo":[{
+                "url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Open.jpg",
+                "thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Open.jpg/1280px-Open.jpg",
+                "mime":"image/jpeg","width":2400,"height":1600,
+                "descriptionurl":"https://commons.wikimedia.org/wiki/File:Open_portrait.jpg",
+                "extmetadata":{
+                  "LicenseShortName":{"value":"CC BY 4.0"},
+                  "LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"},
+                  "Artist":{"value":"Example Artist"},
+                  "Copyrighted":{"value":"False"}
+                }
+              }]},
+              {"title":"File:Unsafe.jpg","imageinfo":[{
+                "url":"https://attacker.example/unsafe.jpg","mime":"image/jpeg",
+                "width":2400,"height":1600,
+                "extmetadata":{"LicenseShortName":{"value":"CC0"},
+                  "LicenseUrl":{"value":"https://creativecommons.org/publicdomain/zero/1.0/"}}
+              }]}
+            ]}}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractWikimediaCommonsApiMedia(json)
+        assertEquals(1, media.size)
+        assertEquals("CC BY 4.0", media.single().license)
+        assertEquals("Example Artist", media.single().creator)
+        assertEquals("https://commons.wikimedia.org/wiki/File:Open_portrait.jpg", media.single().pageUrl)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun imageRightsApiOrderStartsWithBroadOpenverseAndCommonsBeforeSlowCleveland() {
+        val apis = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
+        assertTrue(PublicWebMediaCatalog.isOpenverseApiSearchUrl(apis.first()))
+        val commons = apis.indexOfFirst(PublicWebMediaCatalog::isWikimediaCommonsApiSearchUrl)
+        val artic = apis.indexOfFirst(PublicWebMediaCatalog::isArtInstituteApiSearchUrl)
+        val cleveland = apis.indexOfFirst(PublicWebMediaCatalog::isClevelandOpenAccessApiSearchUrl)
+        assertTrue(commons > 0)
+        assertTrue(artic > commons)
+        assertTrue(cleveland > artic)
+        assertEquals(8, apis.count(PublicWebMediaCatalog::isOpenverseApiSearchUrl))
+        assertEquals(8, apis.count(PublicWebMediaCatalog::isWikimediaCommonsApiSearchUrl))
+    }
+
+    @Test
     fun clevelandApiAcceptsOnlyCc0RecordsWithImageAndPreservesRightsEvidence() {
         val json = """
             {"data":[
