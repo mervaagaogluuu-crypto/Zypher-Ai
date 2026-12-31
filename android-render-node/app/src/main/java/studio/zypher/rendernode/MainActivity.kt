@@ -778,7 +778,7 @@ class MainActivity : Activity() {
         val imageDetails = currentImageLine + "\n" +
             "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
             "Trainingsbeispiele: $imageTrainingExamples · Lernschritte dieses Laufs: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
-            "Parameter geändert (letztes Bild): ${maxOf(imageLiveChangedParameters, imageChangedParameters)} / $imageParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
             "Lizenzprüfung offen: ${imageReport.optInt("licenseReviewOpen", 0)} · Trainingsfähig: ${imageReport.optInt("trainingEligibleSources", 0)}\n" +
             "Datenmenge: ${mb(imageBytes)}\n" +
             "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
