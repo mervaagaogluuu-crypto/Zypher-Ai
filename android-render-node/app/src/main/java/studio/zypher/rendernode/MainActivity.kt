@@ -974,6 +974,11 @@ class MainActivity : Activity() {
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 setTextIsSelectable(true)
             }
+            val copyButton = Button(this).apply {
+                text = "Bericht kopieren"
+                isAllCaps = false
+                isEnabled = false
+            }
             val refreshButton = Button(this).apply {
                 text = "Status aktualisieren"
                 isAllCaps = false
@@ -982,6 +987,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 addView(statusView)
+                addView(copyButton)
                 addView(refreshButton)
             }
             val dialogScroll = ScrollView(this).apply { addView(dialogContent) }
@@ -1036,8 +1042,23 @@ class MainActivity : Activity() {
                         append("\n\nHinweis: Angezeigt werden lokal gespeicherte Trainings- und Hardwaredaten. Ein Vulkan-Gerätefund ist kein GPU-Trainingsnachweis.")
                     }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) statusView.text = summary
+                        if (!isFinishing && !isDestroyed) {
+                            statusView.text = summary
+                            copyButton.isEnabled = summary.isNotBlank()
+                        }
                     }
+                }
+            }
+            copyButton.setOnClickListener {
+                val reportText = statusView.text?.toString().orEmpty()
+                if (reportText.isBlank() || reportText.contains("werden gelesen")) {
+                    Toast.makeText(this, "Der Bericht wird noch geladen.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "ZAIpher Modellstatus und Infrastruktur", reportText
+                    ))
+                    Toast.makeText(this, "Vollständiger Bericht kopiert.", Toast.LENGTH_SHORT).show()
                 }
             }
             refreshButton.setOnClickListener { loadModelInfrastructureStatus() }
