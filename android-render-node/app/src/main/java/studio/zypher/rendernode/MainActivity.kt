@@ -333,6 +333,9 @@ class MainActivity : Activity() {
     private var trainingProgressView: ProgressBar? = null
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
+    private var temporaryStorageOverviewView: TextView? = null
+    private var temporaryStorageDeleteButton: Button? = null
+    private data class TemporaryTrainingFile(val file: File, val length: Long, val modifiedAt: Long)
     private var trainingStopButtonView: Button? = null
     private data class WorkerDashboardViews(
         val status: TextView,
@@ -806,6 +809,7 @@ class MainActivity : Activity() {
                 if (activityResumed) {
                     refreshLifetimeLearningSteps(cachedLearningTotals)
                     trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
+                    refreshTemporaryStorageUi()
                 }
             }
         }
@@ -854,14 +858,117 @@ class MainActivity : Activity() {
         return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
     }
 
+    private fun temporaryTrainingStorageFiles(): List<TemporaryTrainingFile> {
+        val root = runCatching { cacheDir.canonicalFile }.getOrNull() ?: return emptyList()
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        return runCatching {
+            cacheDir.walkTopDown().filter { file ->
+                if (!file.isFile) return@filter false
+                val safePath = runCatching { file.canonicalPath }.getOrNull() ?: return@filter false
+                val insideCache = safePath.startsWith(root.path + File.separator)
+                val recognizedTemporaryName = file.name.startsWith("zypher_web_") ||
+                    file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part")
+                insideCache && recognizedTemporaryName && file.lastModified() in 1L..cutoff
+            }.map { TemporaryTrainingFile(it, it.length(), it.lastModified()) }.toList()
+        }.getOrElse { emptyList() }
+    }
+
     private fun temporaryTrainingStorageSummary(): String {
-        val tracked = cacheDir.walkTopDown().filter { file ->
-            file.isFile && (file.name.startsWith("zypher_web_") ||
-                file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part"))
+        val files = temporaryTrainingStorageFiles()
+        val bytes = files.sumOf { it.length }
+        val megabytes = String.format(Locale.GERMANY, "%.2f", bytes / (1024.0 * 1024.0))
+        return "Sicher entbehrliche temporäre Dateien: ${files.size} · $megabytes MB"
+    }
+
+    private fun isAnyTrainingAreaActive(): Boolean {
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val names = listOf(
+            UnifiedAutonomousTrainingCoordinator.PREFS,
+            "zypher_ondevice_training",
+            "zypher_autonomous_image_training",
+            "zypher_research_runs"
+        )
+        return names.any { name ->
+            getSharedPreferences(name, MODE_PRIVATE).getString("status", "idle") in activeStates
         }
-        val bytes = tracked.sumOf { it.length() }
-        val megabytes = bytes / (1024L * 1024L)
-        return "Temporärer Trainingsspeicher: $megabytes MB belegt · Originalvideos und Zwischenkopien werden nach erfolgreicher Verarbeitung automatisch gelöscht."
+    }
+
+    private fun refreshTemporaryStorageUi() {
+        temporaryStorageOverviewView?.text = cachedTemporaryTrainingStorageSummary
+        val available = temporaryTrainingStorageFiles().isNotEmpty()
+        temporaryStorageDeleteButton?.isEnabled = available && !isAnyTrainingAreaActive()
+        temporaryStorageDeleteButton?.alpha =
+            if (temporaryStorageDeleteButton?.isEnabled == true) 1.0f else 0.45f
+    }
+
+    private fun showTemporaryTrainingCleanupConfirmation() {
+        statusIoExecutor.execute {
+            val candidates = temporaryTrainingStorageFiles()
+            val bytes = candidates.sumOf { it.length }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isAnyTrainingAreaActive()) {
+                    Toast.makeText(this, "Löschen ist während eines Trainings gesperrt.", Toast.LENGTH_LONG).show()
+                    refreshTemporaryStorageUi()
+                    return@runOnUiThread
+                }
+                if (candidates.isEmpty()) {
+                    Toast.makeText(this, "Keine sicher entbehrlichen temporären Dateien gefunden.", Toast.LENGTH_SHORT).show()
+                    refreshTemporaryStorageUi()
+                    return@runOnUiThread
+                }
+                val mb = String.format(Locale.GERMANY, "%.2f", bytes / (1024.0 * 1024.0))
+                AlertDialog.Builder(this)
+                    .setTitle("Temporäre Dateien löschen?")
+                    .setMessage(
+                        "Es werden ausschließlich erkannte temporäre Cache-Dateien gelöscht, die seit mindestens 24 Stunden unverändert sind.\n\n" +
+                            "Dateien: ${candidates.size}\nSpeicher: $mb MB\n\n" +
+                            "Modellgewichte, Checkpoints, gelernte Daten, Quellen- und Lizenznachweise sowie Dateien mit unbekanntem Zweck bleiben unangetastet."
+                    )
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Sicher löschen") { _, _ ->
+                        statusIoExecutor.execute {
+                            var deletedCount = 0
+                            var deletedBytes = 0L
+                            if (!isAnyTrainingAreaActive()) {
+                                val root = runCatching { cacheDir.canonicalFile }.getOrNull()
+                                if (root != null) {
+                                    candidates.forEach { candidate ->
+                                        val file = candidate.file
+                                        val safePath = runCatching { file.canonicalPath }.getOrNull()
+                                        val stillRecognized = file.name.startsWith("zypher_web_") ||
+                                            file.name.endsWith(".animation.mp4") ||
+                                            file.name.endsWith(".animation.mp4.part")
+                                        val unchanged = file.isFile && file.length() == candidate.length &&
+                                            file.lastModified() == candidate.modifiedAt
+                                        val insideCache = safePath?.startsWith(root.path + File.separator) == true
+                                        if (stillRecognized && unchanged && insideCache && file.delete()) {
+                                            deletedCount++
+                                            deletedBytes += candidate.length
+                                        }
+                                    }
+                                }
+                            }
+                            val remaining = temporaryTrainingStorageFiles()
+                            val remainingBytes = remaining.sumOf { it.length }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                val freedMb = String.format(Locale.GERMANY, "%.2f", deletedBytes / (1024.0 * 1024.0))
+                                val remainingMb = String.format(Locale.GERMANY, "%.2f", remainingBytes / (1024.0 * 1024.0))
+                                cachedTemporaryTrainingStorageSummary =
+                                    "Gelöscht: $deletedCount Dateien · $freedMb MB freigegeben\n" +
+                                        "Verbleibend: ${remaining.size} Dateien · $remainingMb MB"
+                                temporaryStorageOverviewView?.text = cachedTemporaryTrainingStorageSummary
+                                temporaryStorageDeleteButton?.isEnabled = remaining.isNotEmpty() && !isAnyTrainingAreaActive()
+                                Toast.makeText(this, "Speicherprüfung abgeschlossen: $freedMb MB freigegeben.", Toast.LENGTH_LONG).show()
+                                lastStatusIoRefreshAt = 0L
+                                requestStatusIoSnapshot()
+                            }
+                        }
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun beginTrainingStatus(title: String, message: String) {
@@ -1352,6 +1459,27 @@ class MainActivity : Activity() {
         addTrainingTab("video", "Video lernen")
         trainingContent.addView(trainingTabs)
         trainingContent.addView(trainingTabHost)
+        val temporaryStorageCard = card()
+        temporaryStorageCard.addView(title("Temporärer Trainingsspeicher"))
+        temporaryStorageOverviewView = TextView(this).apply {
+            text = cachedTemporaryTrainingStorageSummary
+            textSize = 13f
+            setTextColor(0xFFD8DCE8.toInt())
+            setPadding(dp(4), dp(6), dp(4), dp(8))
+        }
+        temporaryStorageCard.addView(temporaryStorageOverviewView)
+        temporaryStorageDeleteButton = Button(this).apply {
+            text = "Sicher entbehrliche Dateien manuell löschen"
+            isEnabled = false
+            setOnClickListener { showTemporaryTrainingCleanupConfirmation() }
+        }
+        temporaryStorageCard.addView(temporaryStorageDeleteButton)
+        temporaryStorageCard.addView(TextView(this).apply {
+            text = "Gezählt werden nur bekannte temporäre Cache-Dateien, die seit mindestens 24 Stunden unverändert sind. Das Löschen ist während aktiver Trainings gesperrt."
+            textSize = 11f
+            setTextColor(0xFF9AA3B5.toInt())
+        })
+        trainingContent.addView(temporaryStorageCard)
 
         fun compactLearningReport(label: String, prefsName: String, raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -1868,6 +1996,7 @@ class MainActivity : Activity() {
             runVideo = true, runResearch = false, runImages = false)
 
         refreshOnDeviceStatus()
+        refreshTemporaryStorageUi()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"
         if (trainingState in setOf("starting", "running", "cancelling", "stopping")) startTrainingStatusPolling()
