@@ -2414,6 +2414,17 @@ internal object PublicWebMediaCatalog {
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
     }
 
+    /** Filter obvious profile chrome and resized previews without excluding a host or artwork category. */
+    internal fun isLikelyProfileOrThumbnailImage(rawUrl: String, elementTag: String = ""): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val pathAndQuery = (uri.rawPath.orEmpty() + "?" + uri.rawQuery.orEmpty()).lowercase(Locale.ROOT)
+        val urlHints = listOf("/avatar", "/avatars/", "/profile", "/userpic", "/user-photo", "/thumbnail", "/thumbnails/", "/thumb/", "/thumbs/", "/preview/", "avatar=", "thumbnail=", "thumb=", "profile_image")
+        if (urlHints.any { pathAndQuery.contains(it) }) return true
+        val tagText = listOf("class", "id", "alt", "role", "data-testid").map { attribute(elementTag, it) }.joinToString(" ").lowercase(Locale.ROOT)
+        val tagHints = listOf("avatar", "profile-picture", "profile_image", "user-avatar", "thumbnail", "thumb-image", "site-logo", "social-icon")
+        return tagHints.any { tagText.contains(it) }
+    }
+
     private fun extractMedia(
         pageUrl: String,
         html: String,
@@ -2447,9 +2458,10 @@ internal object PublicWebMediaCatalog {
             // leaking MP4/WebM files into the image catalog.
             for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
-                if (value.isNotBlank()) mediaUrls += value to extractImageElementRights(tag.value, value)
+                if (value.isNotBlank() && !isLikelyProfileOrThumbnailImage(value, tag.value)) mediaUrls += value to extractImageElementRights(tag.value, value)
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }
+                    .filterNot { candidateUrl -> isLikelyProfileOrThumbnailImage(candidateUrl, tag.value) }
                     .forEach { candidateUrl -> mediaUrls += candidateUrl to extractImageElementRights(tag.value, candidateUrl) }
             }
             // Record explicit <video> sources as media-type filters instead of
