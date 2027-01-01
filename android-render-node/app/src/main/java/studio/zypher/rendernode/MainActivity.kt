@@ -1858,7 +1858,7 @@ class MainActivity : Activity() {
                 .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
                 .append(" · Fehler: ").append(maxOf(report.optInt("imagesFailed", 0), report.optInt("discoveryErrorCount", 0)))
                 .append(" · nicht begonnen: ").append(report.optInt("notAttemptedSources", 0))
-                .append(" · unklassifiziert: ").append(report.optInt("unclassifiedCandidateCount", 0)).append("\\n")
+                .append(" · unklassifiziert: ").append(report.optInt("unclassifiedCandidateCount", 0)).append("\n")
             val mediaTypeSkips = report.optJSONArray("discoveryMediaTypeSkips") ?: JSONArray()
             if (mediaTypeSkips.length() > 0) {
                 out.append("Vor Download gefilterte Nicht-Bildmedien: ").append(report.optInt("discoveryMediaTypeSkipCount", mediaTypeSkips.length())).append("\n")
