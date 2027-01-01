@@ -280,6 +280,9 @@ internal object PublicWebMediaCatalog {
         else -> null
     }
 
+    internal fun searchProviderEmptyCooldownMs(consecutiveEmptyResponses: Int): Long? =
+        if (consecutiveEmptyResponses >= 3) 30L * 60L * 1000L else null
+
     internal fun prioritizeBootstrapFrontier(existing: List<String>, fresh: List<String>): List<String> =
         (fresh.filterNot(existing.toHashSet()::contains) + existing).distinct()
 
@@ -290,7 +293,9 @@ internal object PublicWebMediaCatalog {
         visited: Set<String>
     ): List<String> {
         val priority = prioritySources.distinct()
-        return (priority.filterNot { it in visited } + existing.filterNot { it in priority }).distinct()
+        val metObjectDetails = existing.filter(::isMetMuseumObjectApiUrl).filterNot { it in visited }
+        return (metObjectDetails + priority.filterNot { it in visited } +
+            existing.filterNot { it in priority || it in metObjectDetails }).distinct()
     }
 
     /** Defer legacy, unlicensed cache entries while an eligible rights-first API seed remains. */
@@ -506,7 +511,70 @@ internal object PublicWebMediaCatalog {
             listOf(
                 "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&fields=id,title,artist_title,image_id,is_public_domain",
                 "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&randomize=1&fields=id,title,share_license_status,creators,url,images"
-            )
+            ) + metMuseumOpenAccessSearchUrls()
+    }
+
+    /** The Met's documented, keyless Open Access search API; each object is rechecked individually. */
+    internal fun metMuseumOpenAccessSearchUrls(): List<String> {
+        val topics = listOf("portrait", "landscape", "flowers", "textile")
+        return topics.map { query ->
+            "https://collectionapi.metmuseum.org/public/collection/v1.1/search?q=" +
+                java.net.URLEncoder.encode(query, "UTF-8") +
+                "&hasImages=true&limit=100&offset=0"
+        }
+    }
+
+    internal fun isMetMuseumOpenAccessSearchUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("collectionapi.metmuseum.org", true) &&
+            uri.path == "/public/collection/v1.1/search" &&
+            uri.rawQuery.orEmpty().contains("hasImages=true")
+    }
+
+    internal fun isMetMuseumObjectApiUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("collectionapi.metmuseum.org", true) &&
+            Regex("^/public/collection/v1/objects/[0-9]+$").matches(uri.path)
+    }
+
+    internal fun extractMetMuseumOpenAccessObjectIds(jsonText: String): List<Int> = try {
+        val ids = JSONObject(jsonText).optJSONArray("objectIDs") ?: JSONArray()
+        (0 until ids.length()).mapNotNull { index ->
+            ids.optInt(index, 0).takeIf { it > 0 }
+        }.distinct().take(12)
+    } catch (_: Throwable) {
+        emptyList()
+    }
+
+    /** Only The Met records explicitly flagged Public Domain may yield an image candidate. */
+    internal fun extractMetMuseumOpenAccessMedia(jsonText: String): PageMedia? = try {
+        val item = JSONObject(jsonText)
+        if (!item.optBoolean("isPublicDomain", false)) return null
+        val mediaUrl = item.optString("primaryImage").ifBlank { item.optString("primaryImageSmall") }
+        val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
+        if (!mediaUri?.scheme.equals("https", true) ||
+            !mediaUri?.host.equals("images.metmuseum.org", true)) return null
+        val objectId = item.optInt("objectID", 0)
+        if (objectId <= 0) return null
+        val suppliedLanding = item.optString("objectURL")
+        val landingUri = runCatching { URI(suppliedLanding) }.getOrNull()
+        val landing = if (landingUri?.scheme.equals("https", true) &&
+            landingUri?.host.equals("www.metmuseum.org", true)) suppliedLanding
+            else "https://www.metmuseum.org/art/collection/search/$objectId"
+        PageMedia(
+            pageUrl = landing,
+            title = item.optString("title").ifBlank { "The Met Open Access $objectId" },
+            creator = item.optString("artistDisplayName"),
+            license = "CC0 1.0",
+            licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+            copyrighted = "False",
+            mediaUrl = mediaUrl,
+            mime = "image/jpeg"
+        )
+    } catch (_: Throwable) {
+        null
     }
 
     internal fun isClevelandOpenAccessApiSearchUrl(rawUrl: String): Boolean {
@@ -679,7 +747,8 @@ internal object PublicWebMediaCatalog {
 
     internal fun isImageRightsApiSearchUrl(rawUrl: String): Boolean =
         isOpenverseApiSearchUrl(rawUrl) || isWikimediaCommonsApiSearchUrl(rawUrl) ||
-            isClevelandOpenAccessApiSearchUrl(rawUrl) || isArtInstituteApiSearchUrl(rawUrl)
+            isClevelandOpenAccessApiSearchUrl(rawUrl) || isArtInstituteApiSearchUrl(rawUrl) ||
+            isMetMuseumOpenAccessSearchUrl(rawUrl) || isMetMuseumObjectApiUrl(rawUrl)
 
     internal fun imageRightsApiDiagnostics(filesDir: File): JSONObject {
         val file = File(File(filesDir, "zypher-sources"), "images-rights-api-diagnostics-v1.json")
@@ -927,6 +996,7 @@ internal object PublicWebMediaCatalog {
         val modifiers = listOf("examples","dataset","technical report","source code","benchmark","tutorial","implementation","open access","case study","recent methods","method comparison","public collection")
         var ordinal = state.optLong("generatedQueryOrdinal", 0L).coerceAtLeast(0L)
         val cooldowns = state.optJSONObject("providerCooldowns") ?: JSONObject()
+        val emptyStreaks = state.optJSONObject("providerEmptyStreaks") ?: JSONObject()
         var cursor = state.optLong("queryCursor", 0L).coerceAtLeast(0L)
         var lastQuery = state.optString("lastQuery", "")
         var lastProvider = state.optString("lastEngine", "")
@@ -937,6 +1007,7 @@ internal object PublicWebMediaCatalog {
                 .put("pendingQueries", JSONArray().apply { pending.forEach { put(it) } })
                 .put("seenQueries", JSONArray().apply { seen.forEach { put(it) } })
                 .put("searchHistory", history).put("providerCooldowns", cooldowns)
+                .put("providerEmptyStreaks", emptyStreaks)
                 .put("updatedAtEpochMs", System.currentTimeMillis())
             persistSearchProviders(state, providers)
             writeAtomic(stateFile, state.toString(2))
@@ -1048,7 +1119,13 @@ internal object PublicWebMediaCatalog {
                     history.put(JSONObject().put("query", query).put("provider", provider.id)
                         .put("resultCount", 0).put("timestampEpochMs", now)
                         .put("status", "empty").put("error", emptyResultError))
+                    val emptyStreak = emptyStreaks.optInt(provider.id, 0) + 1
+                    emptyStreaks.put(provider.id, emptyStreak)
+                    searchProviderEmptyCooldownMs(emptyStreak)?.let { cooldownMs ->
+                        cooldowns.put(provider.id, System.currentTimeMillis() + cooldownMs)
+                    }
                 } else {
+                    emptyStreaks.remove(provider.id)
                     history.put(JSONObject().put("query", query).put("provider", provider.id)
                         .put("resultCount", attempt.urls.size).put("timestampEpochMs", now)
                         .put("status", "success"))
@@ -1727,15 +1804,31 @@ internal object PublicWebMediaCatalog {
                     visited += pageUrl
                     continue
                 }
+                if (mediaKind == "image" && isMetMuseumOpenAccessSearchUrl(pageUrl)) {
+                    visited += pageUrl
+                    pagesVisited++
+                    val objectIds = extractMetMuseumOpenAccessObjectIds(html)
+                    objectIds.forEach { objectId ->
+                        val objectUrl = "https://collectionapi.metmuseum.org/public/collection/v1/objects/$objectId"
+                        if (objectUrl !in visited && frontier.add(objectUrl)) linksQueued++
+                    }
+                    recordRightsApiAttempt(
+                        pageUrl, if (objectIds.isEmpty()) "empty" else "success", objectIds.size,
+                        error = if (objectIds.isEmpty()) "The Met lieferte keine Objekt-IDs für die Suchanfrage." else ""
+                    )
+                    continue
+                }
                 if (mediaKind == "image" &&
                     (isOpenverseApiSearchUrl(pageUrl) || isWikimediaCommonsApiSearchUrl(pageUrl) ||
-                        isClevelandOpenAccessApiSearchUrl(pageUrl) || isArtInstituteApiSearchUrl(pageUrl))) {
+                        isClevelandOpenAccessApiSearchUrl(pageUrl) || isArtInstituteApiSearchUrl(pageUrl) ||
+                        isMetMuseumObjectApiUrl(pageUrl))) {
                     visited += pageUrl
                     pagesVisited++
                     val apiItems = when {
                         isOpenverseApiSearchUrl(pageUrl) -> extractOpenverseApiMedia(html)
                         isWikimediaCommonsApiSearchUrl(pageUrl) -> extractWikimediaCommonsApiMedia(html)
                         isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
+                        isMetMuseumObjectApiUrl(pageUrl) -> listOfNotNull(extractMetMuseumOpenAccessMedia(html))
                         else -> extractArtInstitutePublicDomainMedia(html)
                     }
                     val licenseDecisionCounts = JSONObject()
@@ -1873,7 +1966,8 @@ internal object PublicWebMediaCatalog {
         // Return only results from the current API page until the rights-first wave
         // has been attempted (or every remaining endpoint is in cooldown).
         val deferLegacyImageCatalog = mediaKind == "image" && shouldDeferLegacyImageCandidates(
-            imageLicenseFirstApiSearchUrls(), visited, cooldownSnapshot, System.currentTimeMillis()
+            imageLicenseFirstApiSearchUrls() + frontier.filter(::isMetMuseumObjectApiUrl),
+            visited, cooldownSnapshot, System.currentTimeMillis()
         )
         val orderedItems = selectImageCandidatesForLicensePriority(
             rightsFirstCandidates = rightsFirstFresh.values.toList(),
@@ -1891,7 +1985,9 @@ internal object PublicWebMediaCatalog {
         val isImageApi = isOpenverseApiSearchUrl(rawUrl) ||
             isWikimediaCommonsApiSearchUrl(rawUrl) ||
             isClevelandOpenAccessApiSearchUrl(rawUrl) ||
-            isArtInstituteApiSearchUrl(rawUrl)
+            isArtInstituteApiSearchUrl(rawUrl) ||
+            isMetMuseumOpenAccessSearchUrl(rawUrl) ||
+            isMetMuseumObjectApiUrl(rawUrl)
         if (!isImageApi) return null
         val transient = Regex(
             "HTTP 5\\d\\d|timed out|timeout|stream was reset|connection reset|unexpected end of stream",
