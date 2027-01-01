@@ -51,6 +51,9 @@ def main() -> None:
         'imageReport.optLong("trainingSteps", 0L)',
         'imageReport.optBoolean("checkpointReloadVerified", false)',
         'imageReport.optString("modelSha256", "")',
+        'imageReport.optJSONObject("searchProviderRuntime")',
+        'imageReport.optInt("notAttemptedSources", 0)',
+        'imageReport.optInt("unclassifiedCandidateCount", 0)',
     ), "unified coordinator")
     require(IMAGE, (
         "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,",
@@ -126,6 +129,9 @@ def main() -> None:
         "allDiscoveryErrors.addAll(discovery.errors)",
         "trainingEligibleSources",
         "licenseReviewOpen",
+        "notAttemptedSources",
+        "unclassifiedCandidateCount",
+        "searchProviderRuntime",
         "skipReasonCounts",
         "failureTypeCounts",
         "classifyImageSkip(error)",
@@ -185,7 +191,14 @@ def main() -> None:
         'onRejected: (String, String) -> Unit',
         'robots.txt verbietet den Seitenabruf',
         'robots.txt verbietet den Medienabruf',
-    ), "one-at-a-time image catalog discovery")
+        'metMuseumOpenAccessSearchUrls',
+        'isMetMuseumOpenAccessSearchUrl',
+        'extractMetMuseumOpenAccessObjectIds',
+        'extractMetMuseumOpenAccessMedia',
+        'isPublicDomain',
+        'searchProviderEmptyCooldownMs',
+        'providerEmptyStreaks',
+    ), "one-at-a-time image catalog discovery and rights-first Met/provider handling")
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
         'latestVideoReport.optBoolean("failure_details_truncated", false)',
