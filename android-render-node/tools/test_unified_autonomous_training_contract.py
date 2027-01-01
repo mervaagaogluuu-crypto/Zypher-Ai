@@ -56,7 +56,7 @@ def main() -> None:
         'imageReport.optInt("unclassifiedCandidateCount", 0)',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 48,",
         "shouldStop = { stopRequested() }",
         "while (PublicWebMediaCatalog.shouldContinueImageDiscovery(",
         "attemptedUrls",
