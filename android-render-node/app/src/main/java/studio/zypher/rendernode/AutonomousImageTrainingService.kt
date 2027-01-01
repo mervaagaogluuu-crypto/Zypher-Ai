@@ -958,6 +958,7 @@ internal class AutonomousImageTrainingService : Service() {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
             val completionReason = when {
                 stopRequested() -> "manual_stop"
+                processed + skipped + failures >= sourceBudget -> "calibrated_source_budget_reached"
                 elapsedMs >= duration -> "time_limit_reached"
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
                 else -> "source_catalog_exhausted"
@@ -966,7 +967,7 @@ internal class AutonomousImageTrainingService : Service() {
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 stopRequested() -> "stopped_partial"
-                completionReason == "time_limit_reached" -> "completed"
+                completionReason == "time_limit_reached" || completionReason == "calibrated_source_budget_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
                 anyRateLimited -> "partial"
