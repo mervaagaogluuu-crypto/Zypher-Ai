@@ -184,6 +184,9 @@ internal class AutonomousImageTrainingService : Service() {
         var trainingEligibleSources = 0
         var licenseReviewOpen = 0
         var licenseRestrictedSources = 0
+        var rightsApiCandidatesApprovedAtTrainingGate = 0
+        var rightsApiCandidatesReviewOpenAtTrainingGate = 0
+        var rightsApiCandidatesRestrictedAtTrainingGate = 0
         var archiveFilesDownloaded = 0
         var archiveEntriesInspected = 0
         var archiveEntriesSkipped = 0
@@ -342,6 +345,13 @@ internal class AutonomousImageTrainingService : Service() {
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryPagesAttempted = discovery.pagesAttempted
             var totalDiscoveryLinks = discovery.linksQueued
+            var totalRightsApiResultsParsed = discovery.rightsApiResultsParsed
+            var totalRightsApiPermissiveResults = discovery.rightsApiPermissiveResults
+            var totalRightsApiExcludedAlreadyAttempted = discovery.rightsApiExcludedAlreadyAttempted
+            var totalRightsApiExcludedRobots = discovery.rightsApiExcludedRobots
+            var totalRightsApiEligibleBeforeLimit = discovery.rightsApiEligibleBeforeLimit
+            var totalRightsApiReturnedToService = discovery.rightsApiReturnedToService
+            var totalRightsApiDroppedByBatchLimit = discovery.rightsApiDroppedByBatchLimit
             var lastFrontierRemaining = discovery.remainingFrontier
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
             val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
@@ -387,6 +397,13 @@ internal class AutonomousImageTrainingService : Service() {
                     totalDiscoveryPages += discovery.pagesVisited
                     totalDiscoveryPagesAttempted += discovery.pagesAttempted
                     totalDiscoveryLinks += discovery.linksQueued
+                    totalRightsApiResultsParsed += discovery.rightsApiResultsParsed
+                    totalRightsApiPermissiveResults += discovery.rightsApiPermissiveResults
+                    totalRightsApiExcludedAlreadyAttempted += discovery.rightsApiExcludedAlreadyAttempted
+                    totalRightsApiExcludedRobots += discovery.rightsApiExcludedRobots
+                    totalRightsApiEligibleBeforeLimit += discovery.rightsApiEligibleBeforeLimit
+                    totalRightsApiReturnedToService += discovery.rightsApiReturnedToService
+                    totalRightsApiDroppedByBatchLimit += discovery.rightsApiDroppedByBatchLimit
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
                     if (candidates.isEmpty() && discovery.bootstrapRequired) {
@@ -461,6 +478,15 @@ internal class AutonomousImageTrainingService : Service() {
                 val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
                     cleanedLicense, normalizedLicenseUrl, copyrighted, usageTerms
                 )
+                if (page.optString("discoveryOrigin") == "rights_api") {
+                    when {
+                        PublicWebMediaCatalog.isImageLicenseApprovedForTraining(licenseDecision) ->
+                            rightsApiCandidatesApprovedAtTrainingGate++
+                        licenseDecision == "explicitly_restricted" ->
+                            rightsApiCandidatesRestrictedAtTrainingGate++
+                        else -> rightsApiCandidatesReviewOpenAtTrainingGate++
+                    }
+                }
                 // Repository-level GitHub licensing is recorded as provenance only.
                 // It never substitutes for an asset-specific license grant.
                 val repositoryLicenseEvidence = if (licenseDecision == "review_open") {
@@ -1115,6 +1141,18 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("searchProviderDiagnostics", searchProviderDiagnostics)
                 .put("searchProviderRuntime", searchProviderRuntime)
                 .put("imageRightsApiDiagnostics", rightsApiDiagnostics)
+                .put("rightsApiCandidatePipeline", JSONObject()
+                    .put("apiResultsParsed", totalRightsApiResultsParsed)
+                    .put("apiResultsWithPermissiveMetadata", totalRightsApiPermissiveResults)
+                    .put("excludedBecauseAlreadyAttempted", totalRightsApiExcludedAlreadyAttempted)
+                    .put("excludedByRobots", totalRightsApiExcludedRobots)
+                    .put("eligibleAfterDiscoveryFiltersBeforeBatchLimit", totalRightsApiEligibleBeforeLimit)
+                    .put("returnedToTrainingService", totalRightsApiReturnedToService)
+                    .put("droppedByBatchLimit", totalRightsApiDroppedByBatchLimit)
+                    .put("receivedFromRightsApi", rightsApiCandidates)
+                    .put("approvedAtTrainingLicenseGate", rightsApiCandidatesApprovedAtTrainingGate)
+                    .put("reviewOpenAtTrainingLicenseGate", rightsApiCandidatesReviewOpenAtTrainingGate)
+                    .put("restrictedAtTrainingLicenseGate", rightsApiCandidatesRestrictedAtTrainingGate))
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
