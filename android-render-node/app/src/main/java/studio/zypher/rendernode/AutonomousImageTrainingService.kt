@@ -187,6 +187,7 @@ internal class AutonomousImageTrainingService : Service() {
         var rightsApiCandidatesApprovedAtTrainingGate = 0
         var rightsApiCandidatesReviewOpenAtTrainingGate = 0
         var rightsApiCandidatesRestrictedAtTrainingGate = 0
+        var rightsApiCandidatesProcessed = 0
         var archiveFilesDownloaded = 0
         var archiveEntriesInspected = 0
         var archiveEntriesSkipped = 0
@@ -347,6 +348,7 @@ internal class AutonomousImageTrainingService : Service() {
             var totalDiscoveryLinks = discovery.linksQueued
             var totalRightsApiResultsParsed = discovery.rightsApiResultsParsed
             var totalRightsApiPermissiveResults = discovery.rightsApiPermissiveResults
+            var totalRightsApiCandidatesInCrawlResult = discovery.rightsApiCandidatesInCrawlResult
             var totalRightsApiExcludedAlreadyAttempted = discovery.rightsApiExcludedAlreadyAttempted
             var totalRightsApiExcludedRobots = discovery.rightsApiExcludedRobots
             var totalRightsApiEligibleBeforeLimit = discovery.rightsApiEligibleBeforeLimit
@@ -399,6 +401,7 @@ internal class AutonomousImageTrainingService : Service() {
                     totalDiscoveryLinks += discovery.linksQueued
                     totalRightsApiResultsParsed += discovery.rightsApiResultsParsed
                     totalRightsApiPermissiveResults += discovery.rightsApiPermissiveResults
+                    totalRightsApiCandidatesInCrawlResult += discovery.rightsApiCandidatesInCrawlResult
                     totalRightsApiExcludedAlreadyAttempted += discovery.rightsApiExcludedAlreadyAttempted
                     totalRightsApiExcludedRobots += discovery.rightsApiExcludedRobots
                     totalRightsApiEligibleBeforeLimit += discovery.rightsApiEligibleBeforeLimit
@@ -866,6 +869,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        if (page.optString("discoveryOrigin") == "rights_api") rightsApiCandidatesProcessed++
                         if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
                         trainingEligibleSources++
                         if (licenseDecision != "permissive_metadata") licenseReviewOpen++
@@ -1144,15 +1148,17 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("rightsApiCandidatePipeline", JSONObject()
                     .put("apiResultsParsed", totalRightsApiResultsParsed)
                     .put("apiResultsWithPermissiveMetadata", totalRightsApiPermissiveResults)
+                    .put("candidatesEnteringDiscoveryFilters", totalRightsApiCandidatesInCrawlResult)
                     .put("excludedBecauseAlreadyAttempted", totalRightsApiExcludedAlreadyAttempted)
                     .put("excludedByRobots", totalRightsApiExcludedRobots)
-                    .put("eligibleAfterDiscoveryFiltersBeforeBatchLimit", totalRightsApiEligibleBeforeLimit)
+                    .put("survivedDiscoveryFiltersBeforeBatchLimit", totalRightsApiEligibleBeforeLimit)
                     .put("returnedToTrainingService", totalRightsApiReturnedToService)
                     .put("droppedByBatchLimit", totalRightsApiDroppedByBatchLimit)
                     .put("receivedFromRightsApi", rightsApiCandidates)
                     .put("approvedAtTrainingLicenseGate", rightsApiCandidatesApprovedAtTrainingGate)
                     .put("reviewOpenAtTrainingLicenseGate", rightsApiCandidatesReviewOpenAtTrainingGate)
-                    .put("restrictedAtTrainingLicenseGate", rightsApiCandidatesRestrictedAtTrainingGate))
+                    .put("restrictedAtTrainingLicenseGate", rightsApiCandidatesRestrictedAtTrainingGate)
+                    .put("successfullyProcessedByTraining", rightsApiCandidatesProcessed))
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
