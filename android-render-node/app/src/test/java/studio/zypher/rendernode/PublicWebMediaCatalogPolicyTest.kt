@@ -301,6 +301,42 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun rightsFirstApiCandidateKeepsExplicitPublicDomainLabelWithoutSeparateDeedUrl() {
+        val existing = PublicWebMediaCatalog.PageMedia(
+            "https://example.org/old-page", "Old unlicensed copy", "", "", "", "",
+            "https://www.artic.edu/iiif/2/example/full/1686,/0/default.jpg", "image/jpeg"
+        )
+        val authoritative = existing.copy(
+            pageUrl = "https://www.artic.edu/artworks/42",
+            title = "Public Domain artwork",
+            license = "Public Domain",
+            licenseUrl = "",
+            copyrighted = "False",
+            discoveryOrigin = "rights_api"
+        )
+        val merged = PublicWebMediaCatalog.mergeRightsFirstApiCandidate(existing, authoritative)
+        assertEquals("Public Domain", merged.license)
+        assertEquals("rights_api", merged.discoveryOrigin)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            merged.license, merged.licenseUrl, merged.copyrighted, ""
+        ))
+    }
+
+    @Test
+    fun openverseDocumentationAndCreativeCommonsDeedsAreNotImageSourcePages() {
+        assertTrue(PublicWebMediaCatalog.isOpenverseDocumentationPage(
+            "https://docs.openverse.org/api/reference/made_with_ov.html"))
+        assertFalse(PublicWebMediaCatalog.isOpenverseDocumentationPage(
+            "https://openverse.org/image/example"))
+        assertTrue(PublicWebMediaCatalog.isCreativeCommonsLicenseNavigation(
+            "https://wiki.creativecommons.org/wiki/CC0"))
+        assertTrue(PublicWebMediaCatalog.isCreativeCommonsLicenseNavigation(
+            "https://creativecommons.org/publicdomain/zero/1.0/"))
+        assertFalse(PublicWebMediaCatalog.isCreativeCommonsLicenseNavigation(
+            "https://images.example.org/open-image.jpg"))
+    }
+
+    @Test
     fun providersWithRepeatedEmptyResultsAreCooledDownWithoutChangingRobotsOrRateLimitRules() {
         assertNull(PublicWebMediaCatalog.searchProviderEmptyCooldownMs(0))
         assertNull(PublicWebMediaCatalog.searchProviderEmptyCooldownMs(1))
