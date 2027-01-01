@@ -769,6 +769,17 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun validRightsApiResponsesWithoutEligibleRecordsAreNotCrawlerErrors() {
+        // The API can respond successfully while an individual museum object is
+        // copyrighted, lacks an image, or otherwise has no explicit training grant.
+        // Such records remain excluded, but must not be reported as transport errors.
+        val copyrighted = """{"objectID":892740,"isPublicDomain":false,"primaryImage":""}"""
+        val noImage = """{"objectID":11630,"isPublicDomain":true,"primaryImage":"","primaryImageSmall":""}"""
+        assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(copyrighted))
+        assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(noImage))
+    }
+
+    @Test
     fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
         val searchUrls = PublicWebMediaCatalog.metMuseumOpenAccessSearchUrls()
         assertEquals(4, searchUrls.size)
