@@ -53,6 +53,7 @@ internal object PublicWebMediaCatalog {
         val pagesAttempted: Int = 0,
         val rightsApiResultsParsed: Int = 0,
         val rightsApiPermissiveResults: Int = 0,
+        val rightsApiCandidatesInCrawlResult: Int = 0,
         val rightsApiExcludedAlreadyAttempted: Int = 0,
         val rightsApiExcludedRobots: Int = 0,
         val rightsApiEligibleBeforeLimit: Int = 0,
@@ -1713,6 +1714,7 @@ internal object PublicWebMediaCatalog {
             }
         }
         val rejectedByRobots = mutableListOf<String>()
+        val rightsApiCandidatesInCrawlResult = crawl.items.count { it.discoveryOrigin == "rights_api" }
         var rightsApiExcludedAlreadyAttempted = 0
         var rightsApiExcludedRobots = 0
         val acceptedBeforeLimit = mutableListOf<PageMedia>()
@@ -1747,7 +1749,7 @@ internal object PublicWebMediaCatalog {
             crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
             crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips, crawl.pagesAttempted,
             crawl.rightsApiResultsParsed, crawl.rightsApiPermissiveResults,
-            rightsApiExcludedAlreadyAttempted, rightsApiExcludedRobots,
+            rightsApiCandidatesInCrawlResult, rightsApiExcludedAlreadyAttempted, rightsApiExcludedRobots,
             rightsApiEligibleBeforeLimit, rightsApiReturnedToService, rightsApiDroppedByBatchLimit)
     }
 
