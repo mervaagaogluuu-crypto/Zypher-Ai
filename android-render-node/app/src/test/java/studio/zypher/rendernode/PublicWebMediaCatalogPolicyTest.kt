@@ -1079,8 +1079,17 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
         assertEquals(24, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
         assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
-        assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(500))
+        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(120))
+        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(8_640))
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
+    }
+
+    @Test
+    fun imageDiscoveryTargetScalesFromMeasuredDeviceThroughput() {
+        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
+        assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(30L * 60_000L))
+        assertEquals(1_440, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
+        assertEquals(8_640, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
     }
 
     @Test
