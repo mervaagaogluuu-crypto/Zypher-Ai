@@ -128,6 +128,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun rightsApiCandidatesWithApprovedAssetLicenseCanBeReconsideredAfterEarlierAttempt() {
+        val candidate = PublicWebMediaCatalog.PageMedia(
+            "https://api.example.org/record/1", "Open image", "Creator",
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
+            "False", "https://cdn.example.org/open.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        assertTrue(PublicWebMediaCatalog.shouldReconsiderPreviouslyAttemptedImage(candidate))
+        val unknown = candidate.copy(license = "", licenseUrl = "", discoveryOrigin = "fresh_page")
+        assertFalse(PublicWebMediaCatalog.shouldReconsiderPreviouslyAttemptedImage(unknown))
+        val restricted = candidate.copy(license = "CC BY-NC 4.0")
+        assertFalse(PublicWebMediaCatalog.shouldReconsiderPreviouslyAttemptedImage(restricted))
+    }
+
+    @Test
     fun imageCatalogRoundTripPreservesDiscoveryOriginAndLegacyEntriesAreCached() {
         val rightsApi = PublicWebMediaCatalog.PageMedia(
             "https://api.example.org/record/1", "Open image", "Creator",
