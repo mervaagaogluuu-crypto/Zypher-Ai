@@ -1588,8 +1588,8 @@ internal object PublicWebMediaCatalog {
     internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
         width >= 256 && height >= 256
 
-    /** Keep source diversity while allowing larger rights-first registries to contribute beyond the old 24-item plateau. */
-    internal const val MAX_IMAGE_ASSETS_PER_SOURCE_PAGE = 12
+    /** Allow substantially more eligible assets per source page while retaining per-page deduplication and source provenance. */
+    internal const val MAX_IMAGE_ASSETS_PER_SOURCE_PAGE = 50
 
     /**
      * Normalize responsive/optimized file variants to one asset family.
@@ -1657,9 +1657,9 @@ internal object PublicWebMediaCatalog {
         }
     }
 
-    /** Bound one image-discovery batch without silently reducing a 24-candidate request to one page. */
+    /** Bound one image-discovery batch without silently truncating larger requests. */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
-        maxCandidates.coerceIn(1, 12)
+        maxCandidates.coerceIn(1, 48)
 
     /** Keep stale cached search URLs from filling a bootstrap batch before fresh providers run. */
     internal fun imageBootstrapCachedUrlLimit(target: Int): Int =
