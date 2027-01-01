@@ -77,9 +77,15 @@ assert 'imageSearchSeedQueries()' in catalog
 assert '"videos" -> listOf(' in catalog
 assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
 assert 'searchProfile = kind' in catalog
+assert '.put("anbieter_fehler_gesamt", providerErrorsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
+assert '.put("anbieter_timeouts_gesamt", providerTimeoutsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
 assert 'val refreshBootstrap = if (mediaKind == "image") {' in catalog
 assert 'shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)' in catalog
 assert 'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }' in catalog
+assert 'MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8' in catalog
+assert 'val boundedMetPriority = metObjectDetails.take(MAX_MET_OBJECT_PRIORITY_PER_BATCH)' in catalog
+assert 'val ordinarySearchPages = existing.filterNot' in catalog
+assert 'if (freshIndex < freshPages.size) prioritized += freshPages[freshIndex++]' in catalog
 assert 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
 assert 'pagesScanned++' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
