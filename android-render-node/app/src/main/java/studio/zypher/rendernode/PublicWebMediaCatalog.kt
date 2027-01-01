@@ -121,6 +121,9 @@ internal object PublicWebMediaCatalog {
     internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 8
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
+    // Keep institutional object APIs near the front without letting a large
+    // object-ID expansion consume an entire short run before ordinary search pages.
+    internal const val MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val activeConnectionsByThread = ConcurrentHashMap<Thread, MutableSet<HttpURLConnection>>()
@@ -305,10 +308,15 @@ internal object PublicWebMediaCatalog {
         prioritySources: List<String>,
         visited: Set<String>
     ): List<String> {
-        val priority = prioritySources.distinct()
+        val priority = prioritySources.distinct().filterNot { it in visited }
         val metObjectDetails = existing.filter(::isMetMuseumObjectApiUrl).filterNot { it in visited }
-        return (metObjectDetails + priority.filterNot { it in visited } +
-            existing.filterNot { it in priority || it in metObjectDetails }).distinct()
+        val boundedMetPriority = metObjectDetails.take(MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        val ordinarySearchPages = existing.filterNot { it in priority || it in metObjectDetails || it in visited }
+        val remainingMetDetails = metObjectDetails.drop(MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        // Process official rights endpoints first, then a small institutional-object
+        // sample, then ordinary search pages. Remaining object IDs stay queued but
+        // cannot starve independent web discovery for the whole run.
+        return (priority + boundedMetPriority + ordinarySearchPages + remainingMetDetails).distinct()
     }
 
     /** Defer legacy, unlicensed cache entries while an eligible rights-first API seed remains. */
@@ -319,16 +327,31 @@ internal object PublicWebMediaCatalog {
         nowMs: Long
     ): Boolean = prioritySources.any { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
 
-    /** Select only item-level rights API results while the rights-first wave is still pending. */
+    /**
+     * Keep rights-API candidates first, but interleave independently discovered pages.
+     * Fresh pages still pass the same fail-closed per-asset license gate in the worker;
+     * only stale cached candidates are deferred while rights-first endpoints are pending.
+     */
     internal fun selectImageCandidatesForLicensePriority(
         rightsFirstCandidates: List<PageMedia>,
         freshCandidates: List<PageMedia>,
         cachedCandidates: List<PageMedia>,
         deferLegacy: Boolean
     ): List<PageMedia> {
-        val candidates = if (deferLegacy) rightsFirstCandidates
-            else rightsFirstCandidates + freshCandidates + cachedCandidates
-        return candidates.distinctBy { it.mediaUrl }
+        val rights = rightsFirstCandidates.distinctBy { it.mediaUrl }
+        val freshPages = freshCandidates
+            .filterNot { it.discoveryOrigin == "rights_api" }
+            .distinctBy { it.mediaUrl }
+            .filterNot { candidate -> rights.any { it.mediaUrl == candidate.mediaUrl } }
+        val prioritized = ArrayList<PageMedia>(rights.size + freshPages.size + cachedCandidates.size)
+        var rightsIndex = 0
+        var freshIndex = 0
+        while (rightsIndex < rights.size || freshIndex < freshPages.size) {
+            if (rightsIndex < rights.size) prioritized += rights[rightsIndex++]
+            if (freshIndex < freshPages.size) prioritized += freshPages[freshIndex++]
+        }
+        if (!deferLegacy) prioritized += cachedCandidates
+        return prioritized.distinctBy { it.mediaUrl }
     }
 
     /**
