@@ -1086,6 +1086,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun imageDiscoveryTargetScalesFromMeasuredDeviceThroughput() {
+        assertEquals(24, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60_000L))
         assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
         assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(30L * 60_000L))
         assertEquals(1_440, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
