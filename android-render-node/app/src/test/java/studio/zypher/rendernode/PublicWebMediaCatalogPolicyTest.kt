@@ -1007,6 +1007,31 @@ class PublicWebMediaCatalogPolicyTest {
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
     @Test
+    fun staleImageBootstrapCacheCannotFillBatchBeforeFreshSearchProvidersRun() {
+        assertEquals(1, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(1))
+        assertEquals(30, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(240))
+        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(480))
+        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(10_000))
+    }
+
+    @Test
+    fun cachedImageCatalogRequiresExplicitPerAssetLicenseEvidence() {
+        val licensed = PublicWebMediaCatalog.PageMedia(
+            "https://example.org/page", "Open image", "Creator",
+            "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "",
+            "https://cdn.example.org/open.jpg", "image/jpeg"
+        )
+        val unlicensed = licensed.copy(license = "", licenseUrl = "")
+        val articleOnly = licensed.copy(
+            license = "CC BY 4.0 (article-level only; figure rights unverified)",
+            licenseUrl = ""
+        )
+        assertTrue(PublicWebMediaCatalog.isCachedImageCandidateEligible(licensed))
+        assertFalse(PublicWebMediaCatalog.isCachedImageCandidateEligible(unlicensed))
+        assertFalse(PublicWebMediaCatalog.isCachedImageCandidateEligible(articleOnly))
+    }
+
+    @Test
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
         assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
