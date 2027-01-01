@@ -17,6 +17,14 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun profileAndThumbnailImagesAreFilteredWithoutBlockingOrdinaryArtwork() {
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://a.deviantart.net/avatars-big/r/i/risachantag.jpg"))
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/art/thumbnail/painting.jpg"))
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/users/42/image.jpg", "<img class='user-avatar' src='x'>"))
+        assertFalse(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/artworks/painting-01.jpg", "<img class='artwork-image'>"))
+    }
+
+    @Test
     fun resumedCandidatesKeepOriginAndFreshApprovedRightsEvidenceCanReplaceOlderMetadata() {
         fun candidate(origin: String, license: String, licenseUrl: String) = JSONObject()
             .put("title", "Test image")
