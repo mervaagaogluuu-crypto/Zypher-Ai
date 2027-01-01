@@ -78,7 +78,7 @@ def main() -> None:
         "averageLossBefore",
         "checkpointReloadVerified",
         "LicenseUrl",
-        '"licenseShortName", license',
+        '"licenseShortName", cleanedLicense',
         'meta.optJSONObject("UsageTerms")?.optString("value")',
         'meta.optJSONObject("Credit")?.optString("value")',
         'meta.optJSONObject("AttributionRequired")?.optString("value")',
