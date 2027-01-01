@@ -919,6 +919,19 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun legacyPendingImageCandidatesRequireTheirOwnExplicitAssetLicense() {
+        assertTrue(PublicWebMediaCatalog.isPendingImageCandidateEligible(
+            "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertTrue(PublicWebMediaCatalog.isPendingImageCandidateEligible(
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "", ""))
+        assertFalse(PublicWebMediaCatalog.isPendingImageCandidateEligible("", "", "", ""))
+        assertFalse(PublicWebMediaCatalog.isPendingImageCandidateEligible(
+            "CC BY 4.0 (article-level only; figure rights unverified)", "", "", ""))
+        assertFalse(PublicWebMediaCatalog.isPendingImageCandidateEligible(
+            "CC BY-NC 4.0", "https://creativecommons.org/licenses/by-nc/4.0/", "", ""))
+    }
+
+    @Test
     fun imageSearchSeedsCoverTheAgreedVisualLearningBreadth() {
         val seeds = PublicWebMediaCatalog.imageSearchSeedQueries().joinToString(" ").lowercase()
         listOf(
