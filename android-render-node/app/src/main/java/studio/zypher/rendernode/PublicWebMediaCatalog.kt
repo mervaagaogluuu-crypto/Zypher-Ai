@@ -754,10 +754,25 @@ internal object PublicWebMediaCatalog {
             isClevelandOpenAccessApiSearchUrl(rawUrl) || isArtInstituteApiSearchUrl(rawUrl) ||
             isMetMuseumOpenAccessSearchUrl(rawUrl) || isMetMuseumObjectApiUrl(rawUrl)
 
+    internal fun resetImageRightsApiDiagnostics(filesDir: File) {
+        val file = File(File(filesDir, "zypher-sources").apply { mkdirs() }, "images-rights-api-diagnostics-v1.json")
+        writeAtomic(file, "{}")
+    }
+
     internal fun imageRightsApiDiagnostics(filesDir: File): JSONObject {
         val file = File(File(filesDir, "zypher-sources"), "images-rights-api-diagnostics-v1.json")
         return runCatching { JSONObject(file.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
     }
+
+    /** Legacy pending candidates may resume only when their own asset metadata carries an explicit training grant. */
+    internal fun isPendingImageCandidateEligible(
+        license: String,
+        licenseUrl: String,
+        copyrighted: String,
+        usageTerms: String
+    ): Boolean = isImageLicenseApprovedForTraining(
+        imageLicenseDecision(license, licenseUrl, copyrighted, usageTerms)
+    )
 
     internal fun isOpenverseApiSearchUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
