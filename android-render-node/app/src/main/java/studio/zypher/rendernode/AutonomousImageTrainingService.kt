@@ -545,7 +545,13 @@ internal class AutonomousImageTrainingService : Service() {
                     publishProgress(index)
                     continue
                 }
-                if (!imageUrl.startsWith("https://") || imageUrl in seen) {
+                // A previously seen URL may have been held only because its earlier
+                // page metadata lacked rights. Rights-API candidates have already passed
+                // the explicit license gate above; let SHA-256 dedupe below protect
+                // genuinely trained content without blocking this improved evidence.
+                val previouslySeenWithoutNewRights = imageUrl in seen &&
+                    page.optString("discoveryOrigin") != "rights_api"
+                if (!imageUrl.startsWith("https://") || previouslySeenWithoutNewRights) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("licenseShortName", license)
