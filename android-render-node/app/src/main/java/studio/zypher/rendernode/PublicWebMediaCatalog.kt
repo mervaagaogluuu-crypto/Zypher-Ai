@@ -1805,6 +1805,12 @@ internal object PublicWebMediaCatalog {
                 }
                 val html = fetchText(pageUrl, shouldStop = shouldStop)
                 if (html == null) {
+                    if (mediaKind == "image" && isImageRightsApiSearchUrl(pageUrl)) {
+                        recordRightsApiAttempt(
+                            pageUrl, "empty", 0,
+                            "Keine parsebare JSON-/Textantwort (HTTP 404/410 oder nicht unterstützter MIME-Typ)."
+                        )
+                    }
                     visited += pageUrl
                     continue
                 }
