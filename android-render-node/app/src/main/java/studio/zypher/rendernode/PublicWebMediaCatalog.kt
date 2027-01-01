@@ -2534,7 +2534,8 @@ internal object PublicWebMediaCatalog {
                 onRejected(mediaUrl, "Bild-Medienfilter: Videoformat aus Bildkandidaten ausgeschlossen")
                 return@mapNotNull null
             }
-            if (kind == "image" && isDecorativeImageUrl(mediaUrl)) {
+            if (kind == "image" && (isDecorativeImageUrl(mediaUrl) ||
+                    isLikelyProfileOrThumbnailImage(mediaUrl))) {
                 return@mapNotNull null
             }
             if (!isAllowedByRobots(mediaUrl, shouldStop)) {
