@@ -2566,16 +2566,17 @@ internal object PublicWebMediaCatalog {
             .put("imageinfo", JSONArray().put(info))
     }
 
-    private fun toJson(item: PageMedia): JSONObject = JSONObject()
+    internal fun toJson(item: PageMedia): JSONObject = JSONObject()
         .put("pageUrl", item.pageUrl).put("title", item.title).put("creator", item.creator)
         .put("license", item.license).put("licenseUrl", item.licenseUrl)
         .put("copyrighted", item.copyrighted).put("mediaUrl", item.mediaUrl).put("mime", item.mime)
         .put("discoveryOrigin", item.discoveryOrigin)
 
-    private fun fromJson(json: JSONObject): PageMedia? = runCatching {
+    internal fun fromJson(json: JSONObject): PageMedia? = runCatching {
         PageMedia(json.getString("pageUrl"), json.optString("title"), json.optString("creator"),
             json.optString("license"), json.optString("licenseUrl"), json.optString("copyrighted"),
-            json.getString("mediaUrl"), json.optString("mime"))
+            json.getString("mediaUrl"), json.optString("mime"),
+            json.optString("discoveryOrigin").ifBlank { "cached_catalog" })
     }.getOrNull()
 
     /** Only positively identified training-compatible open licenses may enter training; unknown rights remain excluded. */
