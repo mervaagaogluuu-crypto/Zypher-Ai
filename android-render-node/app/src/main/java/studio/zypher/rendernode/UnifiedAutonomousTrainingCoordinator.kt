@@ -510,6 +510,7 @@ internal object UnifiedAutonomousTrainingCoordinator {
                 .put("candidateProvenance", imageReport.optJSONObject("candidateProvenance") ?: JSONObject())
                 .put("searchProviderRuntime", imageReport.optJSONObject("searchProviderRuntime") ?: JSONObject())
                 .put("imageRightsApiDiagnostics", imageReport.optJSONObject("imageRightsApiDiagnostics") ?: JSONObject())
+                .put("rightsApiCandidatePipeline", imageReport.optJSONObject("rightsApiCandidatePipeline") ?: JSONObject())
                 .put("bootstrapSearchHistory", imageReport.optJSONArray("bootstrapSearchHistory") ?: JSONArray())
                 .put("licenseReviewOpen", imageReport.optInt("licenseReviewOpen", 0))
                 .put("trainingEligibleSources", imageReport.optInt("trainingEligibleSources", 0))
