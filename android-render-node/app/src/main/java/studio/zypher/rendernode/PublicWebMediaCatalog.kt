@@ -1657,9 +1657,19 @@ internal object PublicWebMediaCatalog {
         }
     }
 
-    /** Bound one image-discovery batch without silently truncating larger requests. */
+    /**
+     * Throughput target from the latest device measurement: 24 eligible images/minute.
+     * This is a per-discovery-batch target, never a run-wide source cap. The worker
+     * continues requesting further batches until its selected deadline or safety stop.
+     */
+    internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int {
+        val boundedDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1_000L)
+        return ((boundedDuration * 24L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
-        maxCandidates.coerceIn(1, 48)
+        maxCandidates.coerceIn(1, 120)
 
     /** Keep stale cached search URLs from filling a bootstrap batch before fresh providers run. */
     internal fun imageBootstrapCachedUrlLimit(target: Int): Int =
