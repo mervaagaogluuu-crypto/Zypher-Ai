@@ -53,7 +53,7 @@ def main() -> None:
         'imageReport.optString("modelSha256", "")',
     ), "unified coordinator")
     require(IMAGE, (
-        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 4,",
+        "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,",
         "shouldStop = { stopRequested() }",
         "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
         "attemptedUrls",
