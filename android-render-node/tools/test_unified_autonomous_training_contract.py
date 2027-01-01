@@ -52,6 +52,8 @@ def main() -> None:
         'imageReport.optBoolean("checkpointReloadVerified", false)',
         'imageReport.optString("modelSha256", "")',
         'imageReport.optJSONObject("searchProviderRuntime")',
+        'imageReport.optJSONObject("candidateProvenance")',
+        'imageReport.optInt("discoveryPagesAttempted", 0)',
         'imageReport.optInt("notAttemptedSources", imageOutcomeCounts.optInt("not_attempted", 0))',
         'imageReport.optInt("unclassifiedCandidateCount", 0)',
     ), "unified coordinator")
@@ -65,6 +67,9 @@ def main() -> None:
         "Search indexes supply entry points; the crawler validates every content URL.",
         "Discover from the independent thematic public-web query profile.",
         "discovery.pagesVisited",
+        "discovery.pagesAttempted",
+        "candidateProvenanceSamples",
+        "discoveryPagesAttempted",
         "candidatesFound",
         "publishProgress(index)",
         '"images_skipped", skipped',
