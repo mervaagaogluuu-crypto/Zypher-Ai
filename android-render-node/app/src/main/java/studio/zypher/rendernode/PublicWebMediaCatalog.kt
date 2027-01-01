@@ -49,7 +49,8 @@ internal object PublicWebMediaCatalog {
         val bootstrapSource: String = "",
         val bootstrapPage: Int = -1,
         val policySkips: List<String> = emptyList(),
-        val mediaTypeSkips: List<String> = emptyList()
+        val mediaTypeSkips: List<String> = emptyList(),
+        val pagesAttempted: Int = 0
     )
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
@@ -101,7 +102,8 @@ internal object PublicWebMediaCatalog {
         val bootstrapSource: String = "",
         val bootstrapPage: Int = -1,
         val policySkips: List<String> = emptyList(),
-        val mediaTypeSkips: List<String> = emptyList()
+        val mediaTypeSkips: List<String> = emptyList(),
+        val pagesAttempted: Int = 0
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
@@ -1724,7 +1726,7 @@ internal object PublicWebMediaCatalog {
         val policySkips = (crawl.policySkips + rejectedByRobots).distinct().take(100)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips)
+            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips, crawl.pagesAttempted)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
@@ -1757,7 +1759,7 @@ internal object PublicWebMediaCatalog {
         }.distinctBy { it.mediaUrl }
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued, crawl.remainingFrontier,
             crawl.errors + sizeErrors.take(100), crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage)
+            crawl.bootstrapSource, crawl.bootstrapPage, pagesAttempted = crawl.pagesAttempted)
     }
 
     private fun probeMediaSize(url: String, maxBytes: Long, shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Long? {
@@ -2159,7 +2161,7 @@ internal object PublicWebMediaCatalog {
         val deduplicatedItems = if (mediaKind == "image") deduplicateImageVariants(orderedItems) else orderedItems
         return CrawlResult(deduplicatedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
-            policySkips.distinct(), mediaTypeSkips.distinct())
+            policySkips.distinct(), mediaTypeSkips.distinct(), pagesScanned)
     }
 
     /** Retry transient Openverse and institutional image-rights API failures without retiring them. */
