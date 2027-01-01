@@ -1663,7 +1663,7 @@ internal object PublicWebMediaCatalog {
      * continues requesting further batches until its selected deadline or safety stop.
      */
     internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int {
-        val boundedDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1_000L)
+        val boundedDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1_000L)
         return ((boundedDuration * 24L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
