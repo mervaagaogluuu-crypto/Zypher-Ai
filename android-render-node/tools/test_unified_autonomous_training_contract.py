@@ -185,7 +185,8 @@ def main() -> None:
     require(CATALOG, (
         'fun discoverImages(',
         'maxCandidates: Int = 1',
-        'pageBudget = 1, mediaKind = "image"',
+        'pageBudget = imageDiscoveryPageBudget(maxCandidates), mediaKind = "image"',
+        'internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int',,
         '.take(maxCandidates.coerceAtLeast(1))',
         'item.mediaUrl in excludedMediaUrls',
         'onRejected: (String, String) -> Unit',
