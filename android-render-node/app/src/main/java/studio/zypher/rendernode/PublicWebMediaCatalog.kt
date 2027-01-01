@@ -2717,6 +2717,54 @@ internal object PublicWebMediaCatalog {
     internal fun isImageLicenseApprovedForTraining(decision: String): Boolean =
         decision == "permissive_metadata"
 
+    internal data class DuplicateRightsHistoryResult(
+        val history: JSONObject,
+        val status: String,
+        val recoveredThisRun: Boolean
+    )
+
+    /**
+     * Attach newly verified asset-level rights to a previously learned SHA-256 hash.
+     * This never rewrites historical learnedUnder evidence. If that record is absent,
+     * the new grant is stored separately as recoveredRightsEvidence and is accepted
+     * only after the same fail-closed license decision used by the training gate.
+     */
+    internal fun recordApprovedDuplicateRightsEvidence(
+        priorHistory: JSONObject?,
+        currentEvidence: JSONObject,
+        maxDuplicateSources: Int = 20
+    ): DuplicateRightsHistoryResult {
+        require(currentEvidence.optString("scope") == "asset_level") {
+            "Duplicate rights recovery requires exact asset-level evidence"
+        }
+        require(isImageLicenseApprovedForTraining(currentEvidence.optString("licenseDecision"))) {
+            "Duplicate rights recovery requires an approved training license"
+        }
+        val history = priorHistory?.let { JSONObject(it.toString()) } ?: JSONObject()
+        val learnedUnder = history.optJSONObject("learnedUnder")
+        val recoveredBefore = history.optJSONObject("recoveredRightsEvidence")
+        val recoveredThisRun = learnedUnder == null && recoveredBefore == null
+        if (recoveredThisRun) {
+            history.put("recoveredRightsEvidence", JSONObject(currentEvidence.toString()))
+            history.put("recoveryMethod", "exact_sha256_match_with_approved_asset_level_rights")
+        }
+        val duplicateSources = history.optJSONArray("duplicateSources") ?: JSONArray()
+        val mediaUrl = currentEvidence.optString("mediaUrl")
+        val alreadyRecorded = (0 until duplicateSources.length()).any { index ->
+            duplicateSources.optJSONObject(index)?.optString("mediaUrl") == mediaUrl
+        }
+        if (!alreadyRecorded && duplicateSources.length() < maxDuplicateSources.coerceAtLeast(1)) {
+            duplicateSources.put(JSONObject(currentEvidence.toString()))
+        }
+        history.put("duplicateSources", duplicateSources)
+        val status = when {
+            learnedUnder != null -> "previously_learned_with_recorded_rights"
+            recoveredBefore != null || recoveredThisRun -> "previously_learned_rights_recovered"
+            else -> "previously_learned_legacy_rights_record_missing"
+        }
+        return DuplicateRightsHistoryResult(history, status, recoveredThisRun)
+    }
+
     /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
     internal data class LicenseEvidence(val name: String = "", val url: String = "")
 
