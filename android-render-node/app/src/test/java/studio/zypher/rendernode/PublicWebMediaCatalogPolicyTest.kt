@@ -967,6 +967,23 @@ class PublicWebMediaCatalogPolicyTest {
         return PublicWebMediaCatalog.isGloballyRoutable(address)
     }
     @Test
+    fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
+        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
+        assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
+        assertEquals(12, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
+        assertEquals(12, PublicWebMediaCatalog.imageDiscoveryPageBudget(500))
+        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
+    }
+
+    @Test
+    fun emptyImageDiscoveryBatchKeepsRunAliveUntilDeadlineOrSafetyStop() {
+        assertTrue(PublicWebMediaCatalog.shouldContinueImageDiscovery(false, false, 1L))
+        assertFalse(PublicWebMediaCatalog.shouldContinueImageDiscovery(true, false, 1L))
+        assertFalse(PublicWebMediaCatalog.shouldContinueImageDiscovery(false, true, 1L))
+        assertFalse(PublicWebMediaCatalog.shouldContinueImageDiscovery(false, false, 0L))
+    }
+
+    @Test
     fun imageTrainingRejectsSmallThumbnailsAndAcceptsUsefulResolutions() {
         assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(32, 32))
         assertFalse(PublicWebMediaCatalog.isTrainingImageResolution(128, 128))
