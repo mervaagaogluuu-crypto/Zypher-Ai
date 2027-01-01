@@ -1588,9 +1588,18 @@ internal object PublicWebMediaCatalog {
         val rightsApiDiagnostics = runCatching {
             JSONObject(rightsApiDiagnosticsFile.readText(StandardCharsets.UTF_8))
         }.getOrElse { JSONObject() }
-        fun recordRightsApiAttempt(url: String, status: String, resultCount: Int, error: String = "") {
+        fun recordRightsApiAttempt(
+            url: String,
+            status: String,
+            resultCount: Int,
+            error: String = "",
+            licenseDecisionCounts: JSONObject = JSONObject(),
+            licenseExamples: JSONArray = JSONArray()
+        ) {
             rightsApiDiagnostics.put(url, JSONObject()
                 .put("status", status).put("resultCount", resultCount)
+                .put("licenseDecisionCounts", licenseDecisionCounts)
+                .put("licenseExamples", licenseExamples)
                 .put("lastAttemptEpochMs", System.currentTimeMillis())
                 .put("lastError", error.take(300)))
             writeAtomic(rightsApiDiagnosticsFile, rightsApiDiagnostics.toString(2))
@@ -1729,7 +1738,24 @@ internal object PublicWebMediaCatalog {
                         isClevelandOpenAccessApiSearchUrl(pageUrl) -> extractClevelandOpenAccessMedia(html)
                         else -> extractArtInstitutePublicDomainMedia(html)
                     }
-                    recordRightsApiAttempt(pageUrl, if (apiItems.isEmpty()) "empty" else "success", apiItems.size)
+                    val licenseDecisionCounts = JSONObject()
+                    val licenseExamples = JSONArray()
+                    for (item in apiItems) {
+                        val decision = imageLicenseDecision(item.license, item.licenseUrl, item.copyrighted, "")
+                        licenseDecisionCounts.put(decision, licenseDecisionCounts.optInt(decision, 0) + 1)
+                        if (licenseExamples.length() < 5) {
+                            licenseExamples.put(JSONObject()
+                                .put("license", item.license)
+                                .put("licenseUrl", item.licenseUrl)
+                                .put("mediaHost", runCatching { URI(item.mediaUrl).host }.getOrNull().orEmpty())
+                                .put("decision", decision))
+                        }
+                    }
+                    recordRightsApiAttempt(
+                        pageUrl, if (apiItems.isEmpty()) "empty" else "success", apiItems.size,
+                        licenseDecisionCounts = licenseDecisionCounts,
+                        licenseExamples = licenseExamples
+                    )
                     if (apiItems.isEmpty() && errors.size < 100) {
                         errors += "$pageUrl: Rechte-API lieferte 0 Datensätze mit verwertbarem, explizitem Lizenznachweis."
                     }
