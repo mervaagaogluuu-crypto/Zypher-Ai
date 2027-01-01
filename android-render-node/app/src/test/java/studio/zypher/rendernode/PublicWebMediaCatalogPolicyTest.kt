@@ -611,6 +611,16 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun retryAfterSupportsDeltaSecondsAndHttpDateForms() {
+        assertEquals(5_000L, PublicWebMediaCatalog.retryAfterDelayMs("5", 0L))
+        assertEquals(10_000L,
+            PublicWebMediaCatalog.retryAfterDelayMs("Thu, 01 Jan 1970 00:00:10 GMT", 0L))
+        assertEquals(0L,
+            PublicWebMediaCatalog.retryAfterDelayMs("Thu, 01 Jan 1970 00:00:10 GMT", 20_000L))
+        assertNull(PublicWebMediaCatalog.retryAfterDelayMs("not-a-date", 0L))
+    }
+
+    @Test
     fun terminalHttpFailuresAreRetiredButTransientFailuresRemainRetryable() {
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 401"))
         assertTrue(PublicWebMediaCatalog.isTerminalHttpFailure("HTTP 403 · forbidden"))
