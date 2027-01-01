@@ -284,7 +284,7 @@ internal class AutonomousImageTrainingService : Service() {
                     )
                     if (!eligible) pendingCandidatesDiscardedUnlicensed++
                     eligible
-                }
+                }.map { it.put("discoveryOrigin", "pending_resume") }
             }.getOrDefault(emptyList())
             // Resume durable candidates before spending any of this run's budget on discovery.
             // A pending interrupted source always has priority over fresh search results.
@@ -305,6 +305,26 @@ internal class AutonomousImageTrainingService : Service() {
                 candidates.forEach { put(it) }
             }.toString()).apply()
             var totalCandidatesFound = candidates.size
+            var freshPageCandidates = 0
+            var rightsApiCandidates = 0
+            var cachedCatalogCandidates = 0
+            var pendingResumeCandidates = 0
+            val sourcePageCandidateCounts = linkedMapOf<String, Int>()
+            fun recordCandidateProvenance(batch: List<JSONObject>) {
+                batch.forEach { candidate ->
+                    when (candidate.optString("discoveryOrigin", "legacy_pending")) {
+                        "fresh_page" -> freshPageCandidates++
+                        "rights_api" -> rightsApiCandidates++
+                        "cached_catalog" -> cachedCatalogCandidates++
+                        else -> pendingResumeCandidates++
+                    }
+                    val sourcePage = candidate.optString("sourcePage").substringBefore('#').trim()
+                    if (sourcePage.isNotBlank()) {
+                        sourcePageCandidateCounts[sourcePage] = (sourcePageCandidateCounts[sourcePage] ?: 0) + 1
+                    }
+                }
+            }
+            recordCandidateProvenance(candidates)
             var totalDiscoveryPages = discovery.pagesVisited
             var totalDiscoveryLinks = discovery.linksQueued
             var lastFrontierRemaining = discovery.remainingFrontier
@@ -344,6 +364,7 @@ internal class AutonomousImageTrainingService : Service() {
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
                     candidates = discovery.candidates
+                    recordCandidateProvenance(candidates)
                     prefs.edit().putString("pending_image_candidates", JSONArray().apply {
                         candidates.forEach { put(it) }
                     }.toString()).apply()
@@ -1077,6 +1098,13 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("notAttemptedSources", notAttemptedSources)
                 .put("unclassifiedCandidateCount", (totalCandidatesFound - candidateOutcomesRecorded).coerceAtLeast(0))
                 .put("pendingCandidatesDiscardedUnlicensed", pendingCandidatesDiscardedUnlicensed)
+                .put("candidateProvenance", JSONObject()
+                    .put("freshPageCandidates", freshPageCandidates)
+                    .put("rightsApiCandidates", rightsApiCandidates)
+                    .put("cachedCatalogCandidates", cachedCatalogCandidates)
+                    .put("pendingResumeCandidates", pendingResumeCandidates)
+                    .put("distinctSourcePages", sourcePageCandidateCounts.size)
+                    .put("maxCandidatesFromOneSourcePage", sourcePageCandidateCounts.values.maxOrNull() ?: 0))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
