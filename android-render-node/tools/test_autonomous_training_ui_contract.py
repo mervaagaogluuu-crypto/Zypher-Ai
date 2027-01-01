@@ -189,7 +189,7 @@ assert 'shouldStop = { stopRequested() || deadlineReached() }' in image_service
 assert 'val deadlineWatcher = Thread({' in image_service
 assert 'PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)' in image_service
 assert 'putString("pending_image_candidates"' in image_service
-assert 'completionReason == "time_limit_reached" || completionReason == "calibrated_source_budget_reached" -> "completed"' in image_service
+assert 'completionReason == "time_limit_reached" -> "completed"' in image_service
 assert 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||' in image_service
 
 # Completed image metrics come from the matching final report, not reset live counters.
