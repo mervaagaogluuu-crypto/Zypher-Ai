@@ -331,10 +331,33 @@ internal object PublicWebMediaCatalog {
         return candidates.distinctBy { it.mediaUrl }
     }
 
-    /** Prefer a fresh API record only when it carries its own explicit license evidence. */
+    /**
+     * Prefer an API record when its exact per-asset metadata passes the same fail-closed
+     * training license gate used later by the service. Some authoritative registries
+     * (notably Art Institute Public Domain records) expose an explicit rights label but
+     * no separate deed URL; requiring both fields here discarded valid API candidates
+     * even though imageLicenseDecision correctly approves the label.
+     */
     internal fun mergeRightsFirstApiCandidate(existing: PageMedia?, apiCandidate: PageMedia): PageMedia =
-        if (apiCandidate.license.isNotBlank() && apiCandidate.licenseUrl.isNotBlank()) apiCandidate
+        if (isImageLicenseApprovedForTraining(imageLicenseDecision(
+                apiCandidate.license, apiCandidate.licenseUrl, apiCandidate.copyrighted, ""
+            ))) apiCandidate
         else existing ?: apiCandidate
+
+    /** Documentation pages are not image-search result pages. */
+    internal fun isOpenverseDocumentationPage(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", true) &&
+            uri.host.equals("docs.openverse.org", true)
+    }
+
+    /** Creative Commons deed pages are license metadata, not image-source pages. */
+    internal fun isCreativeCommonsLicenseNavigation(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        return uri.scheme.equals("https", true) &&
+            host in setOf("creativecommons.org", "www.creativecommons.org", "wiki.creativecommons.org")
+    }
 
     /** Keep throttled pages durable but move them behind all currently eligible pages. */
     internal fun prioritizeAfterRateLimit(frontier: List<String>, throttled: Set<String>): List<String> =
@@ -1981,6 +2004,12 @@ internal object PublicWebMediaCatalog {
         var newCandidatesAdded = 0
         for (pageUrl in batch) {
             if (shouldStop()) break
+            // Documentation and license deed pages are navigation/metadata, not image sources.
+            if (mediaKind == "image" &&
+                (isOpenverseDocumentationPage(pageUrl) || isCreativeCommonsLicenseNavigation(pageUrl))) {
+                visited += pageUrl
+                continue
+            }
             pagesScanned++
             if (!isAllowedByRobots(pageUrl, shouldStop)) {
                 if (mediaKind == "image" && policySkips.size < 100) policySkips += "$pageUrl: robots.txt verbietet den Seitenabruf"
@@ -2100,6 +2129,8 @@ internal object PublicWebMediaCatalog {
                     }
                 }
                 for (link in extractLinks(pageUrl, html)) {
+                    if (mediaKind == "image" && isCreativeCommonsLicenseNavigation(link)) continue
+                    if (mediaKind == "image" && isOpenverseDocumentationPage(link)) continue
                     if (link !in visited && frontier.add(link)) linksQueued++
                 }
             } catch (error: Throwable) {
