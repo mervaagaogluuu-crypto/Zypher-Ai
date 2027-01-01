@@ -1699,13 +1699,14 @@ internal object PublicWebMediaCatalog {
     }
 
     /**
-     * Throughput target from the latest device measurement: 24 eligible images/minute.
-     * This is a per-discovery-batch target, never a run-wide source cap. The worker
-     * continues requesting further batches until its selected deadline or safety stop.
+     * Start with 12 source candidates per minute so short runs reach downloading sooner:
+     * 5 minutes = 60 candidates, 10 minutes = 120, and the target scales linearly.
+     * This is not a run-wide cap: longer runs continue through bounded discovery batches
+     * until their selected deadline or a safety stop.
      */
     internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int {
         val boundedDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1_000L)
-        return ((boundedDuration * 24L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return ((boundedDuration * 12L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
