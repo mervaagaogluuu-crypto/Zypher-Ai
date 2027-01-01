@@ -1061,7 +1061,7 @@ class PublicWebMediaCatalogPolicyTest {
     @Test
     fun oneArticleCannotFillAnImageDiscoveryBatchWithDozensOfDifferentAssets() {
         val page = "https://example.org/article"
-        val assets = (1..12).map { index ->
+        val assets = (1..50).map { index ->
             PublicWebMediaCatalog.PageMedia(
                 page, "Asset $index", "", "", "", "",
                 "https://cdn.example.org/assets/image-$index.jpg", "image/jpeg"
@@ -1077,8 +1077,9 @@ class PublicWebMediaCatalogPolicyTest {
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
         assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
-        assertEquals(12, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
-        assertEquals(12, PublicWebMediaCatalog.imageDiscoveryPageBudget(500))
+        assertEquals(24, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
+        assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
+        assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(500))
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
     }
 
