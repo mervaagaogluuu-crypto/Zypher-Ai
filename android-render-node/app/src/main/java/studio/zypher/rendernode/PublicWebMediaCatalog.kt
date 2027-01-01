@@ -1839,8 +1839,8 @@ internal object PublicWebMediaCatalog {
                         if (objectUrl !in visited && frontier.add(objectUrl)) linksQueued++
                     }
                     recordRightsApiAttempt(
-                        pageUrl, if (objectIds.isEmpty()) "empty" else "success", objectIds.size,
-                        error = if (objectIds.isEmpty()) "The Met lieferte keine Objekt-IDs für die Suchanfrage." else ""
+                        pageUrl, if (objectIds.isEmpty()) "no_results" else "success", objectIds.size,
+                        error = ""
                     )
                     continue
                 }
@@ -1870,14 +1870,14 @@ internal object PublicWebMediaCatalog {
                                 .put("decision", decision))
                         }
                     }
+                    // A valid API response with no eligible records is a normal
+                    // rights-filter outcome, not a crawler/network failure. Keep it
+                    // visible in rights diagnostics without inflating the error count.
                     recordRightsApiAttempt(
-                        pageUrl, if (apiItems.isEmpty()) "empty" else "success", apiItems.size,
+                        pageUrl, if (apiItems.isEmpty()) "no_eligible_records" else "success", apiItems.size,
                         licenseDecisionCounts = licenseDecisionCounts,
                         licenseExamples = licenseExamples
                     )
-                    if (apiItems.isEmpty() && errors.size < 100) {
-                        errors += "$pageUrl: Rechte-API lieferte 0 Datensätze mit verwertbarem, explizitem Lizenznachweis."
-                    }
                     for (item in apiItems) {
                         // An authoritative rights API record must upgrade an older cached
                         // URL entry; putIfAbsent would preserve the stale blank-license copy.
