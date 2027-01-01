@@ -91,8 +91,11 @@ checks = {
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
-        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = 24,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'deadlineReached()',
+        'discoverImages(filesDir, maxCandidates = 24,', 'excludedMediaUrls = attemptedUrls',
+        'attemptedUrls', 'candidates = emptyList()'))
+        and "internal fun shouldContinueImageDiscovery(" in CATALOG,
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
         'val download = if (localImagePath != null)' in IMAGE and 'else downloadImage(' in IMAGE
         and 'shouldStop = { stopRequested() || deadlineReached() }' in IMAGE
@@ -159,7 +162,8 @@ checks = {
         "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
         "if (!waitForDiscoveryRetry(5_000L)) break",
         "if (candidates.isEmpty() && discovery.bootstrapRequired)",
-        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
+        "while (PublicWebMediaCatalog.shouldContinueImageDiscovery(",
+        "deadlineReached()",
     )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
     "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
         "allDiscoveryMediaTypeSkips",
@@ -182,7 +186,8 @@ checks = {
     )) and all(x in IMAGE for x in (
         'intent.getLongExtra(EXTRA_DURATION_MS',
         'val deadline = started + duration',
-        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
+        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'deadlineReached()',
         '.put("targetDurationMs", duration)',
     )) and 'duration.coerceAtMost(5L * 60_000L)' not in IMAGE,
 }
