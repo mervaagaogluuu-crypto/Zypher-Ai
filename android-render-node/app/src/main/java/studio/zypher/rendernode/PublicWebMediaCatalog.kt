@@ -2612,7 +2612,7 @@ internal object PublicWebMediaCatalog {
         val result = linkedMapOf<String, StructuredMedia>()
         for (item in objects) {
             val rawMedia = if (kind == "image") {
-                scalar(item.opt("contentUrl")).ifBlank { scalar(item.opt("thumbnailUrl")) }
+                scalar(item.opt("contentUrl"))
             } else {
                 scalar(item.opt("contentUrl"))
             }
