@@ -1609,10 +1609,24 @@ class MainActivity : Activity() {
             var rightsFailed = 0
             var rightsResults = 0
             val rightsEndpoints = JSONArray()
+            val rightsLicenseDecisions = JSONObject()
+            val rightsLicenseExamples = JSONArray()
             val rightsKeys = rightsStats.keys()
             while (rightsKeys.hasNext()) {
                 val endpoint = rightsKeys.next()
                 val stats = rightsStats.optJSONObject(endpoint) ?: continue
+                val decisions = stats.optJSONObject("licenseDecisionCounts") ?: JSONObject()
+                val decisionKeys = decisions.keys()
+                while (decisionKeys.hasNext()) {
+                    val decision = decisionKeys.next()
+                    rightsLicenseDecisions.put(decision,
+                        rightsLicenseDecisions.optInt(decision, 0) + decisions.optInt(decision, 0))
+                }
+                val examples = stats.optJSONArray("licenseExamples") ?: JSONArray()
+                for (exampleIndex in 0 until examples.length()) {
+                    if (rightsLicenseExamples.length() >= 6) break
+                    examples.optJSONObject(exampleIndex)?.let { rightsLicenseExamples.put(it) }
+                }
                 val endpointStatus = stats.optString("status", "unknown")
                 when (endpointStatus) {
                     "success" -> rightsSuccess++
@@ -1630,6 +1644,8 @@ class MainActivity : Activity() {
             rightsApiSummary.put("endpoints", rightsStats.length())
                 .put("success", rightsSuccess).put("empty", rightsEmpty)
                 .put("failed", rightsFailed).put("results", rightsResults)
+                .put("license_decisions", rightsLicenseDecisions)
+                .put("license_examples", rightsLicenseExamples)
                 .put("details", rightsEndpoints)
             val searchDiagnostics = if (isImage) JSONObject()
                 .put("anbieter", report.optString("bootstrapSource", ""))
@@ -1780,7 +1796,9 @@ class MainActivity : Activity() {
                             .put("success", rightsSuccess)
                             .put("empty", rightsEmpty)
                             .put("failed", rightsFailed)
-                            .put("results", rightsResults))
+                            .put("results", rightsResults)
+                            .put("license_decisions", rightsLicenseDecisions)
+                            .put("license_examples", rightsLicenseExamples))
                         .put("lizenzpruefung_offen", imageLicenseReviewOpen)
                         .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
                         .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length())))
