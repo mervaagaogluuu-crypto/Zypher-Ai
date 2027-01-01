@@ -77,7 +77,9 @@ assert 'imageSearchSeedQueries()' in catalog
 assert '"videos" -> listOf(' in catalog
 assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
 assert 'searchProfile = kind' in catalog
-assert 'val refreshBootstrap = frontier.isEmpty()' in catalog
+assert 'val refreshBootstrap = if (mediaKind == "image") {' in catalog
+assert 'shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)' in catalog
+assert 'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }' in catalog
 assert 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
 assert 'pagesScanned++' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
