@@ -549,32 +549,36 @@ internal object PublicWebMediaCatalog {
     }
 
     /** Only The Met records explicitly flagged Public Domain may yield an image candidate. */
-    internal fun extractMetMuseumOpenAccessMedia(jsonText: String): PageMedia? = try {
-        val item = JSONObject(jsonText)
-        if (!item.optBoolean("isPublicDomain", false)) return null
-        val mediaUrl = item.optString("primaryImage").ifBlank { item.optString("primaryImageSmall") }
-        val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
-        if (!mediaUri?.scheme.equals("https", true) ||
-            !mediaUri?.host.equals("images.metmuseum.org", true)) return null
-        val objectId = item.optInt("objectID", 0)
-        if (objectId <= 0) return null
-        val suppliedLanding = item.optString("objectURL")
-        val landingUri = runCatching { URI(suppliedLanding) }.getOrNull()
-        val landing = if (landingUri?.scheme.equals("https", true) &&
-            landingUri?.host.equals("www.metmuseum.org", true)) suppliedLanding
-            else "https://www.metmuseum.org/art/collection/search/$objectId"
-        PageMedia(
-            pageUrl = landing,
-            title = item.optString("title").ifBlank { "The Met Open Access $objectId" },
-            creator = item.optString("artistDisplayName"),
-            license = "CC0 1.0",
-            licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
-            copyrighted = "False",
-            mediaUrl = mediaUrl,
-            mime = "image/jpeg"
-        )
-    } catch (_: Throwable) {
-        null
+    internal fun extractMetMuseumOpenAccessMedia(jsonText: String): PageMedia? {
+        return try {
+            val item = JSONObject(jsonText)
+            val mediaUrl = item.optString("primaryImage").ifBlank { item.optString("primaryImageSmall") }
+            val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
+            val objectId = item.optInt("objectID", 0)
+            if (!item.optBoolean("isPublicDomain", false) || objectId <= 0 ||
+                !mediaUri?.scheme.equals("https", true) ||
+                !mediaUri?.host.equals("images.metmuseum.org", true)) {
+                null
+            } else {
+                val suppliedLanding = item.optString("objectURL")
+                val landingUri = runCatching { URI(suppliedLanding) }.getOrNull()
+                val landing = if (landingUri?.scheme.equals("https", true) &&
+                    landingUri?.host.equals("www.metmuseum.org", true)) suppliedLanding
+                    else "https://www.metmuseum.org/art/collection/search/$objectId"
+                PageMedia(
+                    pageUrl = landing,
+                    title = item.optString("title").ifBlank { "The Met Open Access $objectId" },
+                    creator = item.optString("artistDisplayName"),
+                    license = "CC0 1.0",
+                    licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+                    copyrighted = "False",
+                    mediaUrl = mediaUrl,
+                    mime = "image/jpeg"
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     internal fun isClevelandOpenAccessApiSearchUrl(rawUrl: String): Boolean {
