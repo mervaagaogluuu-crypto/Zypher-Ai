@@ -149,10 +149,6 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
-        // Calibrate the run-wide source budget from the observed 5-minute baseline:
-        // 24 eligible images were processed in 300 seconds. Longer runs scale linearly.
-        val sourceBudget = PublicWebMediaCatalog.imageSourceBudgetForDuration(duration)
-
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
@@ -349,7 +345,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return !stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline
             }
-            while (processed + skipped + failures < sourceBudget && PublicWebMediaCatalog.shouldContinueImageDiscovery(
+            while (PublicWebMediaCatalog.shouldContinueImageDiscovery(
                     stopRequested(),
                     deadlineReached(),
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image")
@@ -405,7 +401,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 var nextCandidateIndex = 0
                 var index = 0
-                while (index < currentCandidates.size && processed + skipped + failures < sourceBudget) {
+                while (index < currentCandidates.size) {
                 val page = currentCandidates[index]
                 index++
                 if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
@@ -958,7 +954,6 @@ internal class AutonomousImageTrainingService : Service() {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
             val completionReason = when {
                 stopRequested() -> "manual_stop"
-                processed + skipped + failures >= sourceBudget -> "calibrated_source_budget_reached"
                 elapsedMs >= duration -> "time_limit_reached"
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
                 else -> "source_catalog_exhausted"
@@ -967,7 +962,7 @@ internal class AutonomousImageTrainingService : Service() {
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 stopRequested() -> "stopped_partial"
-                completionReason == "time_limit_reached" || completionReason == "calibrated_source_budget_reached" -> "completed"
+                completionReason == "time_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
                 anyRateLimited -> "partial"
@@ -1140,7 +1135,6 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
-                .put("calibratedSourceBudget", sourceBudget)
                 .put("completionReason", completionReason)
                 .put("pendingCandidatesForNextRun", runCatching {
                     JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty()).length()
