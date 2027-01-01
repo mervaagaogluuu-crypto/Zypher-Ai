@@ -1806,14 +1806,33 @@ internal object PublicWebMediaCatalog {
                 if (mediaKind == "image" && isImageRightsApiSearchUrl(pageUrl)) {
                     recordRightsApiAttempt(pageUrl, "failed", 0, message)
                 }
+                // Robots exclusions and rate limits are expected policy outcomes,
+                // not hard crawler failures. Keep them visible in policy diagnostics
+                // while preserving the source in durable visited/cooldown state.
+                val robotsBlocked = message.contains("robots.txt", ignoreCase = true)
+                val isRateLimitedResponse = message.contains("HTTP 429", ignoreCase = true) ||
+                    message.contains("HTTP 503", ignoreCase = true) ||
+                    message.contains("gedrosselt", ignoreCase = true)
+                val imageApiCooldownMs = imageApiTransientCooldownMs(pageUrl, message)
+                if (robotsBlocked) {
+                    visited += pageUrl
+                    if (policySkips.size < 100) {
+                        policySkips += "${pageUrl}: robots.txt verbietet den Abruf; Quelle wird respektiert und nicht erneut angefragt"
+                    }
+                    continue
+                }
+                if (isRateLimitedResponse) {
+                    rateLimited = true
+                    val cooldownMs = imageApiCooldownMs ?: 15L * 60L * 1000L
+                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + cooldownMs)
+                    if (policySkips.size < 100) {
+                        policySkips += "${pageUrl}: HTTP 429/503 · temporär zurückgestellt (${cooldownMs / 60_000L} Minuten)"
+                    }
+                    continue
+                }
                 // Terminal source responses and pages beyond the bounded parser limit
                 // are not transient crawler failures. Mark them visited so one oversized
                 // or access-denied page cannot consume every later five-minute run.
-                // Official image-rights APIs can time out independently. A slow
-                // institution must not remain at the head of the rights-first frontier
-                // and starve every other registry for the rest of a short on-device run.
-                // Keep transient failures retryable, but cool down this exact endpoint.
-                val imageApiCooldownMs = imageApiTransientCooldownMs(pageUrl, message)
                 val terminalSourcePage = isTerminalHttpFailure(message) ||
                     message.contains("Webseite überschreitet das Größenlimit", ignoreCase = true)
                 if (terminalSourcePage) {
@@ -1821,22 +1840,16 @@ internal object PublicWebMediaCatalog {
                     if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
                         message.contains("HTTP 404") || message.contains("HTTP 410")) {
                         if (policySkips.size < 100) {
-                            policySkips += "$pageUrl: Quellserver verweigert oder beendet den Abruf ($message); wird nicht erneut versucht"
+                            policySkips += "${pageUrl}: Quellserver verweigert oder beendet den Abruf (${message}); wird nicht erneut versucht"
                         }
                     }
                 } else {
-                    errors += "$pageUrl: $message"
+                    errors += "${pageUrl}: ${message}"
                 }
-                // A throttled or timed-out image API stays durable but moves behind
-                // other eligible rights registries until its bounded retry window ends.
+                // Transient rights API timeouts remain retryable and are cooled down.
                 if (imageApiCooldownMs != null) {
                     rateLimited = true
                     rateLimitedPages.put(pageUrl, System.currentTimeMillis() + imageApiCooldownMs)
-                    continue
-                }
-                if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("gedrosselt")) {
-                    rateLimited = true
-                    rateLimitedPages.put(pageUrl, System.currentTimeMillis() + 15L * 60L * 1000L)
                     continue
                 }
             }
