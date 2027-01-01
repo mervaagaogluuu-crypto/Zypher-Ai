@@ -1924,10 +1924,18 @@ class MainActivity : Activity() {
                     .ifBlank { item.optString("licenseReviewStatus") }
                     .ifBlank { "nicht geprüft" }
                 val usageTerms = item.optString("usageTerms")
+                val duplicateContentStatus = item.optString("duplicateContentStatus")
+                val previousTrainingRights = item.optJSONObject("previousTrainingRightsEvidence")
+                val previousTrainingRightsSummary = previousTrainingRights?.let { evidence ->
+                    evidence.optString("license").ifBlank { "Rechtehistorie nicht vorhanden" } +
+                        evidence.optString("licenseUrl").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                }.orEmpty()
                 val entry = "[$outcome] $title\nQuelle: $source\nBild: $media" +
                     (if (decoded.isNotBlank() && decoded != media) "\nZiel: $decoded" else "") +
                     "\nLizenz: $license · Entscheidung: $licenseDecision" +
                     (if (licenseUrl.isNotBlank()) "\nLizenznachweis: $licenseUrl" else "") +
+                    (if (duplicateContentStatus.isNotBlank()) "\nDuplikatstatus: $duplicateContentStatus" else "") +
+                    (if (previousTrainingRightsSummary.isNotBlank()) "\nRechte beim ursprünglichen Lernen: $previousTrainingRightsSummary" else "") +
                     (if (usageTerms.isNotBlank()) "\nNutzungsbedingungen: ${usageTerms.take(180)}" else "") +
                     "\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
                 if (out.length + entry.length > 2250) break

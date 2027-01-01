@@ -116,3 +116,15 @@ assert 'put("pageOutcomes", pageOutcomes)' in research
 assert 'searchHistory' in research
 assert 'loadResearchSearchHistory(filesDir)' in research
 assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+
+# Duplicate content keeps its training history separate from the current asset's rights.
+assert 'image_rights_evidence_by_sha256' in image
+assert '.put("learnedUnder", currentRightsEvidence)' in image
+assert '.put("duplicateSources", duplicateSources)' in image
+assert 'previously_learned_with_recorded_rights' in image
+assert 'previously_learned_legacy_rights_record_missing' in image
+assert '.put("currentDuplicateRightsEvidence", currentRightsEvidence)' in image
+assert '.put("rightsEvidenceScope", "asset_level")' in image
+activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert 'duplicateContentStatus' in activity
+assert 'previousTrainingRightsEvidence' in activity

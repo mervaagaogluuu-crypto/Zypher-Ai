@@ -258,6 +258,11 @@ internal class AutonomousImageTrainingService : Service() {
             val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyUnavailableImageUrls = prefs.getStringSet("permanently_unavailable_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
+            // Keep rights provenance separate from the content-hash dedupe ledger.
+            // A hash is added to seen_image_sha256 only after a successful training update.
+            val imageRightsEvidenceByHash = runCatching {
+                JSONObject(prefs.getString("image_rights_evidence_by_sha256", "{}").orEmpty())
+            }.getOrDefault(JSONObject())
             val initialBootstrapSearchHistoryCount = runCatching {
                 val state = JSONObject(File(filesDir, "zypher-sources/public-web-bootstrap-images-state.json")
                     .readText(Charsets.UTF_8))
@@ -485,6 +490,19 @@ internal class AutonomousImageTrainingService : Service() {
                 val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
                     cleanedLicense, normalizedLicenseUrl, copyrighted, usageTerms
                 )
+                // This evidence belongs to the exact candidate asset, not its host or repository.
+                // It is recorded only after the existing fail-closed gate approves the candidate.
+                val currentRightsEvidence = JSONObject()
+                    .put("scope", "asset_level")
+                    .put("sourcePage", page.optString("sourcePage"))
+                    .put("mediaUrl", imageUrl)
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
+                    .put("license", cleanedLicense)
+                    .put("licenseUrl", normalizedLicenseUrl)
+                    .put("licenseDecision", licenseDecision)
+                    .put("creator", cleanedCreator)
+                    .put("copyrighted", copyrighted)
+                    .put("usageTerms", usageTerms)
                 if (page.optString("discoveryOrigin") == "rights_api") {
                     when {
                         PublicWebMediaCatalog.isImageLicenseApprovedForTraining(licenseDecision) ->
@@ -559,8 +577,14 @@ internal class AutonomousImageTrainingService : Service() {
                 if (!imageUrl.startsWith("https://") || alreadyHandled) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
-                        .put("licenseShortName", license)
+                        .put("license", cleanedLicense)
+                        .put("licenseShortName", cleanedLicense)
                         .put("licenseUrl", normalizedLicenseUrl)
+                        .put("licenseDecision", licenseDecision)
+                        .put("licenseReviewStatus", licenseDecision)
+                        .put("rightsEvidenceScope", "asset_level")
+                        .put("usageTerms", usageTerms)
+                        .put("copyrighted", copyrighted)
                         .put("creator", cleanedCreator)
                         .put("outcome", "skipped")
                         .put("sourcePage", page.optString("sourcePage"))
@@ -772,16 +796,48 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
+                        // Hash history means this exact byte content was trained before.
+                        // Preserve that fact separately from the rights evidence of this
+                        // newly discovered, independently approved source.
+                        val priorHashHistory = imageRightsEvidenceByHash.optJSONObject(mediaSha256)
+                        val priorTrainingRightsEvidence = priorHashHistory?.optJSONObject("learnedUnder")
+                        val duplicateSources = priorHashHistory?.optJSONArray("duplicateSources") ?: JSONArray()
+                        val duplicateSourceAlreadyRecorded = (0 until duplicateSources.length()).any { duplicateIndex ->
+                            val priorSource = duplicateSources.optJSONObject(duplicateIndex) ?: JSONObject()
+                            priorSource.optString("mediaUrl") == imageUrl
+                        }
+                        if (!duplicateSourceAlreadyRecorded && duplicateSources.length() < 20) {
+                            duplicateSources.put(currentRightsEvidence)
+                        }
+                        val updatedHashHistory = priorHashHistory ?: JSONObject()
+                        updatedHashHistory.put("duplicateSources", duplicateSources)
+                        imageRightsEvidenceByHash.put(mediaSha256, updatedHashHistory)
                         seen.add(imageUrl)
                         duplicateImageUrls.add(imageUrl)
                         prefs.edit().putStringSet("seen_image_urls", seen)
-                            .putStringSet("duplicate_image_urls", duplicateImageUrls).apply()
+                            .putStringSet("duplicate_image_urls", duplicateImageUrls)
+                            .putString("image_rights_evidence_by_sha256", imageRightsEvidenceByHash.toString())
+                            .apply()
                         skipped++
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
                     .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
+                            .put("license", cleanedLicense)
+                            .put("licenseShortName", cleanedLicense)
+                            .put("licenseUrl", normalizedLicenseUrl)
+                            .put("licenseDecision", licenseDecision)
+                            .put("licenseReviewStatus", licenseDecision)
+                            .put("rightsEvidenceScope", "asset_level")
+                            .put("creator", cleanedCreator)
+                            .put("copyrighted", copyrighted)
+                            .put("usageTerms", usageTerms)
+                            .put("duplicateContentStatus", if (priorTrainingRightsEvidence != null)
+                                "previously_learned_with_recorded_rights"
+                            else "previously_learned_legacy_rights_record_missing")
+                            .put("previousTrainingRightsEvidence", priorTrainingRightsEvidence ?: JSONObject.NULL)
+                            .put("currentDuplicateRightsEvidence", currentRightsEvidence)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
                             .put("archiveEntryBytes", if (page.optString("archiveEntryPath").isNotBlank()) info.optLong("size", 0L) else 0L)
@@ -893,9 +949,14 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         learnedImageUrls.add(imageUrl)
                         seenHashes.add(mediaSha256)
+                        imageRightsEvidenceByHash.put(mediaSha256, JSONObject()
+                            .put("learnedUnder", currentRightsEvidence)
+                            .put("duplicateSources", JSONArray()))
                         prefs.edit().putStringSet("learned_image_urls", learnedImageUrls)
                             .putStringSet("seen_image_urls", seen)
-                            .putStringSet("seen_image_sha256", seenHashes).apply()
+                            .putStringSet("seen_image_sha256", seenHashes)
+                            .putString("image_rights_evidence_by_sha256", imageRightsEvidenceByHash.toString())
+                            .apply()
                         processed++
                         if (page.optString("discoveryOrigin") == "rights_api") rightsApiCandidatesProcessed++
                         if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
