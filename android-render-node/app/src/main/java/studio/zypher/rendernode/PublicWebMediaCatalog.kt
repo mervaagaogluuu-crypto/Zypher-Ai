@@ -1657,6 +1657,14 @@ internal object PublicWebMediaCatalog {
         }
     }
 
+    internal fun imageSourceBudgetForDuration(durationMs: Long): Int {
+        val baselineDurationMs = 5L * 60_000L
+        val baselineSources = 24L
+        val safeDuration = durationMs.coerceAtLeast(1L)
+        val scaled = ((safeDuration * baselineSources) + baselineDurationMs - 1L) / baselineDurationMs
+        return scaled.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    }
+
     /** Bound one image-discovery batch without silently truncating larger requests. */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
         maxCandidates.coerceIn(1, 48)
