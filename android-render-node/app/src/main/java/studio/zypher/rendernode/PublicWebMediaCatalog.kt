@@ -759,10 +759,47 @@ internal object PublicWebMediaCatalog {
         writeAtomic(file, "{}")
     }
 
+    /**
+     * Re-queue official per-record rights APIs once at the beginning of each image run.
+     * Respect active cooldowns, remove stale visited markers, and preserve the frontier
+     * so later discovery batches continue where the current run leaves off.
+     */
+    internal fun prepareImageRightsApisForRun(filesDir: File) {
+        val root = File(filesDir, "zypher-sources").apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        val cooldownFile = File(root, "images-rate-limited-pages-v1.json")
+        val cooldowns = runCatching { JSONObject(cooldownFile.readText(StandardCharsets.UTF_8)) }
+            .getOrElse { JSONObject() }
+        val retryable = imageLicenseFirstApiSearchUrls().filter { cooldowns.optLong(it, 0L) <= now }
+        if (retryable.isEmpty()) return
+        val frontierFile = File(root, "images-frontier.json")
+        val frontier = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
+            for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
+        }
+        retryable.forEach { frontier.add(it) }
+        writeAtomic(frontierFile, JSONArray().apply { frontier.forEach { put(it) } }.toString())
+        val visitedFile = File(root, "images-state-v2.json")
+        val visited = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(visitedFile.readText(StandardCharsets.UTF_8))
+            for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
+        }
+        visited.removeAll(retryable.toSet())
+        writeAtomic(visitedFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
+    }
+
     internal fun imageRightsApiDiagnostics(filesDir: File): JSONObject {
         val file = File(File(filesDir, "zypher-sources"), "images-rights-api-diagnostics-v1.json")
         return runCatching { JSONObject(file.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
     }
+
+    /** Cached catalog images may resume only with their own explicit per-asset training grant. */
+    internal fun isCachedImageCandidateEligible(media: PageMedia): Boolean =
+        isImageLicenseApprovedForTraining(
+            imageLicenseDecision(media.license, media.licenseUrl, media.copyrighted, "")
+        )
 
     /** Legacy pending candidates may resume only when their own asset metadata carries an explicit training grant. */
     internal fun isPendingImageCandidateEligible(
@@ -945,9 +982,13 @@ internal object PublicWebMediaCatalog {
         val offset = state.optInt("cachedOffset", 0).coerceAtLeast(0)
         val urls = linkedSetOf<String>()
         // Institution APIs with item-level CC0/Public Domain evidence must lead the
-        // batch; a large stale search cache must never push them past maxUrls.
+        // batch. Stale cached search URLs are capped so they cannot fill the batch
+        // and prevent fresh independent providers from running.
         if (searchProfile == "images") imageLicenseFirstApiSearchUrls().forEach { urls += it }
-        (offset until cached.length()).mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
+        val cachedLimit = if (searchProfile == "images") imageBootstrapCachedUrlLimit(target)
+            else target
+        (offset until minOf(cached.length(), offset + cachedLimit))
+            .mapNotNullTo(urls) { normalizePublicUrl(cached.optString(it)) }
         val providers = loadSearchProviders(state)
         discoverDirectorySearchProviders(state, providers, shouldStop)
         val history = state.optJSONArray("searchHistory") ?: JSONArray()
@@ -1550,6 +1591,10 @@ internal object PublicWebMediaCatalog {
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
         maxCandidates.coerceIn(1, 12)
 
+    /** Keep stale cached search URLs from filling a bootstrap batch before fresh providers run. */
+    internal fun imageBootstrapCachedUrlLimit(target: Int): Int =
+        (target / 8).coerceIn(1, 40)
+
     /** Empty discovery batches must not terminate an active run or bypass its storage guard. */
     internal fun shouldContinueImageDiscovery(
         stopRequested: Boolean,
@@ -1795,6 +1840,15 @@ internal object PublicWebMediaCatalog {
             for (index in 0 until saved.length()) {
                 val item = saved.optJSONObject(index) ?: continue
                 val media = fromJson(item) ?: continue
+                // Legacy catalogs may contain candidates discovered from unrelated
+                // marketing/blog pages with no image-specific rights. Never count or
+                // retry those as fresh sources; retain only explicit per-asset grants.
+                if (mediaKind == "image" && !isCachedImageCandidateEligible(media)) {
+                    if (policySkips.size < 100) {
+                        policySkips += "${media.mediaUrl}: persistierter Bildkandidat ohne expliziten Lizenznachweis verworfen"
+                    }
+                    continue
+                }
                 // Revalidate persisted candidates with the current image policy.
                 // Older catalogs may contain GitHub Camo-wrapped status badges
                 // that were cached before decorative-image filtering was added.
