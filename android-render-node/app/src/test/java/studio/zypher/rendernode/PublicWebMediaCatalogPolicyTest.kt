@@ -317,6 +317,29 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun metMuseumObjectExpansionCannotStarveIndependentSearchPages() {
+        val api = "https://api.example.org/rights"
+        val metObjects = (1..30).map {
+            "https://collectionapi.metmuseum.org/public/collection/v1/objects/$it"
+        }
+        val freshSearchPage = "https://independent-search.example.org/results"
+        val ordered = PublicWebMediaCatalog.prioritizeUnvisitedLicenseFirstSources(
+            existing = metObjects + freshSearchPage,
+            prioritySources = listOf(api),
+            visited = emptySet()
+        )
+        assertEquals(api, ordered.first())
+        assertEquals(
+            metObjects.take(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH),
+            ordered.drop(1).take(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        )
+        assertEquals(freshSearchPage,
+            ordered[1 + PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH])
+        assertEquals(metObjects.drop(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH),
+            ordered.drop(2 + PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH))
+    }
+
+    @Test
     fun legacyImageCandidatesWaitForEligibleRightsFirstApis() {
         val priority = listOf("https://api.example.org/cc0", "https://api.example.org/openverse")
         assertTrue(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
@@ -332,7 +355,7 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun pendingRightsFirstWaveNeverLeaksFreshLegacyHtmlCandidates() {
+    fun rightsFirstWaveKeepsApiPriorityWithoutStarvingFreshHtmlCandidates() {
         val rightsFirst = PublicWebMediaCatalog.PageMedia(
             "https://commons.wikimedia.org/wiki/File:Open.jpg", "Open", "Artist",
             "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -348,7 +371,7 @@ class PublicWebMediaCatalogPolicyTest {
             cachedCandidates = emptyList(),
             deferLegacy = true
         )
-        assertEquals(listOf(rightsFirst), deferred)
+        assertEquals(listOf(rightsFirst, legacy), deferred)
 
         val noRightsApiResults = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
             rightsFirstCandidates = emptyList(),
@@ -356,7 +379,7 @@ class PublicWebMediaCatalogPolicyTest {
             cachedCandidates = emptyList(),
             deferLegacy = true
         )
-        assertTrue(noRightsApiResults.isEmpty())
+        assertEquals(listOf(legacy), noRightsApiResults)
 
         val resumedLegacy = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
             rightsFirstCandidates = listOf(rightsFirst),
@@ -365,6 +388,30 @@ class PublicWebMediaCatalogPolicyTest {
             deferLegacy = false
         )
         assertEquals(listOf(rightsFirst, legacy), resumedLegacy)
+
+        val apiCandidates = (1..4).map { index ->
+            rightsFirst.copy(
+                title = "Rights API $index",
+                mediaUrl = "https://upload.wikimedia.org/open-$index.jpg"
+            )
+        }
+        val freshCandidates = (1..4).map { index ->
+            legacy.copy(
+                title = "Fresh page $index",
+                mediaUrl = "https://cdn.example.org/fresh-$index.jpg"
+            )
+        }
+        val interleaved = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = apiCandidates,
+            freshCandidates = freshCandidates,
+            cachedCandidates = emptyList(),
+            deferLegacy = true
+        )
+        assertEquals(
+            listOf(apiCandidates[0], freshCandidates[0], apiCandidates[1], freshCandidates[1],
+                apiCandidates[2], freshCandidates[2], apiCandidates[3], freshCandidates[3]),
+            interleaved
+        )
 
         val cachedWithoutRights = legacy.copy(
             pageUrl = "https://commons.wikimedia.org/wiki/File:Open.jpg",
