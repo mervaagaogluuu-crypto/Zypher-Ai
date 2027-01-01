@@ -152,7 +152,11 @@ checks = {
         'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)',
         'pagesScanned++',
         'pagesSinceBootstrap + pagesScanned',
-    )) and "val refreshBootstrap = frontier.isEmpty()" in CATALOG,
+    )) and all(x in CATALOG for x in (
+        'val refreshBootstrap = if (mediaKind == "image") {',
+        'shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)',
+        'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }',
+    )),
     "image discovery excludes video elements and cached video records": all(x in CATALOG for x in (
         'Regex("(?is)<img\\\\b[^>]*>")',
         'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")',
