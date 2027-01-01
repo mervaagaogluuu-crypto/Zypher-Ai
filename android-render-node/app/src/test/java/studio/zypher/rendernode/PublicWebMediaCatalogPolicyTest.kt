@@ -1075,7 +1075,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun imageSourceBudgetScalesLinearlyFromFiveMinuteBaseline() {
-        assertEquals(24, AutonomousImageTrainingService.imageSourceBudgetForDuration(5L * 60_000L))
+        assertEquals(24, PublicWebMediaCatalog.imageSourceBudgetForDuration(5L * 60_000L))
         assertEquals(48, AutonomousImageTrainingService.imageSourceBudgetForDuration(10L * 60_000L))
         assertEquals(288, AutonomousImageTrainingService.imageSourceBudgetForDuration(60L * 60_000L))
         assertEquals(576, AutonomousImageTrainingService.imageSourceBudgetForDuration(2L * 60L * 60_000L))
