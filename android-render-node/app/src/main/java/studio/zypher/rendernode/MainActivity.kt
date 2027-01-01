@@ -1816,6 +1816,11 @@ class MainActivity : Activity() {
                             .put("results", rightsResults)
                             .put("license_decisions", rightsLicenseDecisions)
                             .put("license_examples", rightsLicenseExamples))
+                        // Keep the handoff counters even in the size-reduced report.
+                        // Otherwise the fallback silently removes the key diagnostics
+                        // needed to locate API candidates lost before training.
+                        .put("rechte_api_kandidatenpipeline",
+                            report.optJSONObject("rightsApiCandidatePipeline") ?: JSONObject())
                         .put("lizenzpruefung_offen", imageLicenseReviewOpen)
                         .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
                         .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length())))
