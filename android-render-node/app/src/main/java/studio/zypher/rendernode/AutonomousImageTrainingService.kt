@@ -800,18 +800,16 @@ internal class AutonomousImageTrainingService : Service() {
                         // Preserve that fact separately from the rights evidence of this
                         // newly discovered, independently approved source.
                         val priorHashHistory = imageRightsEvidenceByHash.optJSONObject(mediaSha256)
-                        val priorTrainingRightsEvidence = priorHashHistory?.optJSONObject("learnedUnder")
-                        val duplicateSources = priorHashHistory?.optJSONArray("duplicateSources") ?: JSONArray()
-                        val duplicateSourceAlreadyRecorded = (0 until duplicateSources.length()).any { duplicateIndex ->
-                            val priorSource = duplicateSources.optJSONObject(duplicateIndex) ?: JSONObject()
-                            priorSource.optString("mediaUrl") == imageUrl
-                        }
-                        if (!duplicateSourceAlreadyRecorded && duplicateSources.length() < 20) {
-                            duplicateSources.put(currentRightsEvidence)
-                        }
-                        val updatedHashHistory = priorHashHistory ?: JSONObject()
-                        updatedHashHistory.put("duplicateSources", duplicateSources)
-                        imageRightsEvidenceByHash.put(mediaSha256, updatedHashHistory)
+                        // Recover legacy hashes only from a newly checked, exact asset-level
+                        // license grant. Keep this separate from learnedUnder: the evidence
+                        // proves current rights for these exact bytes, not what was recorded
+                        // at the time of the historical training update.
+                        val rightsHistory = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(
+                            priorHashHistory, currentRightsEvidence
+                        )
+                        val priorTrainingRightsEvidence = rightsHistory.history.optJSONObject("learnedUnder")
+                        val recoveredRightsEvidence = rightsHistory.history.optJSONObject("recoveredRightsEvidence")
+                        imageRightsEvidenceByHash.put(mediaSha256, rightsHistory.history)
                         seen.add(imageUrl)
                         duplicateImageUrls.add(imageUrl)
                         prefs.edit().putStringSet("seen_image_urls", seen)
@@ -833,10 +831,10 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("creator", cleanedCreator)
                             .put("copyrighted", copyrighted)
                             .put("usageTerms", usageTerms)
-                            .put("duplicateContentStatus", if (priorTrainingRightsEvidence != null)
-                                "previously_learned_with_recorded_rights"
-                            else "previously_learned_legacy_rights_record_missing")
+                             .put("duplicateContentStatus", rightsHistory.status)
                             .put("previousTrainingRightsEvidence", priorTrainingRightsEvidence ?: JSONObject.NULL)
+                            .put("recoveredRightsEvidence", recoveredRightsEvidence ?: JSONObject.NULL)
+                            .put("rightsHistoryRecoveredThisRun", rightsHistory.recoveredThisRun)
                             .put("currentDuplicateRightsEvidence", currentRightsEvidence)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
