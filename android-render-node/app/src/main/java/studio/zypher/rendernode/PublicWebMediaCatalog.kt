@@ -118,7 +118,7 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
-    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 7
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 8
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
@@ -1947,6 +1947,12 @@ internal object PublicWebMediaCatalog {
                 // Force a fresh pass over every official rights registry after the
                 // previous build may have marked empty/unsupported API responses visited.
                 visited.removeAll(rightsFirstSources.toSet())
+                // The old diagnostics file was cumulative across app runs. Keeping it
+                // made a fresh run appear to have parsed hundreds of API records even
+                // when this run never reached those endpoints. Reset both the in-memory
+                // snapshot and durable file exactly once when the policy version changes.
+                rightsApiDiagnostics.keys().asSequence().toList().forEach(rightsApiDiagnostics::remove)
+                writeAtomic(rightsApiDiagnosticsFile, rightsApiDiagnostics.toString(2))
                 writeAtomic(policyVersionFile, IMAGE_LICENSE_FIRST_API_POLICY_VERSION.toString())
             }
             // Old devices can carry a huge legacy frontier. Always process official
