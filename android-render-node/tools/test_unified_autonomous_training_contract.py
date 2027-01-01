@@ -193,7 +193,7 @@ def main() -> None:
         assert obsolete_license_gate not in IMAGE, obsolete_license_gate
     require(CATALOG, (
         'internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int',
-        'durationMs * 12L + 59_999L',
+        'boundedDuration * 12L + 59_999L',
         'fun discoverImages(',
         'maxCandidates: Int = 1',
         "pageBudget = imageDiscoveryPageBudget(maxCandidates),",
