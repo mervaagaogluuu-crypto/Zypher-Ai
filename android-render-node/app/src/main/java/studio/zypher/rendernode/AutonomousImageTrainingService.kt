@@ -252,6 +252,9 @@ internal class AutonomousImageTrainingService : Service() {
             val imageCheckpointFile = File(filesDir, "zypher-training/image-model/zypher-image-reconstruction-v001.bin")
             initialCheckpointFileSha256 = if (imageCheckpointFile.isFile) sha256(imageCheckpointFile) else ""
             val seen = prefs.getStringSet("seen_image_urls", emptySet()).orEmpty().toMutableSet()
+            val learnedImageUrls = prefs.getStringSet("learned_image_urls", emptySet()).orEmpty().toMutableSet()
+            val duplicateImageUrls = prefs.getStringSet("duplicate_image_urls", emptySet()).orEmpty().toMutableSet()
+            val terminalImageUrls = prefs.getStringSet("terminal_image_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyExcludedLicenseUrls = prefs.getStringSet("permanently_excluded_image_license_urls", emptySet()).orEmpty().toMutableSet()
             val permanentlyUnavailableImageUrls = prefs.getStringSet("permanently_unavailable_image_urls", emptySet()).orEmpty().toMutableSet()
             val seenHashes = prefs.getStringSet("seen_image_sha256", emptySet()).orEmpty().toMutableSet()
@@ -271,7 +274,10 @@ internal class AutonomousImageTrainingService : Service() {
                 return info?.optString("thumburl").orEmpty().ifBlank { info?.optString("url").orEmpty() }
                     .ifBlank { page.optString("sourcePage") }
             }
-            val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
+            // Legacy seen_image_urls mixed trained, duplicate-content and terminal skips.
+            // Only the explicit state sets below may suppress a source before a new download.
+            val attemptedUrls = (learnedImageUrls + duplicateImageUrls + terminalImageUrls +
+                permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
             var pendingCandidatesDiscardedUnlicensed = 0
             val savedPendingCandidates = runCatching {
                 val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
@@ -289,23 +295,21 @@ internal class AutonomousImageTrainingService : Service() {
                     )
                     if (!eligible) pendingCandidatesDiscardedUnlicensed++
                     eligible
-                }.map { it.put("discoveryOrigin", "pending_resume") }
-            }.getOrDefault(emptyList())
-            // Resume durable candidates before spending any of this run's budget on discovery.
-            // A pending interrupted source always has priority over fresh search results.
-            var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
-                if (savedPendingCandidates.isEmpty()) {
-                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
-                        excludedMediaUrls = attemptedUrls,
-                        shouldStop = { stopRequested() || deadlineReached() })
-                } else {
-                    PublicWebMediaCatalog.Discovery(
-                        candidates = emptyList(), pagesVisited = 0, linksQueued = 0,
-                        remainingFrontier = 0, errors = emptyList(),
-                        bootstrapRequired = false, rateLimited = false
-                    )
+                }.map { candidate ->
+                    if (candidate.optString("discoveryOrigin").isBlank()) {
+                        candidate.put("discoveryOrigin", "legacy_pending")
+                    }
+                    candidate.put("resumedFromPreviousRun", true)
                 }
-            var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates
+            }.getOrDefault(emptyList())
+            // Resume interrupted candidates first, but always perform a fresh discovery pass
+            // in the same run. A saved queue must never starve page fetching or rights APIs.
+            var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
+                excludedMediaUrls = attemptedUrls,
+                shouldStop = { stopRequested() || deadlineReached() })
+            var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
+                savedPendingCandidates, discovery.candidates, imageDiscoveryTarget
+            )
             prefs.edit().putString("pending_image_candidates", JSONArray().apply {
                 candidates.forEach { put(it) }
             }.toString()).apply()
@@ -318,11 +322,11 @@ internal class AutonomousImageTrainingService : Service() {
             val candidateProvenanceSamples = JSONArray()
             fun recordCandidateProvenance(batch: List<JSONObject>) {
                 batch.forEach { candidate ->
+                    if (candidate.optBoolean("resumedFromPreviousRun", false)) pendingResumeCandidates++
                     when (candidate.optString("discoveryOrigin", "legacy_pending")) {
                         "fresh_page" -> freshPageCandidates++
                         "rights_api" -> rightsApiCandidates++
                         "cached_catalog" -> cachedCatalogCandidates++
-                        else -> pendingResumeCandidates++
                     }
                     val sourcePage = candidate.optString("sourcePage").substringBefore('#').trim()
                     if (sourcePage.isNotBlank()) {
@@ -549,9 +553,10 @@ internal class AutonomousImageTrainingService : Service() {
                 // page metadata lacked rights. Rights-API candidates have already passed
                 // the explicit license gate above; let SHA-256 dedupe below protect
                 // genuinely trained content without blocking this improved evidence.
-                val previouslySeenWithoutNewRights = imageUrl in seen &&
-                    page.optString("discoveryOrigin") != "rights_api"
-                if (!imageUrl.startsWith("https://") || previouslySeenWithoutNewRights) {
+                val alreadyHandled = PublicWebMediaCatalog.isImageUrlAlreadyHandled(
+                    imageUrl, learnedImageUrls, duplicateImageUrls, terminalImageUrls
+                )
+                if (!imageUrl.startsWith("https://") || alreadyHandled) {
                     skipped++
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("licenseShortName", license)
@@ -565,9 +570,18 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
                         .put("height", info.optInt("thumbheight", info.optInt("height", 0)))
                         .put("resolution", "${info.optInt("thumbwidth", info.optInt("width", 0))}x${info.optInt("thumbheight", info.optInt("height", 0))}")
-                        .put("skipCategory", if (imageUrl in seen) "duplicate_url" else "invalid_or_non_public_url")
+                        .put("skipCategory", when {
+                            !imageUrl.startsWith("https://") -> "invalid_or_non_public_url"
+                            imageUrl in learnedImageUrls || imageUrl in duplicateImageUrls -> "duplicate_url"
+                            else -> "previous_terminal_skip"
+                        })
                         .put("downloadStatus", "not_started")
-                        .put("reason", if (imageUrl in seen) "Quelle bereits bekannt" else "Ungültige oder nicht öffentliche Medien-URL"))
+                        .put("reason", when {
+                            !imageUrl.startsWith("https://") -> "Ungültige oder nicht öffentliche Medien-URL"
+                            imageUrl in learnedImageUrls -> "Bild-URL wurde bereits erfolgreich gelernt"
+                            imageUrl in duplicateImageUrls -> "Bildinhalt wurde bereits anhand SHA-256 erkannt"
+                            else -> "Bildquelle wurde zuvor technisch endgültig abgelehnt"
+                        }))
                     publishProgress(index)
                     continue
                 }
@@ -749,7 +763,9 @@ internal class AutonomousImageTrainingService : Service() {
                     if (decoderMime.isNotBlank()) imageMime = decoderMime
                     if (!PublicWebMediaCatalog.isTrainingImageResolution(imageWidth, imageHeight)) {
                         seen.add(imageUrl)
-                        prefs.edit().putStringSet("seen_image_urls", seen).apply()
+                        terminalImageUrls.add(imageUrl)
+                        prefs.edit().putStringSet("seen_image_urls", seen)
+                            .putStringSet("terminal_image_urls", terminalImageUrls).apply()
                         throw SkippedImageException(
                             "Bildauflösung zu gering (${imageWidth}x${imageHeight}); mindestens 256x256 Pixel erforderlich."
                         )
@@ -757,7 +773,9 @@ internal class AutonomousImageTrainingService : Service() {
                     val mediaSha256 = sha256(temp)
                     if (mediaSha256 in seenHashes) {
                         seen.add(imageUrl)
-                        prefs.edit().putStringSet("seen_image_urls", seen).apply()
+                        duplicateImageUrls.add(imageUrl)
+                        prefs.edit().putStringSet("seen_image_urls", seen)
+                            .putStringSet("duplicate_image_urls", duplicateImageUrls).apply()
                         skipped++
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
@@ -873,7 +891,11 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(source)
                         appendProvenance(source)
                         seen.add(imageUrl)
+                        learnedImageUrls.add(imageUrl)
                         seenHashes.add(mediaSha256)
+                        prefs.edit().putStringSet("learned_image_urls", learnedImageUrls)
+                            .putStringSet("seen_image_urls", seen)
+                            .putStringSet("seen_image_sha256", seenHashes).apply()
                         processed++
                         if (page.optString("discoveryOrigin") == "rights_api") rightsApiCandidatesProcessed++
                         if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
@@ -896,7 +918,9 @@ internal class AutonomousImageTrainingService : Service() {
                         )
                         if (terminalSkip) {
                             seen.add(imageUrl)
-                            prefs.edit().putStringSet("seen_image_urls", seen).apply()
+                            terminalImageUrls.add(imageUrl)
+                            prefs.edit().putStringSet("seen_image_urls", seen)
+                                .putStringSet("terminal_image_urls", terminalImageUrls).apply()
                         }
                     }
                     if (error is SkippedImageException || (error is IllegalStateException && error.message.orEmpty().contains("robots.txt", ignoreCase = true))) {
