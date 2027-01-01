@@ -198,6 +198,7 @@ def main() -> None:
         'isPublicDomain',
         'searchProviderEmptyCooldownMs',
         'providerEmptyStreaks',
+        'Keine parsebare JSON-/Textantwort',
     ), "one-at-a-time image catalog discovery and rights-first Met/provider handling")
     require(COORDINATOR, (
         'latestVideoReport.optJSONArray("failure_details")',
