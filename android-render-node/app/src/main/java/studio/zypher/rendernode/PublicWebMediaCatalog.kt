@@ -1689,6 +1689,11 @@ internal object PublicWebMediaCatalog {
         return rightsRank * 1_000_000L + width.coerceIn(0L, 999_999L)
     }
 
+    /** Keep approved item-level rights-API records ahead of ordinary page discoveries. */
+    internal fun prioritizeRightsApiCandidates(items: List<PageMedia>): List<PageMedia> =
+        items.filter { it.discoveryOrigin == "rights_api" } +
+            items.filterNot { it.discoveryOrigin == "rights_api" }
+
     /** Collapse responsive variants and limit any one page to four unique assets per discovery batch. */
     internal fun deduplicateImageVariants(
         items: List<PageMedia>,
@@ -1698,7 +1703,17 @@ internal object PublicWebMediaCatalog {
         for (item in items) {
             val key = imageVariantFamilyKey(item.mediaUrl)
             val previous = byFamily[key]
-            if (previous == null || imageVariantPreference(item) > imageVariantPreference(previous)) {
+            val itemHasApprovedApiRights = item.discoveryOrigin == "rights_api" &&
+                isCachedImageCandidateEligible(item)
+            val previousHasApprovedApiRights = previous?.let {
+                it.discoveryOrigin == "rights_api" && isCachedImageCandidateEligible(it)
+            } == true
+            if (previous == null ||
+                (itemHasApprovedApiRights && !previousHasApprovedApiRights) ||
+                (itemHasApprovedApiRights == previousHasApprovedApiRights &&
+                    imageVariantPreference(item) > imageVariantPreference(previous))) {
+                // An exact, approved rights-API record must not lose its provenance
+                // to a visually equivalent HTML thumbnail/full-size variant.
                 byFamily[key] = item
             }
         }
@@ -1858,7 +1873,12 @@ internal object PublicWebMediaCatalog {
             }
             acceptedBeforeLimit += item
         }
-        val deduplicatedAccepted = deduplicateImageVariants(acceptedBeforeLimit)
+        // Preserve the rights-first intent through the final batch cap. The crawl
+        // may interleave fresh pages for coverage, but those pages must never occupy
+        // the entire service batch ahead of already-approved API candidates.
+        val deduplicatedAccepted = prioritizeRightsApiCandidates(
+            deduplicateImageVariants(acceptedBeforeLimit)
+        )
         val rightsApiEligibleBeforeLimit = deduplicatedAccepted.count { it.discoveryOrigin == "rights_api" }
         val limited = deduplicatedAccepted.take(maxCandidates.coerceAtLeast(1))
         val rightsApiReturnedToService = limited.count { it.discoveryOrigin == "rights_api" }
@@ -2322,7 +2342,9 @@ internal object PublicWebMediaCatalog {
             cachedCandidates = found.values.filterNot { it.mediaUrl in fresh },
             deferLegacy = deferLegacyImageCatalog
         )
-        val deduplicatedItems = if (mediaKind == "image") deduplicateImageVariants(orderedItems) else orderedItems
+        val deduplicatedItems = if (mediaKind == "image") {
+            prioritizeRightsApiCandidates(deduplicateImageVariants(orderedItems))
+        } else orderedItems
         return CrawlResult(deduplicatedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
             policySkips.distinct(), mediaTypeSkips.distinct(), pagesScanned,
