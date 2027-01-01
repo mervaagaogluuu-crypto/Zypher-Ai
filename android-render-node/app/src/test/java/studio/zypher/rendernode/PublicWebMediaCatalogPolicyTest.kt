@@ -79,6 +79,33 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun approvedRightsApiVariantsKeepTheirProvenanceAndArePrioritizedBeforeFreshPages() {
+        val rightsApi = PublicWebMediaCatalog.PageMedia(
+            "https://museum.example.org/object/1", "Open artwork", "Artist",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork-1000w.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val fresh = PublicWebMediaCatalog.PageMedia(
+            "https://blog.example.org/post/1", "Artwork preview", "",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork-2000w.jpg", "image/jpeg",
+            discoveryOrigin = "fresh_page"
+        )
+        val deduplicated = PublicWebMediaCatalog.deduplicateImageVariants(listOf(fresh, rightsApi))
+        assertEquals(1, deduplicated.size)
+        assertEquals("rights_api", deduplicated.single().discoveryOrigin)
+
+        val ordinary = PublicWebMediaCatalog.PageMedia(
+            "https://example.org/page", "Ordinary image", "", "", "", "",
+            "https://other.example.org/ordinary.jpg", "image/jpeg",
+            discoveryOrigin = "fresh_page"
+        )
+        val ordered = PublicWebMediaCatalog.prioritizeRightsApiCandidates(listOf(ordinary, rightsApi))
+        assertEquals(listOf("rights_api", "fresh_page"), ordered.map { it.discoveryOrigin })
+    }
+
+    @Test
     fun imageDiscoveryTargetScalesAtTwelveCandidatesPerMinute() {
         assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
         assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L))
