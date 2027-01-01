@@ -93,7 +93,7 @@ checks = {
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
         'deadlineReached()',
-        'discoverImages(filesDir, maxCandidates = 48,', 'excludedMediaUrls = attemptedUrls',
+        'discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,', 'excludedMediaUrls = attemptedUrls',
         'attemptedUrls', 'candidates = emptyList()'))
         and "internal fun shouldContinueImageDiscovery(" in CATALOG,
     "image source volume has no fixed per-run count cap and ends only on time or safety limits": (
