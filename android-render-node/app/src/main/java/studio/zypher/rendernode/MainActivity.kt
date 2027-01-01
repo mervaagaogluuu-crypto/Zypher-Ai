@@ -1722,6 +1722,9 @@ class MainActivity : Activity() {
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
                     .put("rechte_api", rightsApiSummary)
+                    // Keep the current run's API-to-training handoff counters in the
+                    // compact report; endpoint history alone can be stale and cumulative.
+                    .put("rechte_api_kandidatenpipeline", report.optJSONObject("rightsApiCandidatePipeline") ?: JSONObject())
                     .put("entdeckungsfehler", JSONArray().apply {
                         val allErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
                         for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
