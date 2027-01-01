@@ -1089,6 +1089,7 @@ internal object PublicWebMediaCatalog {
                 val future = futures[index]
                 if (shouldStop()) break
                 if (future.isCancelled) {
+                    emptyStreaks.remove(provider.id)
                     val error = "Suchanfrage nach " + (SEARCH_PROVIDER_BATCH_TIMEOUT_MS / 1000) + "s abgebrochen."
                     failure = provider.id + ": " + error
                     history.put(JSONObject().put("query", query).put("provider", provider.id)
@@ -1101,6 +1102,7 @@ internal object PublicWebMediaCatalog {
                     SearchAttempt(provider, "", "", emptyList(), it.message ?: "Suchanbieter fehlgeschlagen.")
                 }
                 if (attempt.error.isNotBlank()) {
+                    emptyStreaks.remove(provider.id)
                     failure = (provider.id + ": " + attempt.error).take(220)
                     history.put(JSONObject().put("query", query).put("provider", provider.id)
                         .put("resultCount", 0).put("timestampEpochMs", now)
