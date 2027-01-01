@@ -311,6 +311,7 @@ internal class AutonomousImageTrainingService : Service() {
             var cachedCatalogCandidates = 0
             var pendingResumeCandidates = 0
             val sourcePageCandidateCounts = linkedMapOf<String, Int>()
+            val candidateProvenanceSamples = JSONArray()
             fun recordCandidateProvenance(batch: List<JSONObject>) {
                 batch.forEach { candidate ->
                     when (candidate.optString("discoveryOrigin", "legacy_pending")) {
@@ -323,10 +324,23 @@ internal class AutonomousImageTrainingService : Service() {
                     if (sourcePage.isNotBlank()) {
                         sourcePageCandidateCounts[sourcePage] = (sourcePageCandidateCounts[sourcePage] ?: 0) + 1
                     }
+                    if (candidateProvenanceSamples.length() < 12) {
+                        val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+                        val mediaUrl = info.optString("url").ifBlank { info.optString("thumburl") }
+                        val licenseMeta = info.optJSONObject("extmetadata") ?: JSONObject()
+                        candidateProvenanceSamples.put(JSONObject()
+                            .put("origin", candidate.optString("discoveryOrigin", "legacy_pending"))
+                            .put("title", candidate.optString("title").take(100))
+                            .put("sourcePage", sourcePage.take(240))
+                            .put("mediaHost", runCatching { java.net.URI(mediaUrl).host }.getOrNull().orEmpty())
+                            .put("license", info.optString("license").ifBlank { licenseMeta.optJSONObject("LicenseShortName")?.optString("value").orEmpty() })
+                            .put("licenseUrl", info.optString("licenseUrl").ifBlank { licenseMeta.optJSONObject("LicenseUrl")?.optString("value").orEmpty() }))
+                    }
                 }
             }
             recordCandidateProvenance(candidates)
             var totalDiscoveryPages = discovery.pagesVisited
+            var totalDiscoveryPagesAttempted = discovery.pagesAttempted
             var totalDiscoveryLinks = discovery.linksQueued
             var lastFrontierRemaining = discovery.remainingFrontier
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
@@ -371,6 +385,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }.toString()).apply()
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
+                    totalDiscoveryPagesAttempted += discovery.pagesAttempted
                     totalDiscoveryLinks += discovery.linksQueued
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
@@ -1071,6 +1086,7 @@ internal class AutonomousImageTrainingService : Service() {
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
                 .put("discoveryPagesVisited", totalDiscoveryPages)
+                .put("discoveryPagesAttempted", totalDiscoveryPagesAttempted)
                 .put("discoveryLinksQueued", totalDiscoveryLinks)
                 .put("discoveryFrontierRemaining", lastFrontierRemaining)
                 .put("discoveryRateLimited", anyRateLimited)
@@ -1105,7 +1121,8 @@ internal class AutonomousImageTrainingService : Service() {
                     .put("cachedCatalogCandidates", cachedCatalogCandidates)
                     .put("pendingResumeCandidates", pendingResumeCandidates)
                     .put("distinctSourcePages", sourcePageCandidateCounts.size)
-                    .put("maxCandidatesFromOneSourcePage", sourcePageCandidateCounts.values.maxOrNull() ?: 0))
+                    .put("maxCandidatesFromOneSourcePage", sourcePageCandidateCounts.values.maxOrNull() ?: 0)
+                    .put("samples", candidateProvenanceSamples))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
