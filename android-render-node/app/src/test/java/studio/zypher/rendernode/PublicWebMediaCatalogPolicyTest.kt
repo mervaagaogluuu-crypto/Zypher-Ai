@@ -106,6 +106,54 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun approvedExactHashRightsRecoverLegacyHistoryWithoutRewritingTrainingEvidence() {
+        val evidence = JSONObject()
+            .put("scope", "asset_level")
+            .put("sourcePage", "https://clevelandart.org/art/1976.2")
+            .put("mediaUrl", "https://openaccess-cdn.clevelandart.org/1976.2/1976.2_web.jpg")
+            .put("license", "CC0 1.0")
+            .put("licenseUrl", "https://creativecommons.org/publicdomain/zero/1.0/")
+            .put("licenseDecision", "permissive_metadata")
+
+        val recovered = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(null, evidence)
+        assertEquals("previously_learned_rights_recovered", recovered.status)
+        assertTrue(recovered.recoveredThisRun)
+        assertNull(recovered.history.optJSONObject("learnedUnder"))
+        assertEquals("CC0 1.0", recovered.history.optJSONObject("recoveredRightsEvidence")?.optString("license"))
+        assertEquals(1, recovered.history.optJSONArray("duplicateSources")?.length())
+
+        val repeated = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(recovered.history, evidence)
+        assertFalse(repeated.recoveredThisRun)
+        assertEquals("previously_learned_rights_recovered", repeated.status)
+        assertEquals(1, repeated.history.optJSONArray("duplicateSources")?.length())
+    }
+
+    @Test
+    fun legacyRightsRecoveryRejectsUnknownOrNonAssetEvidenceAndPreservesOriginalRights() {
+        val unknown = JSONObject()
+            .put("scope", "asset_level")
+            .put("mediaUrl", "https://cdn.example.org/unknown.jpg")
+            .put("licenseDecision", "review_open")
+        try {
+            PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(null, unknown)
+            throw AssertionError("Unknown rights must not recover a legacy hash")
+        } catch (_: IllegalArgumentException) {
+        }
+
+        val original = JSONObject().put("license", "CC0 1.0")
+        val history = JSONObject().put("learnedUnder", original)
+        val approved = JSONObject()
+            .put("scope", "asset_level")
+            .put("mediaUrl", "https://cdn.example.org/known.jpg")
+            .put("licenseDecision", "permissive_metadata")
+        val result = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(history, approved)
+        assertEquals("previously_learned_with_recorded_rights", result.status)
+        assertFalse(result.recoveredThisRun)
+        assertEquals("CC0 1.0", result.history.optJSONObject("learnedUnder")?.optString("license"))
+        assertNull(result.history.optJSONObject("recoveredRightsEvidence"))
+    }
+
+    @Test
     fun imageDiscoveryTargetScalesAtTwelveCandidatesPerMinute() {
         assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
         assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L))
