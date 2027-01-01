@@ -1709,6 +1709,77 @@ internal object PublicWebMediaCatalog {
         return ((boundedDuration * 12L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
+    /** Merge durable resume candidates with a fresh discovery batch without losing original provenance. */
+    internal fun mergeResumedAndDiscoveredImageCandidates(
+        resumed: List<JSONObject>,
+        discovered: List<JSONObject>,
+        maxNewCandidates: Int
+    ): List<JSONObject> {
+        fun mediaKey(candidate: JSONObject): String {
+            val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+            val raw = info.optString("thumburl").ifBlank { info.optString("url") }
+                .ifBlank { candidate.optString("sourcePage") }
+            return normalizePublicUrl(raw)?.substringBefore('#') ?: raw.substringBefore('#')
+        }
+        fun approvedRightsApiCandidate(candidate: JSONObject): Boolean {
+            if (candidate.optString("discoveryOrigin") != "rights_api") return false
+            val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+            val meta = info.optJSONObject("extmetadata") ?: JSONObject()
+            fun evidence(key: String): String = info.optString(key).takeIf { it.isNotBlank() }
+                ?: meta.optJSONObject(key)?.optString("value").orEmpty()
+            return isImageLicenseApprovedForTraining(imageLicenseDecision(
+                evidence("license").ifBlank { evidence("LicenseShortName") },
+                evidence("licenseUrl").ifBlank { evidence("LicenseUrl") },
+                evidence("copyrighted").ifBlank { evidence("Copyrighted") },
+                evidence("UsageTerms")
+            ))
+        }
+        val merged = linkedMapOf<String, JSONObject>()
+        resumed.forEach { original ->
+            val candidate = JSONObject(original.toString())
+            if (candidate.optString("discoveryOrigin").isBlank()) {
+                candidate.put("discoveryOrigin", "legacy_pending")
+            }
+            candidate.put("resumedFromPreviousRun", true)
+            val key = mediaKey(candidate)
+            if (key.isNotBlank()) merged[key] = candidate
+        }
+        var newCandidatesAdded = 0
+        for (original in discovered) {
+            val candidate = JSONObject(original.toString())
+            val key = mediaKey(candidate)
+            if (key.isBlank()) continue
+            val existing = merged[key]
+            if (existing == null) {
+                if (newCandidatesAdded >= maxNewCandidates.coerceAtLeast(0)) continue
+                merged[key] = candidate
+                newCandidatesAdded++
+            } else if (approvedRightsApiCandidate(candidate)) {
+                // Prefer exact asset-level rights evidence over an older page-level record.
+                merged[key] = candidate
+            }
+        }
+        return merged.values.toList()
+    }
+
+    /** URLs are terminal only after successful learning, verified content duplication, or a terminal media rejection. */
+    internal fun isImageUrlAlreadyHandled(
+        url: String,
+        learnedUrls: Set<String>,
+        duplicateContentUrls: Set<String>,
+        terminalUrls: Set<String>
+    ): Boolean = url in learnedUrls || url in duplicateContentUrls || url in terminalUrls
+
+    /** Refresh search bootstrap when the durable frontier has no unvisited, non-cooled page. */
+    internal fun shouldRefreshImageBootstrap(
+        frontier: List<String>,
+        visited: Set<String>,
+        cooldowns: Map<String, Long>,
+        pagesSinceBootstrap: Int,
+        nowMs: Long
+    ): Boolean = frontier.isEmpty() || pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
+        frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
+
     /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
         maxCandidates.coerceIn(1, 120)
@@ -1916,10 +1987,16 @@ internal object PublicWebMediaCatalog {
         val rateLimitedPages = runCatching {
             JSONObject(rateLimitedPagesFile.readText(StandardCharsets.UTF_8))
         }.getOrElse { JSONObject() }
-        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, System.currentTimeMillis())
-        val refreshBootstrap = frontier.isEmpty() ||
-            (mediaKind == "image" && (pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
-                frontier.none { it !in cooldownSnapshot.keys }))
+        val nowMs = System.currentTimeMillis()
+        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, nowMs)
+        val visited = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
+            for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
+        }
+        val refreshBootstrap = if (mediaKind == "image") {
+            shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)
+        } else frontier.isEmpty()
         if (refreshBootstrap) {
             val bootstrap = discoverBootstrapUrls(
                 filesDir,
@@ -1939,11 +2016,6 @@ internal object PublicWebMediaCatalog {
             // results are available and the frontier is empty, the next call retries.
             if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0
             // Image and video workers never borrow another worker's or research's frontier.
-        }
-        val visited = linkedSetOf<String>()
-        runCatching {
-            val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
-            for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
         }
         if (mediaKind == "image") {
             // Re-open the rights-first API URLs once after this policy version ships.
