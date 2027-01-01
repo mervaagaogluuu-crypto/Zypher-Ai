@@ -921,6 +921,9 @@ internal class AutonomousImageTrainingService : Service() {
             val candidateOutcomesRecorded = (0 until reports.length()).count {
                 reports.optJSONObject(it)?.has("outcome") == true
             }
+            val notAttemptedSources = (0 until reports.length()).count {
+                reports.optJSONObject(it)?.optString("outcome") == "not_attempted"
+            }
             // Discovery may resume from a durable catalog. In that case the last
             // crawl result no longer carries the bootstrap provider/query, so read
             // the persisted search cursor to keep the completion diagnostics truthful.
@@ -930,6 +933,31 @@ internal class AutonomousImageTrainingService : Service() {
             }.getOrElse { JSONObject() }
             val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
             val lastBootstrapEntry = bootstrapHistory.optJSONObject((bootstrapHistory.length() - 1).coerceAtLeast(0))
+            val providerEntries = bootstrapState.optJSONArray("searchProviders") ?: JSONArray()
+            val providerCooldowns = bootstrapState.optJSONObject("providerCooldowns") ?: JSONObject()
+            val providerEmptyStreaks = bootstrapState.optJSONObject("providerEmptyStreaks") ?: JSONObject()
+            val providerIds = JSONArray()
+            val activeProviderCooldowns = JSONObject()
+            val nowEpochMs = System.currentTimeMillis()
+            var eligibleProviderCount = 0
+            for (providerIndex in 0 until providerEntries.length()) {
+                val providerId = providerEntries.optJSONObject(providerIndex)?.optString("id").orEmpty()
+                if (providerId.isBlank()) continue
+                providerIds.put(providerId)
+                val cooldownUntil = providerCooldowns.optLong(providerId, 0L)
+                if (cooldownUntil > nowEpochMs) {
+                    activeProviderCooldowns.put(providerId, cooldownUntil - nowEpochMs)
+                } else {
+                    eligibleProviderCount++
+                }
+            }
+            val searchProviderRuntime = JSONObject()
+                .put("providerPoolSize", providerIds.length())
+                .put("eligibleProviderCount", eligibleProviderCount)
+                .put("providerIds", providerIds)
+                .put("activeCooldownsRemainingMs", activeProviderCooldowns)
+                .put("consecutiveEmptyResponses", providerEmptyStreaks)
+                .put("queryCursor", bootstrapState.optLong("queryCursor", 0L))
             val cachedBootstrapUrlCount = bootstrapState.optJSONArray("cachedUrls")?.length() ?: 0
             val bootstrapSource = discovery.bootstrapSource.ifBlank {
                 bootstrapState.optString("lastEngine", "").ifBlank {
@@ -1004,6 +1032,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryMediaTypeSkipCount", allDiscoveryMediaTypeSkips.size)
                 .put("bootstrapSearchHistory", bootstrapHistory)
                 .put("searchProviderDiagnostics", searchProviderDiagnostics)
+                .put("searchProviderRuntime", searchProviderRuntime)
                 .put("imageRightsApiDiagnostics", rightsApiDiagnostics)
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
@@ -1016,6 +1045,8 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("bootstrapError", bootstrapError)
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
+                .put("notAttemptedSources", notAttemptedSources)
+                .put("unclassifiedCandidateCount", (totalCandidatesFound - candidateOutcomesRecorded).coerceAtLeast(0))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
