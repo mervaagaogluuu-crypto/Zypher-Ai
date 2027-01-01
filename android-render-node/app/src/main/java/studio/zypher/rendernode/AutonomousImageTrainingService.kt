@@ -383,15 +383,23 @@ internal class AutonomousImageTrainingService : Service() {
                 // its declared terms explicitly conflict with Zypher's intended use. Unknown
                 // or ambiguous metadata remains review-open and is not misrepresented as cleared.
                 val meta = info.optJSONObject("extmetadata") ?: JSONObject()
-                val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
-                val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
-                val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
-                val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+                // Rights-first API candidates expose canonical asset-level fields.
+                // Prefer those and fall back to the MediaWiki extmetadata wrapper.
+                val license = info.optString("license").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+                val licenseUrl = info.optString("licenseUrl").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty()
+                val creator = info.optString("creator").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("Artist")?.optString("value").orEmpty()
+                val cleanedLicense = license.stripHtml()
+                val cleanedLicenseUrl = licenseUrl.stripHtml()
+                val cleanedCreator = creator.stripHtml()
+                val normalizedLicenseUrl = cleanedLicenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 val copyrighted = meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().stripHtml()
                 val usageTerms = meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml()
                 val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
-                    license, normalizedLicenseUrl, copyrighted, usageTerms
+                    cleanedLicense, normalizedLicenseUrl, copyrighted, usageTerms
                 )
                 // Repository-level GitHub licensing is recorded as provenance only.
                 // It never substitutes for an asset-specific license grant.
@@ -412,7 +420,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
                         .put("mediaUrl", imageUrl)
-                        .put("license", license)
+                        .put("license", cleanedLicense)
                         .put("licenseUrl", normalizedLicenseUrl)
                         .put("usageTerms", usageTerms)
                         .put("copyrighted", copyrighted)
@@ -451,7 +459,7 @@ internal class AutonomousImageTrainingService : Service() {
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("licenseShortName", license)
                         .put("licenseUrl", normalizedLicenseUrl)
-                        .put("creator", creator)
+                        .put("creator", cleanedCreator)
                         .put("outcome", "skipped")
                         .put("sourcePage", page.optString("sourcePage"))
                         .put("mediaUrl", imageUrl)
