@@ -105,7 +105,7 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
-    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 5
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 6
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
@@ -233,8 +233,22 @@ internal object PublicWebMediaCatalog {
         SearchProvider("ecosia-html", "https://www.ecosia.org/search?q={searchTerms}"),
         SearchProvider("qwant-html", "https://www.qwant.com/?q={searchTerms}&t=web"),
         SearchProvider("startpage-html", "https://www.startpage.com/sp/search?query={searchTerms}"),
-        SearchProvider("yandex-html", "https://yandex.com/search/?text={searchTerms}")
+        SearchProvider("yandex-html", "https://yandex.com/search/?text={searchTerms}"),
+        // Additional regional indexes: useful coverage beyond the existing western engines.
+        SearchProvider("baidu-html", "https://www.baidu.com/s?wd={searchTerms}"),
+        SearchProvider("naver-html", "https://search.naver.com/search.naver?query={searchTerms}"),
+        SearchProvider("seznam-html", "https://search.seznam.cz/?q={searchTerms}"),
+        SearchProvider("sogou-html", "https://www.sogou.com/web?query={searchTerms}"),
+        SearchProvider("so360-html", "https://www.so.com/s?q={searchTerms}"),
+        SearchProvider("shenma-html", "https://m.sm.cn/s?q={searchTerms}"),
+        // Additional privacy/specialty and meta-search entry points; these are not counted as independent indexes.
+        SearchProvider("swisscows-html", "https://swisscows.com/en/web?query={searchTerms}"),
+        SearchProvider("yep-html", "https://yep.com/web?q={searchTerms}"),
+        SearchProvider("metager-html", "https://metager.org/meta/meta.ger3?eingabe={searchTerms}"),
+        SearchProvider("marginalia-html", "https://search.marginalia.nu/search?query={searchTerms}")
     )
+    internal fun defaultSearchProviderIds(): List<String> = defaultSearchProviders().map { it.id }
+
     private fun loadSearchProviders(state: JSONObject): MutableList<SearchProvider> {
         // Built-in providers must stay ahead of directory-discovered SearXNG hosts.
         // Older state files may contain hundreds of SearXNG instances; loading them
@@ -2130,7 +2144,7 @@ internal object PublicWebMediaCatalog {
         return result.values.toList()
     }
 
-    private fun toImagePage(item: PageMedia): JSONObject {
+    internal fun toImagePage(item: PageMedia): JSONObject {
         val ext = JSONObject()
             .put("LicenseShortName", JSONObject().put("value", item.license))
             .put("LicenseUrl", JSONObject().put("value", item.licenseUrl))
@@ -2144,6 +2158,13 @@ internal object PublicWebMediaCatalog {
             .put("mime", item.mime)
             .put("size", 0)
             .put("descriptionurl", item.pageUrl)
+            // Keep canonical API evidence at the asset level as well as in the
+            // MediaWiki-compatible extmetadata wrapper. Consumers can then read
+            // rights consistently across Openverse, Commons and museum APIs.
+            .put("license", item.license)
+            .put("licenseUrl", item.licenseUrl)
+            .put("creator", item.creator)
+            .put("copyrighted", item.copyrighted)
             .put("extmetadata", ext)
         return JSONObject()
             .put("pageid", positiveId(item.mediaUrl))
@@ -2236,36 +2257,57 @@ internal object PublicWebMediaCatalog {
         copyrighted: String,
         usageTerms: String
     ): String {
-        val evidence = listOf(license, licenseUrl, usageTerms)
+        val labelEvidence = listOf(license, usageTerms)
+            .joinToString(" ").lowercase(Locale.ROOT).replace('_', '-')
+        val allEvidence = listOf(license, licenseUrl, usageTerms)
             .joinToString(" ").lowercase(Locale.ROOT).replace('_', '-')
         val restricted = listOf(
             "all rights reserved", "non-commercial", "noncommercial", "by-nc",
             "no derivatives", "no-derivatives", "by-nd", "no ai training",
             "no machine learning", "not for ai training", "not for machine learning",
             "personal use only", "no redistribution", "proprietary"
-        ).any { evidence.contains(it) }
+        ).any { allEvidence.contains(it) }
         if (restricted) return "explicitly_restricted"
+
         val explicitCcBy = listOf(
             "cc by 1.0", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
             "cc-by 1.0", "cc-by 2.0", "cc-by 2.5", "cc-by 3.0", "cc-by 4.0",
             "creative commons attribution 1.0", "creative commons attribution 2.0",
             "creative commons attribution 2.5", "creative commons attribution 3.0",
             "creative commons attribution 4.0", "attribution 4.0 international"
-        ).any { evidence.contains(it) }
-        // CC BY-SA permits commercial reuse and adaptations when attribution and
-        // ShareAlike obligations are respected. Preserve creator, source and license
-        // evidence with every training record.
+        ).any { labelEvidence.contains(it) }
         val explicitCcBySa = listOf(
             "cc by-sa 1.0", "cc by-sa 2.0", "cc by-sa 2.5", "cc by-sa 3.0", "cc by-sa 4.0",
             "cc-by-sa 1.0", "cc-by-sa 2.0", "cc-by-sa 2.5", "cc-by-sa 3.0", "cc-by-sa 4.0",
             "creative commons attribution-sharealike", "creative commons attribution share alike"
-        ).any { evidence.contains(it) }
-        val knownPermissive = explicitCcBy || explicitCcBySa || listOf(
-            "cc0", "cc0 1.0 universal", "public domain", "public domain mark 1.0",
-            "creativecommons.org/publicdomain/zero/", "creativecommons.org/publicdomain/mark/",
-            "creativecommons.org/licenses/by/", "creativecommons.org/licenses/by-sa/"
-        ).any { evidence.contains(it) }
-        if (knownPermissive) return "permissive_metadata"
+        ).any { labelEvidence.contains(it) }
+
+        // A URL is evidence only when its actual HTTPS host and exact path are
+        // canonical Creative Commons deeds. A lookalike URL must never grant clearance.
+        val canonicalDeed = runCatching {
+            val uri = URI(licenseUrl)
+            if (!uri.scheme.equals("https", true) ||
+                uri.host?.lowercase(Locale.ROOT) !in setOf("creativecommons.org", "www.creativecommons.org")) {
+                ""
+            } else {
+                val path = uri.path.trimEnd('/').lowercase(Locale.ROOT)
+                when {
+                    Regex("^/licenses/by/(1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)$").matches(path) -> "cc-by"
+                    Regex("^/licenses/by-sa/(1\\.0|2\\.0|2\\.5|3\\.0|4\\.0)$").matches(path) -> "cc-by-sa"
+                    path == "/publicdomain/zero/1.0" -> "cc0"
+                    path == "/publicdomain/mark/1.0" -> "public-domain"
+                    else -> ""
+                }
+            }
+        }.getOrDefault("")
+
+        val labelPermissive = listOf(
+            "cc0", "cc0 1.0 universal", "public domain", "public domain mark 1.0"
+        ).any { labelEvidence.contains(it) }
+        if (explicitCcBy || explicitCcBySa || labelPermissive ||
+            canonicalDeed in setOf("cc-by", "cc-by-sa", "cc0", "public-domain")) {
+            return "permissive_metadata"
+        }
         // A copyright marker by itself is not a license restriction. Keep it open for review.
         return "review_open"
     }
