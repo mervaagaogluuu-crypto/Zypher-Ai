@@ -1588,8 +1588,8 @@ internal object PublicWebMediaCatalog {
     internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
         width >= 256 && height >= 256
 
-    /** A single source page may contribute only a small, bounded set of unique image assets. */
-    internal const val MAX_IMAGE_ASSETS_PER_SOURCE_PAGE = 4
+    /** Keep source diversity while allowing larger rights-first registries to contribute beyond the old 24-item plateau. */
+    internal const val MAX_IMAGE_ASSETS_PER_SOURCE_PAGE = 12
 
     /**
      * Normalize responsive/optimized file variants to one asset family.
