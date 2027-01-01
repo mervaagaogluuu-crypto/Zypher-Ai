@@ -301,6 +301,17 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun providersWithRepeatedEmptyResultsAreCooledDownWithoutChangingRobotsOrRateLimitRules() {
+        assertNull(PublicWebMediaCatalog.searchProviderEmptyCooldownMs(0))
+        assertNull(PublicWebMediaCatalog.searchProviderEmptyCooldownMs(1))
+        assertNull(PublicWebMediaCatalog.searchProviderEmptyCooldownMs(2))
+        assertEquals(30L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderEmptyCooldownMs(3))
+        assertEquals(30L * 60L * 1000L,
+            PublicWebMediaCatalog.searchProviderEmptyCooldownMs(6))
+    }
+
+    @Test
     fun parallelSearchProviderBatchesRotateAcrossTheWholeProviderPool() {
         val providers = (1..13).map { "provider-$it" }
         assertEquals(providers.take(8),
@@ -327,6 +338,12 @@ class PublicWebMediaCatalogPolicyTest {
         val openverse = rightsApis.first { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) }
         assertEquals(5L * 60L * 1000L,
             PublicWebMediaCatalog.imageApiTransientCooldownMs(openverse, "read timeout"))
+        val metSearch = PublicWebMediaCatalog.metMuseumOpenAccessSearchUrls().first()
+        val metObject = "https://collectionapi.metmuseum.org/public/collection/v1/objects/436535"
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.imageApiTransientCooldownMs(metSearch, "Socket timed out"))
+        assertEquals(5L * 60L * 1000L,
+            PublicWebMediaCatalog.imageApiTransientCooldownMs(metObject, "HTTP 503"))
         assertNull(PublicWebMediaCatalog.imageApiTransientCooldownMs(
             "https://example.org/page", "Socket timed out"))
         assertEquals(5L * 60L * 1000L,
@@ -739,7 +756,7 @@ class PublicWebMediaCatalogPolicyTest {
     @Test
     fun rightsFirstApiSeedsPrioritizeOpenverseAndWikimediaBeforeMuseumFallbacks() {
         val urls = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
-        assertEquals(18, urls.size)
+        assertEquals(22, urls.size)
         assertTrue(urls.all { it.startsWith("https://") })
         assertTrue(urls.take(8).all { PublicWebMediaCatalog.isOpenverseApiSearchUrl(it) })
         assertTrue(urls.slice(8 until 16).all { PublicWebMediaCatalog.isWikimediaCommonsApiSearchUrl(it) })
@@ -748,6 +765,41 @@ class PublicWebMediaCatalogPolicyTest {
         assertTrue(urls[16].contains("is_public_domain"))
         assertTrue(urls[17].contains("cc0=1"))
         assertTrue(urls[17].contains("randomize=1"))
+        assertTrue(urls.drop(18).all { PublicWebMediaCatalog.isMetMuseumOpenAccessSearchUrl(it) })
+    }
+
+    @Test
+    fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
+        val searchUrls = PublicWebMediaCatalog.metMuseumOpenAccessSearchUrls()
+        assertEquals(4, searchUrls.size)
+        assertTrue(searchUrls.all(PublicWebMediaCatalog::isMetMuseumOpenAccessSearchUrl))
+        assertTrue(searchUrls.none { it.contains("isPublicDomain=true") })
+        assertEquals(listOf(436535, 45734),
+            PublicWebMediaCatalog.extractMetMuseumOpenAccessObjectIds(
+                """{"total":2,"objectIDs":[436535,45734,0,436535]}"""
+            ))
+        val record = """
+            {"objectID":436535,"isPublicDomain":true,
+             "primaryImage":"https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
+             "primaryImageSmall":"https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg",
+             "objectURL":"https://www.metmuseum.org/art/collection/search/436535",
+             "title":"Wheat Field with Cypresses","artistDisplayName":"Vincent van Gogh"}
+        """.trimIndent()
+        val media = PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(record)
+        assertNotNull(media)
+        assertEquals("CC0 1.0", media?.license)
+        assertEquals("https://creativecommons.org/publicdomain/zero/1.0/", media?.licenseUrl)
+        assertEquals("Vincent van Gogh", media?.creator)
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            media?.license.orEmpty(), media?.licenseUrl.orEmpty(), media?.copyrighted.orEmpty(), ""))
+        assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(
+            record.replace("\"isPublicDomain\":true", "\"isPublicDomain\":false")))
+        assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(
+            record.replace("https://images.metmuseum.org/", "https://attacker.example/")))
+        assertTrue(PublicWebMediaCatalog.isMetMuseumObjectApiUrl(
+            "https://collectionapi.metmuseum.org/public/collection/v1/objects/436535"))
+        assertFalse(PublicWebMediaCatalog.isMetMuseumObjectApiUrl(
+            "https://attacker.example/public/collection/v1/objects/436535"))
     }
 
     @Test
