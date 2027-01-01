@@ -1602,6 +1602,16 @@ class MainActivity : Activity() {
                         "/to" + stats.optInt("timeout", 0))
                 }
             }
+            var providerAttemptsTotal = 0
+            var providerErrorsTotal = 0
+            var providerTimeoutsTotal = 0
+            val providerKeys = providerStats.keys()
+            while (providerKeys.hasNext()) {
+                val stats = providerStats.optJSONObject(providerKeys.next()) ?: continue
+                providerAttemptsTotal += stats.optInt("attempts", 0)
+                providerErrorsTotal += stats.optInt("error", 0)
+                providerTimeoutsTotal += stats.optInt("timeout", 0)
+            }
             val rightsStats = report.optJSONObject("imageRightsApiDiagnostics") ?: JSONObject()
             val rightsApiSummary = JSONObject()
             var rightsSuccess = 0
@@ -1650,6 +1660,9 @@ class MainActivity : Activity() {
             val searchDiagnostics = if (isImage) JSONObject()
                 .put("anbieter", report.optString("bootstrapSource", ""))
                 .put("anbieter_statistik", providerSummary)
+                .put("anbieter_versuche_gesamt", providerAttemptsTotal)
+                .put("anbieter_fehler_gesamt", providerErrorsTotal)
+                .put("anbieter_timeouts_gesamt", providerTimeoutsTotal)
                 .put("suchanfrage", report.optString("bootstrapQuery", ""))
                 .put("start_urls", report.optInt("bootstrapResultCount", 0))
                 .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
@@ -1799,6 +1812,9 @@ class MainActivity : Activity() {
                     val compactSearch = JSONObject()
                         .put("anbieter", report.optString("bootstrapSource").take(48))
                         .put("anbieter_statistik", compactProviders)
+                        .put("anbieter_versuche_gesamt", providerAttemptsTotal)
+                        .put("anbieter_fehler_gesamt", providerErrorsTotal)
+                        .put("anbieter_timeouts_gesamt", providerTimeoutsTotal)
                         .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
                         .put("seiten_versucht", report.optInt("discoveryPagesAttempted", 0))
                         .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
