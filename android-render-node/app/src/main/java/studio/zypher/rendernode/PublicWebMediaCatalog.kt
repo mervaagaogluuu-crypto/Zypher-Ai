@@ -2112,6 +2112,10 @@ internal object PublicWebMediaCatalog {
             .ifBlank { wikimediaLicense.name }
         val licenseLink = extractLicenseLink(html).orEmpty().ifBlank { wikimediaLicense.url }
         val pageLicenseUrl = resolve(pageUrl, licenseLink).orEmpty()
+        // arXiv exposes the selected article-version license in the page header.
+        // Keep it as provenance only: individual figures may contain third-party
+        // material, so article-level terms must never clear every figure.
+        val arxivArticleLicense = extractArxivArticleLicenseEvidence(pageUrl, html)
         val mediaUrls = linkedSetOf<Pair<String, StructuredMedia?>>()
         structured.forEach { media -> mediaUrls += media.mediaUrl to media }
         if (kind == "image") {
@@ -2210,7 +2214,10 @@ internal object PublicWebMediaCatalog {
             val itemLicense = normalizeLicenseName(
                 structuredMedia?.license?.takeIf { it.isNotBlank() } ?: pageRights.name,
                 itemLicenseUrl
-            )
+            ).ifBlank {
+                arxivArticleLicense.name.takeIf { it.isNotBlank() }
+                    ?.let { "$it (article-level only; figure rights unverified)" }.orEmpty()
+            }
             val itemCreator = structuredMedia?.creator?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: creator
             val itemCopyright = structuredMedia?.copyrighted?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: copyright
             val itemTitle = structuredMedia?.title?.takeIf { it.isNotBlank() }?.let(::decodeHtml) ?: title
@@ -2412,12 +2419,34 @@ internal object PublicWebMediaCatalog {
         return LicenseEvidence(name, safeLicenseUrl)
     }
 
+    /** Read the selected license label from an arXiv HTML article version, as provenance only. */
+    internal fun extractArxivArticleLicenseEvidence(pageUrl: String, html: String): LicenseEvidence {
+        val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return LicenseEvidence()
+        if (!uri.scheme.equals("https", true) || !uri.host.equals("arxiv.org", true) ||
+            !uri.path.startsWith("/html/")) return LicenseEvidence()
+        val visibleText = decodeHtml(html
+            .replace(Regex("""(?is)<script\b[^>]*>.*?</script>"""), " ")
+            .replace(Regex("""(?is)<style\b[^>]*>.*?</style>"""), " ")
+            .replace(Regex("""(?is)<[^>]+>"""), " "))
+            .replace(Regex("""\s+"""), " ")
+        val match = Regex("""(?i)\bLicense\s*:\s*(CC\s*BY(?:-SA)?\s*4\.0|CC0(?:\s*1\.0)?)\b""")
+            .find(visibleText) ?: return LicenseEvidence()
+        val label = match.groupValues[1].replace(Regex("""\s+"""), " ").uppercase(Locale.ROOT)
+        val url = when {
+            label.startsWith("CC BY-SA") -> "https://creativecommons.org/licenses/by-sa/4.0/"
+            label.startsWith("CC BY") -> "https://creativecommons.org/licenses/by/4.0/"
+            else -> "https://creativecommons.org/publicdomain/zero/1.0/"
+        }
+        return LicenseEvidence(label, url)
+    }
+
     internal fun imageLicenseDecision(
         license: String,
         licenseUrl: String,
         copyrighted: String,
         usageTerms: String
     ): String {
+        if (license.contains("figure rights unverified", ignoreCase = true)) return "review_open"
         val labelEvidence = listOf(license, usageTerms)
             .joinToString(" ").lowercase(Locale.ROOT).replace('_', '-')
         val allEvidence = listOf(license, licenseUrl, usageTerms)
