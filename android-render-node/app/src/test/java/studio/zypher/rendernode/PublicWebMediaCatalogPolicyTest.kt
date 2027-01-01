@@ -1,5 +1,6 @@
 package studio.zypher.rendernode
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 import org.junit.Assert.assertEquals
@@ -15,6 +16,60 @@ import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
+    @Test
+    fun resumedCandidatesKeepOriginAndFreshApprovedRightsEvidenceCanReplaceOlderMetadata() {
+        fun candidate(origin: String, license: String, licenseUrl: String) = JSONObject()
+            .put("title", "Test image")
+            .put("sourcePage", "https://museum.example.org/object/1")
+            .put("discoveryOrigin", origin)
+            .put("imageinfo", JSONArray().put(JSONObject()
+                .put("url", "https://cdn.example.org/image.jpg")
+                .put("license", license)
+                .put("licenseUrl", licenseUrl)
+                .put("copyrighted", "False")
+                .put("mime", "image/jpeg")))
+
+        val resumed = candidate("fresh_page", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+        val approvedApi = candidate("rights_api", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+        val merged = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
+            listOf(resumed), listOf(approvedApi), 60
+        )
+        assertEquals(1, merged.size)
+        assertEquals("rights_api", merged.single().optString("discoveryOrigin"))
+        assertFalse(merged.single().optBoolean("resumedFromPreviousRun"))
+
+        val unknownApi = candidate("rights_api", "", "")
+        val retained = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
+            listOf(resumed), listOf(unknownApi), 60
+        )
+        assertEquals("fresh_page", retained.single().optString("discoveryOrigin"))
+        assertTrue(retained.single().optBoolean("resumedFromPreviousRun"))
+    }
+
+    @Test
+    fun knownUrlIsOnlyTerminalWhenLearnedDuplicateOrExplicitlyTerminal() {
+        val url = "https://cdn.example.org/image.jpg"
+        assertFalse(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), emptySet(), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, setOf(url), emptySet(), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), setOf(url), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), emptySet(), setOf(url)))
+    }
+
+    @Test
+    fun exhaustedVisitedFrontierTriggersFreshBootstrapInsteadOfZeroPageLoop() {
+        val old = "https://example.org/old-page"
+        val fresh = "https://example.org/fresh-page"
+        assertTrue(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(old), setOf(old), emptyMap(), 0, 1_000L
+        ))
+        assertFalse(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(fresh), emptySet(), emptyMap(), 0, 1_000L
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(fresh), emptySet(), mapOf(fresh to 2_000L), 0, 1_000L
+        ))
+    }
+
     @Test
     fun imageDiscoveryTargetScalesAtTwelveCandidatesPerMinute() {
         assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
