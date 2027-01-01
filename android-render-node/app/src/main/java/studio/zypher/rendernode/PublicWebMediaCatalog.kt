@@ -1531,15 +1531,29 @@ internal object PublicWebMediaCatalog {
     internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
         width >= 256 && height >= 256
 
+    /** Bound one image-discovery batch without silently reducing a 24-candidate request to one page. */
+    internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
+        maxCandidates.coerceIn(1, 12)
+
+    /** Empty discovery batches must not terminate an active run or bypass its storage guard. */
+    internal fun shouldContinueImageDiscovery(
+        stopRequested: Boolean,
+        deadlineReached: Boolean,
+        remainingMediaBytes: Long
+    ): Boolean = !stopRequested && !deadlineReached && remainingMediaBytes > 0L
+
     fun discoverImages(
         filesDir: File,
         maxCandidates: Int = 1,
         excludedMediaUrls: Set<String> = emptySet(),
         shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }
     ): Discovery<JSONObject> {
-        // Discover one source page and return only the next unattempted image.
-        // The worker asks for another candidate only after processing and deleting this image.
-        val crawl = crawl(filesDir, "images", pageBudget = 1, mediaKind = "image", shouldStop = shouldStop)
+        // Crawl a bounded batch of source pages so maxCandidates is not undermined
+        // by a hard-coded one-page crawl. The service continues with later batches
+        // until its user-selected deadline or an explicit safety stop.
+        val crawl = crawl(filesDir, "images",
+            pageBudget = imageDiscoveryPageBudget(maxCandidates),
+            mediaKind = "image", shouldStop = shouldStop)
         val policyFile = File(File(filesDir, "zypher-sources").apply { mkdirs() }, "images-robots-denied-media-v1.json")
         val permanentlyRobotsDenied = linkedSetOf<String>().apply {
             runCatching {
