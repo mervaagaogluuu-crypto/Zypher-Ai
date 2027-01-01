@@ -48,8 +48,13 @@ checks = {
     "temporary provider throttling does not end the run": all(x in CATALOG for x in (
         "val retryAt = providers.minOfOrNull", "Thread.sleep(pause)", "rateLimited = true",
         "continue")),
-    "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
-        and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
+    "crawler cools down an isolated 429 or 503 and continues the frontier": (
+        "if (isRateLimitedResponse)" in CATALOG
+        and "rateLimited = true" in CATALOG
+        and "rateLimitedPages.put(pageUrl, System.currentTimeMillis() + cooldownMs)" in CATALOG
+        and "continue" in CATALOG[CATALOG.index("if (isRateLimitedResponse)"):CATALOG.index("if (isRateLimitedResponse)") + 1_000]
+        and "prioritizeAfterRateLimit(frontier.filter { it !in visited }" in CATALOG
+    ),
     "image and video workers handle temporary source throttling without ending the run": (
         "if (discovery.bootstrapRequired)" in IMAGE
         and "if (discovery.rateLimited)" not in IMAGE
@@ -86,8 +91,20 @@ checks = {
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
-        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = 1,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'deadlineReached()',
+        'discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,', 'excludedMediaUrls = attemptedUrls',
+        'attemptedUrls', 'candidates = emptyList()'))
+        and "internal fun shouldContinueImageDiscovery(" in CATALOG,
+    "image source volume has no fixed per-run count cap and ends only on time or safety limits": (
+        "imageSourceBudgetForDuration" not in CATALOG
+        and "sourceBudget" not in IMAGE
+        and "calibratedSourceBudget" not in IMAGE
+        and "calibrated_source_budget_reached" not in IMAGE
+        and "while (index < currentCandidates.size)" in IMAGE
+        and "deadlineReached()" in IMAGE
+        and "remainingMediaBytes(this, \"image\") <= 0L" in IMAGE
+    ),
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
         'val download = if (localImagePath != null)' in IMAGE and 'else downloadImage(' in IMAGE
         and 'shouldStop = { stopRequested() || deadlineReached() }' in IMAGE
@@ -121,7 +138,8 @@ checks = {
     "research live progress contains only counts and time, not source URLs": all(x not in RESEARCH_SERVICE for x in (
         'putString("message", error.message', 'candidate.title', 'safeDisplayUrl(')),
     "rate limits are recorded and not evaded": all(x in CATALOG for x in (
-        'searchProviderCooldownMs(failure)?.let { cooldowns.put(providerId, System.currentTimeMillis() + it) }',
+        'searchProviderCooldownMs(failure)?.let {',
+        'cooldowns.put(provider.id, System.currentTimeMillis() + it)',
         'reason.contains("HTTP 429", ignoreCase = true)',
         'reason.contains("HTTP 503", ignoreCase = true)',
         'else -> null',
@@ -153,7 +171,8 @@ checks = {
         "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
         "if (!waitForDiscoveryRetry(5_000L)) break",
         "if (candidates.isEmpty() && discovery.bootstrapRequired)",
-        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
+        "while (PublicWebMediaCatalog.shouldContinueImageDiscovery(",
+        "deadlineReached()",
     )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
     "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
         "allDiscoveryMediaTypeSkips",
@@ -167,16 +186,18 @@ checks = {
         "max = 355",
         "selectedMinutes.toLong() * 60_000L",
         '"laufzeit_ziel_sekunden"',
-    )) and all(x in NIGHT for x in (
-        "requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
-        "durationMs = duration",
+    )) and all(x in COORDINATOR for x in (
+        "val safeDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+        '.putLong("run_duration_ms", safeDuration)',
+        '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
     )) and all(x in COORDINATOR for x in (
         'putLong("run_duration_ms", safeDuration)',
         '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
     )) and all(x in IMAGE for x in (
         'intent.getLongExtra(EXTRA_DURATION_MS',
         'val deadline = started + duration',
-        'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
+        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'deadlineReached()',
         '.put("targetDurationMs", duration)',
     )) and 'duration.coerceAtMost(5L * 60_000L)' not in IMAGE,
 }

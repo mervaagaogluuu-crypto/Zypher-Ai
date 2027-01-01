@@ -100,14 +100,42 @@ internal class AutonomousImageTrainingService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_START && !active) {
-            active = true
-            cancelled.set(false)
             val runId = intent.getStringExtra(EXTRA_RUN_ID).orEmpty()
             val duration = intent.getLongExtra(EXTRA_DURATION_MS, 60L * 60L * 1000L).coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)
             val allowMobile = intent.getBooleanExtra(EXTRA_ALLOW_MOBILE_DATA, false)
-            thread = Thread({ runWorker(startId, runId, duration, allowMobile) }, "ZypherAutonomousImageLearning").also { it.start() }
+            prefs.edit()
+                .putLong("service_deadline_epoch_ms", System.currentTimeMillis() + duration)
+                .putBoolean("service_allow_mobile_data", allowMobile)
+                .apply()
+            launchWorker(startId, runId, duration, allowMobile)
+        } else if (intent == null && !active) {
+            // Android may recreate a killed foreground-service process with a null
+            // Intent. Resume the same on-device run only while its original deadline
+            // and unified-run ownership are still valid.
+            val runId = prefs.getString("run_id", "").orEmpty()
+            val status = prefs.getString("status", "idle").orEmpty()
+            val remaining = prefs.getLong("service_deadline_epoch_ms", 0L) - System.currentTimeMillis()
+            val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
+            val ownedRun = unified.getString("run_id", "").orEmpty() == runId &&
+                !unified.getBoolean("stop_requested", false)
+            if (runId.isNotBlank() && status in setOf("starting", "running") && ownedRun && remaining > 0L) {
+                launchWorker(startId, runId, remaining,
+                    prefs.getBoolean("service_allow_mobile_data", false))
+                publishNotification("Bildlernen nach System-Neustart fortgesetzt", force = true)
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        return if (active) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun launchWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
+        active = true
+        cancelled.set(false)
+        thread = Thread({ runWorker(startId, runId, duration, allowMobile) },
+            "ZypherAutonomousImageLearning").also { it.start() }
     }
 
     private fun stopRequested(): Boolean {
@@ -123,6 +151,7 @@ internal class AutonomousImageTrainingService : Service() {
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
+        val imageDiscoveryTarget = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(duration)
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
         val workerThread = Thread.currentThread()
         // Enforce the selected runtime even if a remote server stalls during a blocking read.
@@ -155,6 +184,10 @@ internal class AutonomousImageTrainingService : Service() {
         var trainingEligibleSources = 0
         var licenseReviewOpen = 0
         var licenseRestrictedSources = 0
+        var rightsApiCandidatesApprovedAtTrainingGate = 0
+        var rightsApiCandidatesReviewOpenAtTrainingGate = 0
+        var rightsApiCandidatesRestrictedAtTrainingGate = 0
+        var rightsApiCandidatesProcessed = 0
         var archiveFilesDownloaded = 0
         var archiveEntriesInspected = 0
         var archiveEntriesSkipped = 0
@@ -227,6 +260,10 @@ internal class AutonomousImageTrainingService : Service() {
                     .readText(Charsets.UTF_8))
                 state.optJSONArray("searchHistory")?.length() ?: 0
             }.getOrDefault(0)
+            // Rights-API diagnostics are run-scoped. Old cached results must not make
+            // a new run look as if it queried the registries when it did not.
+            PublicWebMediaCatalog.resetImageRightsApiDiagnostics(filesDir)
+            PublicWebMediaCatalog.prepareImageRightsApisForRun(filesDir)
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
             fun imageCandidateKey(page: JSONObject): String {
@@ -235,15 +272,30 @@ internal class AutonomousImageTrainingService : Service() {
                     .ifBlank { page.optString("sourcePage") }
             }
             val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
+            var pendingCandidatesDiscardedUnlicensed = 0
             val savedPendingCandidates = runCatching {
                 val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
-                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
+                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }.filter { candidate ->
+                    val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+                    val meta = info.optJSONObject("extmetadata") ?: JSONObject()
+                    fun value(key: String): String =
+                        info.optString(key).takeIf { it.isNotBlank() }
+                            ?: meta.optJSONObject(key)?.optString("value").orEmpty()
+                    val eligible = PublicWebMediaCatalog.isPendingImageCandidateEligible(
+                        value("license").ifBlank { value("LicenseShortName") },
+                        value("licenseUrl").ifBlank { value("LicenseUrl") },
+                        value("copyrighted").ifBlank { value("Copyrighted") },
+                        value("UsageTerms")
+                    )
+                    if (!eligible) pendingCandidatesDiscardedUnlicensed++
+                    eligible
+                }.map { it.put("discoveryOrigin", "pending_resume") }
             }.getOrDefault(emptyList())
             // Resume durable candidates before spending any of this run's budget on discovery.
             // A pending interrupted source always has priority over fresh search results.
             var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
                 if (savedPendingCandidates.isEmpty()) {
-                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                 } else {
@@ -258,8 +310,50 @@ internal class AutonomousImageTrainingService : Service() {
                 candidates.forEach { put(it) }
             }.toString()).apply()
             var totalCandidatesFound = candidates.size
+            var freshPageCandidates = 0
+            var rightsApiCandidates = 0
+            var cachedCatalogCandidates = 0
+            var pendingResumeCandidates = 0
+            val sourcePageCandidateCounts = linkedMapOf<String, Int>()
+            val candidateProvenanceSamples = JSONArray()
+            fun recordCandidateProvenance(batch: List<JSONObject>) {
+                batch.forEach { candidate ->
+                    when (candidate.optString("discoveryOrigin", "legacy_pending")) {
+                        "fresh_page" -> freshPageCandidates++
+                        "rights_api" -> rightsApiCandidates++
+                        "cached_catalog" -> cachedCatalogCandidates++
+                        else -> pendingResumeCandidates++
+                    }
+                    val sourcePage = candidate.optString("sourcePage").substringBefore('#').trim()
+                    if (sourcePage.isNotBlank()) {
+                        sourcePageCandidateCounts[sourcePage] = (sourcePageCandidateCounts[sourcePage] ?: 0) + 1
+                    }
+                    if (candidateProvenanceSamples.length() < 12) {
+                        val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+                        val mediaUrl = info.optString("url").ifBlank { info.optString("thumburl") }
+                        val licenseMeta = info.optJSONObject("extmetadata") ?: JSONObject()
+                        candidateProvenanceSamples.put(JSONObject()
+                            .put("origin", candidate.optString("discoveryOrigin", "legacy_pending"))
+                            .put("title", candidate.optString("title").take(100))
+                            .put("sourcePage", sourcePage.take(240))
+                            .put("mediaHost", runCatching { java.net.URI(mediaUrl).host }.getOrNull().orEmpty())
+                            .put("license", info.optString("license").ifBlank { licenseMeta.optJSONObject("LicenseShortName")?.optString("value").orEmpty() })
+                            .put("licenseUrl", info.optString("licenseUrl").ifBlank { licenseMeta.optJSONObject("LicenseUrl")?.optString("value").orEmpty() }))
+                    }
+                }
+            }
+            recordCandidateProvenance(candidates)
             var totalDiscoveryPages = discovery.pagesVisited
+            var totalDiscoveryPagesAttempted = discovery.pagesAttempted
             var totalDiscoveryLinks = discovery.linksQueued
+            var totalRightsApiResultsParsed = discovery.rightsApiResultsParsed
+            var totalRightsApiPermissiveResults = discovery.rightsApiPermissiveResults
+            var totalRightsApiCandidatesInCrawlResult = discovery.rightsApiCandidatesInCrawlResult
+            var totalRightsApiExcludedAlreadyAttempted = discovery.rightsApiExcludedAlreadyAttempted
+            var totalRightsApiExcludedRobots = discovery.rightsApiExcludedRobots
+            var totalRightsApiEligibleBeforeLimit = discovery.rightsApiEligibleBeforeLimit
+            var totalRightsApiReturnedToService = discovery.rightsApiReturnedToService
+            var totalRightsApiDroppedByBatchLimit = discovery.rightsApiDroppedByBatchLimit
             var lastFrontierRemaining = discovery.remainingFrontier
             val allDiscoveryErrors = linkedSetOf<String>().apply { addAll(discovery.errors) }
             val allDiscoveryPolicySkips = linkedSetOf<String>().apply { addAll(discovery.policySkips) }
@@ -278,8 +372,11 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return !stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline
             }
-            while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
-                UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
+            while (PublicWebMediaCatalog.shouldContinueImageDiscovery(
+                    stopRequested(),
+                    deadlineReached(),
+                    UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image")
+                )) {
                 if (candidates.isEmpty()) {
                     if (discovery.bootstrapRequired) {
                         // Wait only when no eligible source page remains. A rate-limited
@@ -287,19 +384,29 @@ internal class AutonomousImageTrainingService : Service() {
                         // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 1,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
                     candidates = discovery.candidates
+                    recordCandidateProvenance(candidates)
                     prefs.edit().putString("pending_image_candidates", JSONArray().apply {
                         candidates.forEach { put(it) }
                     }.toString()).apply()
                     totalCandidatesFound += candidates.size
                     totalDiscoveryPages += discovery.pagesVisited
+                    totalDiscoveryPagesAttempted += discovery.pagesAttempted
                     totalDiscoveryLinks += discovery.linksQueued
+                    totalRightsApiResultsParsed += discovery.rightsApiResultsParsed
+                    totalRightsApiPermissiveResults += discovery.rightsApiPermissiveResults
+                    totalRightsApiCandidatesInCrawlResult += discovery.rightsApiCandidatesInCrawlResult
+                    totalRightsApiExcludedAlreadyAttempted += discovery.rightsApiExcludedAlreadyAttempted
+                    totalRightsApiExcludedRobots += discovery.rightsApiExcludedRobots
+                    totalRightsApiEligibleBeforeLimit += discovery.rightsApiEligibleBeforeLimit
+                    totalRightsApiReturnedToService += discovery.rightsApiReturnedToService
+                    totalRightsApiDroppedByBatchLimit += discovery.rightsApiDroppedByBatchLimit
                     lastFrontierRemaining = discovery.remainingFrontier
                     anyRateLimited = anyRateLimited || discovery.rateLimited
                     if (candidates.isEmpty() && discovery.bootstrapRequired) {
@@ -343,6 +450,7 @@ internal class AutonomousImageTrainingService : Service() {
                     reports.put(JSONObject().put("outcome", "skipped")
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                         .put("skipCategory", "missing_media_metadata")
                         .put("downloadStatus", "not_started")
                         .put("mimeType", "unbekannt")
@@ -355,16 +463,41 @@ internal class AutonomousImageTrainingService : Service() {
                 // its declared terms explicitly conflict with Zypher's intended use. Unknown
                 // or ambiguous metadata remains review-open and is not misrepresented as cleared.
                 val meta = info.optJSONObject("extmetadata") ?: JSONObject()
-                val license = meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().stripHtml()
-                val licenseUrl = meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty().stripHtml()
-                val creator = meta.optJSONObject("Artist")?.optString("value").orEmpty().stripHtml()
-                val normalizedLicenseUrl = licenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+                // Rights-first API candidates expose canonical asset-level fields.
+                // Prefer those and fall back to the MediaWiki extmetadata wrapper.
+                val license = info.optString("license").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+                val licenseUrl = info.optString("licenseUrl").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("LicenseUrl")?.optString("value").orEmpty()
+                val creator = info.optString("creator").takeIf { it.isNotBlank() }
+                    ?: meta.optJSONObject("Artist")?.optString("value").orEmpty()
+                val cleanedLicense = license.stripHtml()
+                val cleanedLicenseUrl = licenseUrl.stripHtml()
+                val cleanedCreator = creator.stripHtml()
+                val normalizedLicenseUrl = cleanedLicenseUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                 val copyrighted = meta.optJSONObject("Copyrighted")?.optString("value").orEmpty().stripHtml()
                 val usageTerms = meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml()
                 val licenseDecision = PublicWebMediaCatalog.imageLicenseDecision(
-                    license, normalizedLicenseUrl, copyrighted, usageTerms
+                    cleanedLicense, normalizedLicenseUrl, copyrighted, usageTerms
                 )
+                if (page.optString("discoveryOrigin") == "rights_api") {
+                    when {
+                        PublicWebMediaCatalog.isImageLicenseApprovedForTraining(licenseDecision) ->
+                            rightsApiCandidatesApprovedAtTrainingGate++
+                        licenseDecision == "explicitly_restricted" ->
+                            rightsApiCandidatesRestrictedAtTrainingGate++
+                        else -> rightsApiCandidatesReviewOpenAtTrainingGate++
+                    }
+                }
+                // Repository-level GitHub licensing is recorded as provenance only.
+                // It never substitutes for an asset-specific license grant.
+                val repositoryLicenseEvidence = if (licenseDecision == "review_open") {
+                    PublicWebMediaCatalog.fetchGitHubRepositoryLicenseEvidence(
+                        page.optString("sourcePage").ifBlank { imageUrl },
+                        shouldStop = { stopRequested() || deadlineReached() }
+                    )
+                } else null
                 attemptedUrls.add(imageUrl)
                 if (licenseDecision == "explicitly_restricted") {
                     permanentlyExcludedLicenseUrls.add(imageUrl)
@@ -375,8 +508,9 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("outcome", "skipped")
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                         .put("mediaUrl", imageUrl)
-                        .put("license", license)
+                        .put("license", cleanedLicense)
                         .put("licenseUrl", normalizedLicenseUrl)
                         .put("usageTerms", usageTerms)
                         .put("copyrighted", copyrighted)
@@ -396,6 +530,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("outcome", "skipped")
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                         .put("mediaUrl", imageUrl)
                         .put("license", license)
                         .put("licenseUrl", normalizedLicenseUrl)
@@ -403,6 +538,7 @@ internal class AutonomousImageTrainingService : Service() {
                         .put("copyrighted", copyrighted)
                         .put("licenseReviewStatus", "open")
                         .put("licenseDecision", licenseDecision)
+                        .put("repositoryLicenseEvidence", repositoryLicenseEvidence?.toJson() ?: JSONObject.NULL)
                         .put("skipCategory", "license_review_open")
                         .put("downloadStatus", "not_started")
                         .put("reason", "Lizenz/Nutzungsrechte nicht eindeutig für das Training freigegeben; Quelle bleibt zur Prüfung offen"))
@@ -414,9 +550,10 @@ internal class AutonomousImageTrainingService : Service() {
                     reports.put(JSONObject().put("title", page.optString("title"))
                         .put("licenseShortName", license)
                         .put("licenseUrl", normalizedLicenseUrl)
-                        .put("creator", creator)
+                        .put("creator", cleanedCreator)
                         .put("outcome", "skipped")
                         .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                         .put("mediaUrl", imageUrl)
                         .put("mimeType", info.optString("mime", ""))
                         .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
@@ -433,6 +570,7 @@ internal class AutonomousImageTrainingService : Service() {
                     reports.put(JSONObject().put("outcome", "skipped")
                         .put("title", page.optString("title"))
                         .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                         .put("mediaUrl", imageUrl)
                         .put("mimeType", info.optString("mime", ""))
                         .put("width", info.optInt("thumbwidth", info.optInt("width", 0)))
@@ -558,6 +696,7 @@ internal class AutonomousImageTrainingService : Service() {
                             JSONObject()
                                 .put("title", page.optString("title") + " · " + entry.entryPath)
                                 .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                                 .put("archiveSourceUrl", imageUrl)
                                 .put("archiveEntryPath", entry.entryPath)
                                 .put("imageinfo", JSONArray().put(entryInfo))
@@ -568,6 +707,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("outcome", "archive_expanded")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("archiveFormat", extracted.format)
                             .put("entriesInspected", extracted.entriesInspected)
@@ -616,6 +756,7 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("sha256", mediaSha256)
                             .put("downloadedBytes", imageBytes)
@@ -699,6 +840,7 @@ internal class AutonomousImageTrainingService : Service() {
                             .put("pageId", page.optLong("pageid"))
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("archiveSourceUrl", page.optString("archiveSourceUrl"))
                             .put("archiveEntryPath", page.optString("archiveEntryPath"))
@@ -727,6 +869,7 @@ internal class AutonomousImageTrainingService : Service() {
                         seen.add(imageUrl)
                         seenHashes.add(mediaSha256)
                         processed++
+                        if (page.optString("discoveryOrigin") == "rights_api") rightsApiCandidatesProcessed++
                         if (page.optString("archiveEntryPath").isNotBlank()) archiveImagesTrained++
                         trainingEligibleSources++
                         if (licenseDecision != "permissive_metadata") licenseReviewOpen++
@@ -755,6 +898,7 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "skipped")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("downloadedBytes", imageBytes)
                             .put("downloadExpectedBytes", imageExpectedBytes)
@@ -774,6 +918,7 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("downloadedBytes", imageBytes)
                             .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else "not_started")
@@ -783,6 +928,7 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "not_attempted")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", imageUrl)
                             .put("downloadedBytes", imageBytes)
                             .put("downloadStatus", if (imageBytes > 0L) "aborted_partial" else imageDownloadStatus)
@@ -792,6 +938,7 @@ internal class AutonomousImageTrainingService : Service() {
                         reports.put(JSONObject().put("outcome", "failed")
                             .put("title", page.optString("title"))
                             .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                             .put("mediaUrl", page.optJSONArray("imageinfo")?.optJSONObject(0)?.let {
                                 it.optString("thumburl").ifBlank { it.optString("url") }
                             }.orEmpty())
@@ -842,6 +989,7 @@ internal class AutonomousImageTrainingService : Service() {
                 reports.put(JSONObject().put("outcome", "not_attempted")
                     .put("title", page.optString("title"))
                     .put("sourcePage", page.optString("sourcePage"))
+                    .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                     .put("reason", when {
                         stopRequested() -> "Lauf manuell gestoppt"
                         android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
@@ -852,6 +1000,13 @@ internal class AutonomousImageTrainingService : Service() {
                     pendingForNextRun.forEach { put(it) }
                 }.toString()).apply()
                 candidates = emptyList()
+                // The worker must keep discovering until the configured run deadline.
+                // An empty batch is a retry condition, not a successful completion.
+                if (currentCandidates.isEmpty() && discovery.pagesVisited == 0 &&
+                    discovery.linksQueued == 0 && !discovery.bootstrapRequired) {
+                    if (!waitForDiscoveryRetry(1_000L)) break
+                }
+                continue
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
@@ -876,6 +1031,9 @@ internal class AutonomousImageTrainingService : Service() {
             val candidateOutcomesRecorded = (0 until reports.length()).count {
                 reports.optJSONObject(it)?.has("outcome") == true
             }
+            val notAttemptedSources = (0 until reports.length()).count {
+                reports.optJSONObject(it)?.optString("outcome") == "not_attempted"
+            }
             // Discovery may resume from a durable catalog. In that case the last
             // crawl result no longer carries the bootstrap provider/query, so read
             // the persisted search cursor to keep the completion diagnostics truthful.
@@ -885,6 +1043,31 @@ internal class AutonomousImageTrainingService : Service() {
             }.getOrElse { JSONObject() }
             val bootstrapHistory = bootstrapState.optJSONArray("searchHistory") ?: JSONArray()
             val lastBootstrapEntry = bootstrapHistory.optJSONObject((bootstrapHistory.length() - 1).coerceAtLeast(0))
+            val providerEntries = bootstrapState.optJSONArray("searchProviders") ?: JSONArray()
+            val providerCooldowns = bootstrapState.optJSONObject("providerCooldowns") ?: JSONObject()
+            val providerEmptyStreaks = bootstrapState.optJSONObject("providerEmptyStreaks") ?: JSONObject()
+            val providerIds = JSONArray()
+            val activeProviderCooldowns = JSONObject()
+            val nowEpochMs = System.currentTimeMillis()
+            var eligibleProviderCount = 0
+            for (providerIndex in 0 until providerEntries.length()) {
+                val providerId = providerEntries.optJSONObject(providerIndex)?.optString("id").orEmpty()
+                if (providerId.isBlank()) continue
+                providerIds.put(providerId)
+                val cooldownUntil = providerCooldowns.optLong(providerId, 0L)
+                if (cooldownUntil > nowEpochMs) {
+                    activeProviderCooldowns.put(providerId, cooldownUntil - nowEpochMs)
+                } else {
+                    eligibleProviderCount++
+                }
+            }
+            val searchProviderRuntime = JSONObject()
+                .put("providerPoolSize", providerIds.length())
+                .put("eligibleProviderCount", eligibleProviderCount)
+                .put("providerIds", providerIds)
+                .put("activeCooldownsRemainingMs", activeProviderCooldowns)
+                .put("consecutiveEmptyResponses", providerEmptyStreaks)
+                .put("queryCursor", bootstrapState.optLong("queryCursor", 0L))
             val cachedBootstrapUrlCount = bootstrapState.optJSONArray("cachedUrls")?.length() ?: 0
             val bootstrapSource = discovery.bootstrapSource.ifBlank {
                 bootstrapState.optString("lastEngine", "").ifBlank {
@@ -903,6 +1086,19 @@ internal class AutonomousImageTrainingService : Service() {
             val bootstrapError = bootstrapState.optString("lastError", "").ifBlank {
                 lastBootstrapEntry?.optString("error").orEmpty()
             }
+            val searchProviderDiagnostics = JSONObject()
+            val runHistoryStart = initialBootstrapSearchHistoryCount.coerceIn(0, bootstrapHistory.length())
+            for (historyIndex in runHistoryStart until bootstrapHistory.length()) {
+                val entry = bootstrapHistory.optJSONObject(historyIndex) ?: continue
+                val provider = entry.optString("provider").ifBlank { "unknown" }
+                val stats = searchProviderDiagnostics.optJSONObject(provider) ?: JSONObject()
+                val statusName = entry.optString("status").ifBlank { "unknown" }
+                stats.put("attempts", stats.optInt("attempts", 0) + 1)
+                    .put("results", stats.optInt("results", 0) + entry.optInt("resultCount", 0))
+                    .put(statusName, stats.optInt(statusName, 0) + 1)
+                searchProviderDiagnostics.put(provider, stats)
+            }
+            val rightsApiDiagnostics = PublicWebMediaCatalog.imageRightsApiDiagnostics(filesDir)
             val skipReasonCounts = JSONObject()
             val failureTypeCounts = JSONObject()
             val policySkipUrls = linkedSetOf<String>()
@@ -934,6 +1130,7 @@ internal class AutonomousImageTrainingService : Service() {
             val report = JSONObject().put("runId", runId).put("status", status)
                 .put("sourceProvider", "Public web")
                 .put("discoveryPagesVisited", totalDiscoveryPages)
+                .put("discoveryPagesAttempted", totalDiscoveryPagesAttempted)
                 .put("discoveryLinksQueued", totalDiscoveryLinks)
                 .put("discoveryFrontierRemaining", lastFrontierRemaining)
                 .put("discoveryRateLimited", anyRateLimited)
@@ -945,6 +1142,23 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("discoveryMediaTypeSkips", JSONArray().apply { allDiscoveryMediaTypeSkips.forEach { put(it) } })
                 .put("discoveryMediaTypeSkipCount", allDiscoveryMediaTypeSkips.size)
                 .put("bootstrapSearchHistory", bootstrapHistory)
+                .put("searchProviderDiagnostics", searchProviderDiagnostics)
+                .put("searchProviderRuntime", searchProviderRuntime)
+                .put("imageRightsApiDiagnostics", rightsApiDiagnostics)
+                .put("rightsApiCandidatePipeline", JSONObject()
+                    .put("apiResultsParsed", totalRightsApiResultsParsed)
+                    .put("apiResultsWithPermissiveMetadata", totalRightsApiPermissiveResults)
+                    .put("candidatesEnteringDiscoveryFilters", totalRightsApiCandidatesInCrawlResult)
+                    .put("excludedBecauseAlreadyAttempted", totalRightsApiExcludedAlreadyAttempted)
+                    .put("excludedByRobots", totalRightsApiExcludedRobots)
+                    .put("survivedDiscoveryFiltersBeforeBatchLimit", totalRightsApiEligibleBeforeLimit)
+                    .put("returnedToTrainingService", totalRightsApiReturnedToService)
+                    .put("droppedByBatchLimit", totalRightsApiDroppedByBatchLimit)
+                    .put("receivedFromRightsApi", rightsApiCandidates)
+                    .put("approvedAtTrainingLicenseGate", rightsApiCandidatesApprovedAtTrainingGate)
+                    .put("reviewOpenAtTrainingLicenseGate", rightsApiCandidatesReviewOpenAtTrainingGate)
+                    .put("restrictedAtTrainingLicenseGate", rightsApiCandidatesRestrictedAtTrainingGate)
+                    .put("successfullyProcessedByTraining", rightsApiCandidatesProcessed))
                 .put("allowMobileData", allowMobile)
                 .put("networkDiagnostics", networkState)
                 .put("bootstrapSource", bootstrapSource)
@@ -956,6 +1170,17 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("bootstrapError", bootstrapError)
                 .put("candidatesFound", totalCandidatesFound)
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
+                .put("notAttemptedSources", notAttemptedSources)
+                .put("unclassifiedCandidateCount", (totalCandidatesFound - candidateOutcomesRecorded).coerceAtLeast(0))
+                .put("pendingCandidatesDiscardedUnlicensed", pendingCandidatesDiscardedUnlicensed)
+                .put("candidateProvenance", JSONObject()
+                    .put("freshPageCandidates", freshPageCandidates)
+                    .put("rightsApiCandidates", rightsApiCandidates)
+                    .put("cachedCatalogCandidates", cachedCatalogCandidates)
+                    .put("pendingResumeCandidates", pendingResumeCandidates)
+                    .put("distinctSourcePages", sourcePageCandidateCounts.size)
+                    .put("maxCandidatesFromOneSourcePage", sourcePageCandidateCounts.values.maxOrNull() ?: 0)
+                    .put("samples", candidateProvenanceSamples))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
@@ -1063,7 +1288,11 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("latest_report", failureReport.toString()).apply()
         } finally {
             cleanupImageTempFiles()
-            prefs.edit().putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime()).apply()
+            prefs.edit()
+                .putLong("run_finished_elapsed_ms", android.os.SystemClock.elapsedRealtime())
+                .remove("service_deadline_epoch_ms")
+                .remove("service_allow_mobile_data")
+                .apply()
             active = false
             if (runId.isNotBlank()) UnifiedAutonomousTrainingCoordinator.tryFinalizeManual(this, runId)
             wakeLock?.let { if (it.isHeld) it.release() }
@@ -1122,12 +1351,17 @@ internal class AutonomousImageTrainingService : Service() {
     private fun openPublicMediaConnection(url: String, connectTimeout: Int, readTimeout: Int, shouldStop: () -> Boolean = { stopRequested() }): HttpURLConnection {
         if (shouldStop()) throw InterruptedException("Öffentlicher Medienabruf wegen pausiertem Lernlauf abgebrochen.")
         pacePublicRequests(shouldStop)
+        val host = runCatching { java.net.URI(url).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        val requestHeaders = if (host == "www.artic.edu" || host == "artic.edu") {
+            mapOf("AIC-User-Agent" to "ZAIpher AI (https://github.com/mervaagaogluuu-crypto/Zypher-Ai)")
+        } else emptyMap()
         return PublicWebMediaCatalog.openPublicConnection(
             rawUrl = url,
             connectTimeoutMs = connectTimeout,
             readTimeoutMs = readTimeout,
             onConnection = { activeConnection = it },
-            shouldStop = shouldStop
+            shouldStop = shouldStop,
+            requestHeaders = requestHeaders
         )
     }
 
@@ -1184,7 +1418,7 @@ internal class AutonomousImageTrainingService : Service() {
                 throw SkippedImageException("Quelle ist öffentlich nicht abrufbar (HTTP $code).")
             }
             if (code !in 200..299) {
-                val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L)
+                val retryAfter = PublicWebMediaCatalog.retryAfterDelayMs(connection.getHeaderField("Retry-After"))
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
             val contentDisposition = connection.getHeaderField("Content-Disposition").orEmpty()

@@ -74,7 +74,7 @@ checks = {
         and "shouldStop = shouldStop" in research,
     "unknown or restrictive license metadata is retained without gating public discovery":
         "isReusableLicense(" not in catalog
-        and "found.putIfAbsent(item.mediaUrl, item)" in catalog
+        and "found.putIfAbsent(discovered.mediaUrl, discovered)" in catalog
         and "License metadata is retained for provenance but never gates public media discovery." in catalog,
     "crawler respects robots policy and blocks private network targets":
         "isAllowedByRobots(pageUrl, shouldStop)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
@@ -326,7 +326,8 @@ checks["image runtime expiry stops discovery/download, completes the run and que
     and "PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)" in image
     and "retryCurrentCandidateAtDeadline = true" in image
     and 'putString("pending_image_candidates"' in image
-    and 'completionReason == "time_limit_reached" -> "completed"' in image
+    and '.put("completionReason", when { stopRequested() -> "manual_stop"; deadlineReached() -> "time_limit_reached"; else -> "preflight_or_worker_failure" })' in image
+    and '.put("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })' in image
     and 'if (shouldStop()) throw InterruptedException("Bilddownload durch manuellen Abbruch sofort beendet.")' in image
 )
 checks["image failure reports preserve durable parameter diagnostics"] = (

@@ -235,12 +235,27 @@ object VulkanNative {
     external fun computeTest(): String
 }
 
+internal object TaskResumePolicy {
+    fun shouldPlayIntro(hasSavedInstanceState: Boolean, returningToBackgroundTask: Boolean): Boolean =
+        !hasSavedInstanceState && !returningToBackgroundTask
+}
+
 object BenchmarkControl {
     @Volatile var stopRequested: Boolean = false
 }
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    // Disk-heavy status snapshots must never run on the UI thread.
+    private val statusIoExecutor = Executors.newSingleThreadExecutor()
+    private val statusIoRefreshIntervalMs = 5_000L
+    private var activityResumed = false
+    private var statusIoRefreshInFlight = false
+    private var lastStatusIoRefreshAt = 0L
+    private var cachedLearningTotals: TrainingStepLedger.Totals? = null
+    private var cachedTemporaryTrainingStorageSummary = "Temporärer Trainingsspeicher: wird geprüft …"
+    private var cachedImageReportSource: String? = null
+    private var cachedImageReport = JSONObject()
     private var server: RenderNodeServer? = null
     private lateinit var statusText: TextView
     private lateinit var progressText: TextView
@@ -318,6 +333,10 @@ class MainActivity : Activity() {
     private var trainingProgressView: ProgressBar? = null
     private var trainingDetailView: TextView? = null
     private var trainingStorageView: TextView? = null
+    private var temporaryStorageOverviewView: TextView? = null
+    private var temporaryStorageDeleteButton: Button? = null
+    private var cachedTemporaryTrainingFileCount = 0
+    private data class TemporaryTrainingFile(val file: File, val length: Long, val modifiedAt: Long)
     private var trainingStopButtonView: Button? = null
     private data class WorkerDashboardViews(
         val status: TextView,
@@ -346,12 +365,17 @@ class MainActivity : Activity() {
             if (!isFinishing && !isDestroyed &&
                 (state in activeStates || unifiedState in activeStates || imageState in activeStates || researchState in activeStates || trainingStatusPollsRemaining > 0)) {
                 if (trainingStatusPollsRemaining > 0) trainingStatusPollsRemaining--
-                mainHandler.postDelayed(this, 1000L)
+                mainHandler.postDelayed(this, 2500L)
             }
         }
     }
     private val trainingPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        mainHandler.post { refreshOnDeviceStatus() }
+        // Do not refresh hidden views while the Activity is backgrounded.
+        // Coalesce worker writes while visible instead of flooding the main thread.
+        if (activityResumed && !isFinishing && !isDestroyed) {
+            mainHandler.removeCallbacks(statusRefresh)
+            mainHandler.postDelayed(statusRefresh, 650L)
+        }
     }
     private val permissionCode = 47008
     private val benchmarkReceiver = object : android.content.BroadcastReceiver() {
@@ -386,12 +410,24 @@ class MainActivity : Activity() {
     }
 
     private var dashboardReady = false
+    private val taskRestorePrefs by lazy { getSharedPreferences("zypher_task_restore", MODE_PRIVATE) }
+    private val statusRefresh = Runnable {
+        if (dashboardReady && activityResumed && !isFinishing && !isDestroyed) refreshOnDeviceStatus()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Put the animated intro on screen first. Building the large dashboard before
-        // the first frame kept Android's static system splash visible for too long.
-        showZypherIntro()
+        // Android can recreate an existing Recents task without a saved instance
+        // bundle. Remember the task ID when it backgrounds so returning to that
+        // task never replays the intro. A genuinely new task still gets the intro.
+        val returningToBackgroundTask =
+            taskRestorePrefs.getInt("background_task_id", -1) == taskId
+        taskRestorePrefs.edit().remove("background_task_id").apply()
+        if (TaskResumePolicy.shouldPlayIntro(savedInstanceState != null, returningToBackgroundTask)) {
+            showZypherIntro()
+        } else {
+            finishIntroAndBuildDashboard()
+        }
         worker.execute { ResearchEngine.recoverInterruptedReports(this, filesDir) }
         NightRunCoordinator.schedule(this, startIfInWindow = true)
     }
@@ -415,6 +451,7 @@ class MainActivity : Activity() {
             registerReceiver(benchmarkReceiver, filter)
         }
         trainingPrefs.registerOnSharedPreferenceChangeListener(trainingPrefsListener)
+        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         startLocalServer()
         mainHandler.post { requestNightAlarmPermissionIfNeeded() }
         updateDeviceStatus()
@@ -435,8 +472,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
+        taskRestorePrefs.edit().remove("background_task_id").apply()
         NightRunCoordinator.schedule(this, startIfInWindow = true)
         if (!dashboardReady) return
+        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
         refreshOnDeviceStatus()
         val state = trainingPrefs.getString("status", "idle") ?: "idle"
         val unifiedState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE).getString("status", "idle") ?: "idle"
@@ -449,8 +489,21 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        activityResumed = false
         mainHandler.removeCallbacks(trainingStatusPoll)
+        mainHandler.removeCallbacks(statusRefresh)
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Persist only a task that is actually moving to the background. A finished
+        // Activity must not leave a stale marker for a later cold launch.
+        if (isFinishing) {
+            taskRestorePrefs.edit().remove("background_task_id").apply()
+        } else {
+            taskRestorePrefs.edit().putInt("background_task_id", taskId).apply()
+        }
+        super.onStop()
     }
 
     private fun requestNightAlarmPermissionIfNeeded() {
@@ -484,7 +537,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshOnDeviceStatus() {
-        UnifiedAutonomousTrainingCoordinator.reconcileOrphanedRun(this)
+        requestStatusIoSnapshot()
         val unified = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
         val unifiedRunId = unified.getString("run_id", "").orEmpty()
         val unifiedState = unified.getString("status", "idle") ?: "idle"
@@ -498,7 +551,7 @@ class MainActivity : Activity() {
         val imagePrefs = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
         val researchPrefs = getSharedPreferences("zypher_research_runs", MODE_PRIVATE)
         refreshWorkerDashboards(trainingPrefs, imagePrefs, researchPrefs)
-        refreshLifetimeLearningSteps()
+        refreshLifetimeLearningSteps(cachedLearningTotals)
         val isUnifiedRun = unifiedRunId.isNotBlank()
         val state = if (isUnifiedRun) unifiedState else trainingPrefs.getString("status", "idle") ?: "idle"
         val titleText = if (isUnifiedRun) {
@@ -573,7 +626,7 @@ class MainActivity : Activity() {
         } else {
             trainingProgressView?.progress = trainingPrefs.getInt("progress", 0)
             trainingDetailView?.text = trainingPrefs.getString("message", "") ?: ""
-            trainingStorageView?.text = temporaryTrainingStorageSummary()
+            trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
         }
     }
 
@@ -633,8 +686,12 @@ class MainActivity : Activity() {
                 val currentImagePercent = prefs.getInt("current_image_download_percent", -1)
                 val currentImageIndex = prefs.getInt("current_image_index", 0)
                 val currentImageTotal = prefs.getInt("current_image_total", 0)
+                val currentImageTrainingSteps = prefs.getLong("current_image_training_steps", 0L)
+                val currentImageChangedParameters = prefs.getInt("current_image_changed_parameters", 0)
+                val liveOptimizerUpdates = prefs.getLong("live_optimizer_updates", 0L)
+                val liveParameterCount = prefs.getInt("live_parameter_count", 0)
                 val currentImageLine = if (currentImageTitle.isNotBlank()) {
-                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus"
+                    "Aktuelles Bild $currentImageIndex/$currentImageTotal: $currentImageTitle · $currentImageStatus · Schritt $currentImageTrainingSteps · Optimizer-Updates: $liveOptimizerUpdates · Parameter geändert: $currentImageChangedParameters / $liveParameterCount"
                 } else {
                     "Aktuelles Bild: noch keines"
                 }
@@ -664,21 +721,33 @@ class MainActivity : Activity() {
         val researchChangedParameters = fileCount(research, "training_parameters_changed", 0)
         val researchReload = if (research.getBoolean("training_checkpoint_reload_verified", false)) "bestätigt" else "noch offen"
         val videoDetails = "Dateien: $videoFiles\nDatenmenge: ${mb(videoBytes)}\n${cleanupLine(video)}"
-        val imageReport = runCatching { JSONObject(image.getString("latest_report", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        val imageReportSource = image.getString("latest_report", "{}") ?: "{}"
+        if (imageReportSource != cachedImageReportSource) {
+            cachedImageReport = runCatching { JSONObject(imageReportSource) }.getOrElse { JSONObject() }
+            cachedImageReportSource = imageReportSource
+        }
+        val imageReport = cachedImageReport
         val imageItems = imageReport.optJSONArray("items") ?: JSONArray()
-        var imageParameterCount = 0
-        var imageChangedParameters = 0
+        // Item-level legacy keys are snake_case; the durable run report uses
+        // camelCase aggregate fields. Read both so a completed run never collapses
+        // to 0/0 merely because its item payload uses the newer schema.
+        var imageParameterCount = imageReport.optInt("parameterCount", 0)
+        var imageChangedParameters = imageReport.optInt("changedParametersMaxPerImage", 0)
         for (index in 0 until imageItems.length()) {
-            val training = imageItems.optJSONObject(index)?.optJSONObject("training") ?: continue
-            imageParameterCount = maxOf(imageParameterCount, training.optInt("parameter_count", 0))
-            imageChangedParameters = maxOf(imageChangedParameters, training.optInt("changed_parameters", 0))
+            val item = imageItems.optJSONObject(index) ?: continue
+            val training = item.optJSONObject("training") ?: item
+            imageParameterCount = maxOf(imageParameterCount,
+                training.optInt("parameter_count", training.optInt("parameterCount", 0)))
+            imageChangedParameters = maxOf(imageChangedParameters,
+                training.optInt("changed_parameters", training.optInt("changedParameters", 0)))
         }
         val imageRunActive = image.getString("status", "idle") in setOf("starting", "running", "cancelling", "stopping")
         val imageReportMatchesRun = imageReport.optString("runId") == image.getString("run_id", "")
         val imageTrainingSteps = if (imageRunActive) {
             image.getLong("live_training_steps", 0L)
         } else if (imageReportMatchesRun) {
-            imageReport.optLong("trainingSteps", image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L)))
+            imageReport.optLong("trainingStepsDelta",
+                image.getLong("training_steps_delta", imageReport.optLong("trainingSteps", 0L)))
         } else {
             image.getLong("training_steps_delta", image.getLong("live_training_steps", 0L))
         }
@@ -712,8 +781,9 @@ class MainActivity : Activity() {
         }
         val imageDetails = currentImageLine + "\n" +
             "Quellen geprüft: ${image.getInt("images_candidates_found", imageReport.optInt("candidatesFound", 0))}\n" +
-            "Trainingsbeispiele: $imageTrainingExamples · Schritte: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
+            "Trainingsbeispiele: $imageTrainingExamples · Lernschritte dieses Laufs: $imageTrainingSteps · Optimizer-Updates: $imageOptimizerUpdates\n" +
             "Parameter geändert (letztes Bild): $imageLiveChangedParameters / $imageLiveParameterCount · Checkpoint-Reload: $imageCheckpointReload\n" +
+            "Lizenzprüfung offen: ${imageReport.optInt("licenseReviewOpen", 0)} · Trainingsfähig: ${imageReport.optInt("trainingEligibleSources", 0)}\n" +
             "Datenmenge: ${mb(imageBytes)}\n" +
             "Temporär gelöscht: $imageTempFilesDeleted Dateien · ${mb(imageTempBytesFreed)}"
         val researchDetails = "Quellen geprüft: $researchFiles\nTrainingsbeispiele: $researchTrainingExamples · Schritte: $researchTrainingSteps\nParameter geändert: $researchChangedParameters · Checkpoint-Reload: $researchReload\nDatenmenge: ${mb(research.getLong("downloaded_bytes", 0L))}\n${cleanupLine(research)}"
@@ -722,8 +792,37 @@ class MainActivity : Activity() {
         update("research", research, researchDetails)
     }
 
-    private fun refreshLifetimeLearningSteps() {
-        val persisted = TrainingStepLedger.read(filesDir)
+    private fun requestStatusIoSnapshot() {
+        if (!activityResumed || isFinishing || isDestroyed || statusIoRefreshInFlight) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatusIoRefreshAt < statusIoRefreshIntervalMs) return
+        statusIoRefreshInFlight = true
+        lastStatusIoRefreshAt = now
+        statusIoExecutor.execute {
+            val totals = runCatching { TrainingStepLedger.read(filesDir) }.getOrNull()
+            val storageFiles = runCatching { temporaryTrainingStorageFiles() }.getOrElse { emptyList() }
+            val storageSummary = runCatching { temporaryTrainingStorageSummary(storageFiles) }
+                .getOrElse { "Temporärer Trainingsspeicher: Prüfung fehlgeschlagen" }
+            runOnUiThread {
+                statusIoRefreshInFlight = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (totals != null) cachedLearningTotals = totals
+                cachedTemporaryTrainingStorageSummary = storageSummary
+                cachedTemporaryTrainingFileCount = storageFiles.size
+                if (activityResumed) {
+                    refreshLifetimeLearningSteps(cachedLearningTotals)
+                    trainingStorageView?.text = cachedTemporaryTrainingStorageSummary
+                    refreshTemporaryStorageUi()
+                }
+            }
+        }
+    }
+
+    private fun refreshLifetimeLearningSteps(persistedTotals: TrainingStepLedger.Totals?) {
+        val persisted = persistedTotals ?: run {
+            learningStepsView?.text = "Lernschritte: Datenprüfung"
+            return
+        }
         // The image worker publishes the checkpoint's cumulative step count on every optimizer
         // update. Prefer the larger live value while its current image is being trained.
         val imageLiveSteps = getSharedPreferences("zypher_autonomous_image_training", MODE_PRIVATE)
@@ -762,14 +861,116 @@ class MainActivity : Activity() {
         return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
     }
 
-    private fun temporaryTrainingStorageSummary(): String {
-        val tracked = cacheDir.walkTopDown().filter { file ->
-            file.isFile && (file.name.startsWith("zypher_web_") ||
-                file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part"))
+    private fun temporaryTrainingStorageFiles(): List<TemporaryTrainingFile> {
+        val root = runCatching { cacheDir.canonicalFile }.getOrNull() ?: return emptyList()
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        return runCatching {
+            cacheDir.walkTopDown().filter { file ->
+                if (!file.isFile) return@filter false
+                val safePath = runCatching { file.canonicalPath }.getOrNull() ?: return@filter false
+                val insideCache = safePath.startsWith(root.path + File.separator)
+                val recognizedTemporaryName = file.name.startsWith("zypher_web_") ||
+                    file.name.endsWith(".animation.mp4") || file.name.endsWith(".animation.mp4.part")
+                insideCache && recognizedTemporaryName && file.lastModified() in 1L..cutoff
+            }.map { TemporaryTrainingFile(it, it.length(), it.lastModified()) }.toList()
+        }.getOrElse { emptyList() }
+    }
+
+    private fun temporaryTrainingStorageSummary(files: List<TemporaryTrainingFile>): String {
+        val bytes = files.sumOf { it.length }
+        val megabytes = String.format(Locale.GERMANY, "%.2f", bytes / (1024.0 * 1024.0))
+        return "Sicher entbehrliche temporäre Dateien: ${files.size} · $megabytes MB"
+    }
+
+    private fun isAnyTrainingAreaActive(): Boolean {
+        val activeStates = setOf("starting", "running", "cancelling", "stopping")
+        val names = listOf(
+            UnifiedAutonomousTrainingCoordinator.PREFS,
+            "zypher_ondevice_training",
+            "zypher_autonomous_image_training",
+            "zypher_research_runs"
+        )
+        return names.any { name ->
+            getSharedPreferences(name, MODE_PRIVATE).getString("status", "idle") in activeStates
         }
-        val bytes = tracked.sumOf { it.length() }
-        val megabytes = bytes / (1024L * 1024L)
-        return "Temporärer Trainingsspeicher: $megabytes MB belegt · Originalvideos und Zwischenkopien werden nach erfolgreicher Verarbeitung automatisch gelöscht."
+    }
+
+    private fun refreshTemporaryStorageUi() {
+        temporaryStorageOverviewView?.text = cachedTemporaryTrainingStorageSummary
+        temporaryStorageDeleteButton?.isEnabled = cachedTemporaryTrainingFileCount > 0 && !isAnyTrainingAreaActive()
+        temporaryStorageDeleteButton?.alpha =
+            if (temporaryStorageDeleteButton?.isEnabled == true) 1.0f else 0.45f
+    }
+
+    private fun showTemporaryTrainingCleanupConfirmation() {
+        statusIoExecutor.execute {
+            val candidates = temporaryTrainingStorageFiles()
+            val bytes = candidates.sumOf { it.length }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isAnyTrainingAreaActive()) {
+                    Toast.makeText(this, "Löschen ist während eines Trainings gesperrt.", Toast.LENGTH_LONG).show()
+                    refreshTemporaryStorageUi()
+                    return@runOnUiThread
+                }
+                if (candidates.isEmpty()) {
+                    Toast.makeText(this, "Keine sicher entbehrlichen temporären Dateien gefunden.", Toast.LENGTH_SHORT).show()
+                    refreshTemporaryStorageUi()
+                    return@runOnUiThread
+                }
+                val mb = String.format(Locale.GERMANY, "%.2f", bytes / (1024.0 * 1024.0))
+                AlertDialog.Builder(this)
+                    .setTitle("Temporäre Dateien löschen?")
+                    .setMessage(
+                        "Es werden ausschließlich erkannte temporäre Cache-Dateien gelöscht, die seit mindestens 24 Stunden unverändert sind.\n\n" +
+                            "Dateien: ${candidates.size}\nSpeicher: $mb MB\n\n" +
+                            "Modellgewichte, Checkpoints, gelernte Daten, Quellen- und Lizenznachweise sowie Dateien mit unbekanntem Zweck bleiben unangetastet."
+                    )
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Sicher löschen") { _, _ ->
+                        statusIoExecutor.execute {
+                            var deletedCount = 0
+                            var deletedBytes = 0L
+                            if (!isAnyTrainingAreaActive()) {
+                                val root = runCatching { cacheDir.canonicalFile }.getOrNull()
+                                if (root != null) {
+                                    candidates.forEach { candidate ->
+                                        val file = candidate.file
+                                        val safePath = runCatching { file.canonicalPath }.getOrNull()
+                                        val stillRecognized = file.name.startsWith("zypher_web_") ||
+                                            file.name.endsWith(".animation.mp4") ||
+                                            file.name.endsWith(".animation.mp4.part")
+                                        val unchanged = file.isFile && file.length() == candidate.length &&
+                                            file.lastModified() == candidate.modifiedAt
+                                        val insideCache = safePath?.startsWith(root.path + File.separator) == true
+                                        if (stillRecognized && unchanged && insideCache && file.delete()) {
+                                            deletedCount++
+                                            deletedBytes += candidate.length
+                                        }
+                                    }
+                                }
+                            }
+                            val remaining = temporaryTrainingStorageFiles()
+                            val remainingBytes = remaining.sumOf { it.length }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                val freedMb = String.format(Locale.GERMANY, "%.2f", deletedBytes / (1024.0 * 1024.0))
+                                val remainingMb = String.format(Locale.GERMANY, "%.2f", remainingBytes / (1024.0 * 1024.0))
+                                cachedTemporaryTrainingFileCount = remaining.size
+                                cachedTemporaryTrainingStorageSummary =
+                                    "Gelöscht: $deletedCount Dateien · $freedMb MB freigegeben\n" +
+                                        "Verbleibend: ${remaining.size} Dateien · $remainingMb MB"
+                                temporaryStorageOverviewView?.text = cachedTemporaryTrainingStorageSummary
+                                temporaryStorageDeleteButton?.isEnabled = remaining.isNotEmpty() && !isAnyTrainingAreaActive()
+                                Toast.makeText(this, "Speicherprüfung abgeschlossen: $freedMb MB freigegeben.", Toast.LENGTH_LONG).show()
+                                lastStatusIoRefreshAt = 0L
+                                requestStatusIoSnapshot()
+                            }
+                        }
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun beginTrainingStatus(title: String, message: String) {
@@ -969,6 +1170,11 @@ class MainActivity : Activity() {
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 setTextIsSelectable(true)
             }
+            val copyButton = Button(this).apply {
+                text = "Bericht kopieren"
+                isAllCaps = false
+                isEnabled = false
+            }
             val refreshButton = Button(this).apply {
                 text = "Status aktualisieren"
                 isAllCaps = false
@@ -977,6 +1183,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 addView(statusView)
+                addView(copyButton)
                 addView(refreshButton)
             }
             val dialogScroll = ScrollView(this).apply { addView(dialogContent) }
@@ -1031,8 +1238,23 @@ class MainActivity : Activity() {
                         append("\n\nHinweis: Angezeigt werden lokal gespeicherte Trainings- und Hardwaredaten. Ein Vulkan-Gerätefund ist kein GPU-Trainingsnachweis.")
                     }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) statusView.text = summary
+                        if (!isFinishing && !isDestroyed) {
+                            statusView.text = summary
+                            copyButton.isEnabled = summary.isNotBlank()
+                        }
                     }
+                }
+            }
+            copyButton.setOnClickListener {
+                val reportText = statusView.text?.toString().orEmpty()
+                if (reportText.isBlank() || reportText.contains("werden gelesen")) {
+                    Toast.makeText(this, "Der Bericht wird noch geladen.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "ZAIpher Modellstatus und Infrastruktur", reportText
+                    ))
+                    Toast.makeText(this, "Vollständiger Bericht kopiert.", Toast.LENGTH_SHORT).show()
                 }
             }
             refreshButton.setOnClickListener { loadModelInfrastructureStatus() }
@@ -1239,6 +1461,27 @@ class MainActivity : Activity() {
         addTrainingTab("video", "Video lernen")
         trainingContent.addView(trainingTabs)
         trainingContent.addView(trainingTabHost)
+        val temporaryStorageCard = card()
+        temporaryStorageCard.addView(title("Temporärer Trainingsspeicher"))
+        temporaryStorageOverviewView = TextView(this).apply {
+            text = cachedTemporaryTrainingStorageSummary
+            textSize = 13f
+            setTextColor(0xFFD8DCE8.toInt())
+            setPadding(dp(4), dp(6), dp(4), dp(8))
+        }
+        temporaryStorageCard.addView(temporaryStorageOverviewView)
+        temporaryStorageDeleteButton = Button(this).apply {
+            text = "Sicher entbehrliche Dateien manuell löschen"
+            isEnabled = false
+            setOnClickListener { showTemporaryTrainingCleanupConfirmation() }
+        }
+        temporaryStorageCard.addView(temporaryStorageDeleteButton)
+        temporaryStorageCard.addView(TextView(this).apply {
+            text = "Gezählt werden nur bekannte temporäre Cache-Dateien, die seit mindestens 24 Stunden unverändert sind. Das Löschen ist während aktiver Trainings gesperrt."
+            textSize = 11f
+            setTextColor(0xFF9AA3B5.toInt())
+        })
+        trainingContent.addView(temporaryStorageCard)
 
         fun compactLearningReport(label: String, prefsName: String, raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -1345,14 +1588,82 @@ class MainActivity : Activity() {
             }
             val imageNetworkDiagnostics = report.optJSONObject("networkDiagnostics")
                 ?: runCatching { JSONObject(prefs.getString("network_diagnostics", "{}").orEmpty()) }.getOrElse { JSONObject() }
+            val providerStats = report.optJSONObject("searchProviderDiagnostics") ?: JSONObject()
+            val providerSummary = JSONArray().apply {
+                val keys = providerStats.keys()
+                while (keys.hasNext()) {
+                    val provider = keys.next()
+                    val stats = providerStats.optJSONObject(provider) ?: continue
+                    put(provider + ":a" + stats.optInt("attempts", 0) +
+                        "/r" + stats.optInt("results", 0) +
+                        "/ok" + stats.optInt("success", 0) +
+                        "/empty" + stats.optInt("empty", 0) +
+                        "/err" + stats.optInt("error", 0) +
+                        "/to" + stats.optInt("timeout", 0))
+                }
+            }
+            val rightsStats = report.optJSONObject("imageRightsApiDiagnostics") ?: JSONObject()
+            val rightsApiSummary = JSONObject()
+            var rightsSuccess = 0
+            var rightsEmpty = 0
+            var rightsFailed = 0
+            var rightsResults = 0
+            val rightsEndpoints = JSONArray()
+            val rightsLicenseDecisions = JSONObject()
+            val rightsLicenseExamples = JSONArray()
+            val rightsKeys = rightsStats.keys()
+            while (rightsKeys.hasNext()) {
+                val endpoint = rightsKeys.next()
+                val stats = rightsStats.optJSONObject(endpoint) ?: continue
+                val decisions = stats.optJSONObject("licenseDecisionCounts") ?: JSONObject()
+                val decisionKeys = decisions.keys()
+                while (decisionKeys.hasNext()) {
+                    val decision = decisionKeys.next()
+                    rightsLicenseDecisions.put(decision,
+                        rightsLicenseDecisions.optInt(decision, 0) + decisions.optInt(decision, 0))
+                }
+                val examples = stats.optJSONArray("licenseExamples") ?: JSONArray()
+                for (exampleIndex in 0 until examples.length()) {
+                    if (rightsLicenseExamples.length() >= 6) break
+                    examples.optJSONObject(exampleIndex)?.let { rightsLicenseExamples.put(it) }
+                }
+                val endpointStatus = stats.optString("status", "unknown")
+                when (endpointStatus) {
+                    "success" -> rightsSuccess++
+                    "empty" -> rightsEmpty++
+                    "failed" -> rightsFailed++
+                }
+                rightsResults += stats.optInt("resultCount", 0)
+                if (rightsEndpoints.length() < 6) {
+                    val host = runCatching { java.net.URI(endpoint).host }.getOrNull().orEmpty()
+                    rightsEndpoints.put(host + ":" + endpointStatus +
+                        "(" + stats.optInt("resultCount", 0) + ")" +
+                        if (stats.optString("lastError").isNotBlank()) "!" else "")
+                }
+            }
+            rightsApiSummary.put("endpoints", rightsStats.length())
+                .put("success", rightsSuccess).put("empty", rightsEmpty)
+                .put("failed", rightsFailed).put("results", rightsResults)
+                .put("license_decisions", rightsLicenseDecisions)
+                .put("license_examples", rightsLicenseExamples)
+                .put("details", rightsEndpoints)
             val searchDiagnostics = if (isImage) JSONObject()
                 .put("anbieter", report.optString("bootstrapSource", ""))
+                .put("anbieter_statistik", providerSummary)
                 .put("suchanfrage", report.optString("bootstrapQuery", ""))
                 .put("start_urls", report.optInt("bootstrapResultCount", 0))
                 .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
                 .put("bootstrap_fehler", report.optString("bootstrapError", ""))
                 .put("bootstrap_seite", report.optInt("bootstrapPage", -1))
+                .put("seiten_versucht", report.optInt("discoveryPagesAttempted", 0))
                 .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
+                .put("quellenherkunft", report.optJSONObject("candidateProvenance")?.let { provenance -> JSONObject()
+                    .put("frische_seite", provenance.optInt("freshPageCandidates", 0))
+                    .put("rechte_api", provenance.optInt("rightsApiCandidates", 0))
+                    .put("katalog_cache", provenance.optInt("cachedCatalogCandidates", 0))
+                    .put("wiederaufnahme", provenance.optInt("pendingResumeCandidates", 0))
+                    .put("verschiedene_quellseiten", provenance.optInt("distinctSourcePages", 0))
+                } ?: JSONObject())
                 .put("neue_links", report.optInt("discoveryLinksQueued", 0))
                 .put("frontier_offen", report.optInt("discoveryFrontierRemaining", 0))
                 .put("bootstrap_erforderlich", report.optBoolean("discoveryBootstrapRequired", false))
@@ -1402,13 +1713,15 @@ class MainActivity : Activity() {
                 .put("parameter_geaendert", if (isResearch) researchTraining.optInt("changedParameters", prefs.getInt("training_parameters_changed", 0)) else if (isImage) report.optInt("changedParametersMaxPerImage", 0) else 0)
                 .put("loss_vorher", if (isResearch) researchTraining.opt("lossBefore") else if (isImage) report.opt("averageLossBefore") ?: JSONObject.NULL else JSONObject.NULL)
                 .put("loss_nachher", if (isResearch) researchTraining.opt("lossAfter") else if (isImage) report.opt("averageLossAfter") ?: JSONObject.NULL else JSONObject.NULL)
-                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else if (isImage) report.optString("modelSha256", "") else "")
+                .put("checkpoint_sha256", if (isResearch) researchTraining.optString("checkpointSha256", prefs.getString("training_checkpoint_sha256", "") ?: "") else if (isImage) report.optString("checkpointFileSha256After", "") else "")
+                .put("model_state_sha256", if (isImage) report.optString("modelSha256", "") else "")
                 .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else if (isImage) report.optBoolean("checkpointReloadVerified", false) else false)
                 .put("letzter_fehler", (if (isImage) imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }?.optString("error").orEmpty() else lastResearchError).ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
                 .put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
+                    .put("rechte_api", rightsApiSummary)
                     .put("entdeckungsfehler", JSONArray().apply {
                         val allErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
                         for (index in 0 until minOf(allErrors.length(), 2)) put(allErrors.optString(index).take(180))
@@ -1471,10 +1784,38 @@ class MainActivity : Activity() {
                     encoded = compactPayload.toString()
                 }
                 if (encoded.length > 2400) {
-                    // Last-resort compact fallback preserves every core learning metric
-                    // and the 2,400-character copy contract, dropping only verbose diagnostics.
-                    compactPayload.remove("bilddiagnose")
-                    compactPayload.put("suchdiagnose", JSONObject.NULL)
+                    // Preserve actionable discovery and rights diagnostics even when the
+                    // full report exceeds the clipboard contract. Keep only compact counters.
+                    val compactProviders = JSONArray()
+                    for (index in 0 until minOf(providerSummary.length(), 3)) {
+                        compactProviders.put(providerSummary.optString(index).take(72))
+                    }
+                    val compactSearch = JSONObject()
+                        .put("anbieter", report.optString("bootstrapSource").take(48))
+                        .put("anbieter_statistik", compactProviders)
+                        .put("suchvorgaenge", report.optInt("bootstrapHistoryCount", 0))
+                        .put("seiten_versucht", report.optInt("discoveryPagesAttempted", 0))
+                        .put("seiten_abgerufen", report.optInt("discoveryPagesVisited", 0))
+                        .put("quellenherkunft", JSONObject()
+                            .put("frische_seite", report.optJSONObject("candidateProvenance")?.optInt("freshPageCandidates", 0) ?: 0)
+                            .put("rechte_api", report.optJSONObject("candidateProvenance")?.optInt("rightsApiCandidates", 0) ?: 0)
+                            .put("katalog_cache", report.optJSONObject("candidateProvenance")?.optInt("cachedCatalogCandidates", 0) ?: 0)
+                            .put("wiederaufnahme", report.optJSONObject("candidateProvenance")?.optInt("pendingResumeCandidates", 0) ?: 0))
+                        .put("neue_links", report.optInt("discoveryLinksQueued", 0))
+                        .put("fehler_gesamt", report.optInt("discoveryErrorCount", 0))
+                    compactPayload.put("suchdiagnose", compactSearch)
+                    compactPayload.put("bilddiagnose", JSONObject()
+                        .put("rechte_api", JSONObject()
+                            .put("endpoints", rightsStats.length())
+                            .put("success", rightsSuccess)
+                            .put("empty", rightsEmpty)
+                            .put("failed", rightsFailed)
+                            .put("results", rightsResults)
+                            .put("license_decisions", rightsLicenseDecisions)
+                            .put("license_examples", rightsLicenseExamples))
+                        .put("lizenzpruefung_offen", imageLicenseReviewOpen)
+                        .put("trainingsfaehige_quellen", imageTrainingEligibleSources)
+                        .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length())))
                     encoded = compactPayload.toString()
                 }
                 return encoded.take(2400)
@@ -1754,6 +2095,7 @@ class MainActivity : Activity() {
             runVideo = true, runResearch = false, runImages = false)
 
         refreshOnDeviceStatus()
+        refreshTemporaryStorageUi()
         val trainingState = getSharedPreferences(UnifiedAutonomousTrainingCoordinator.PREFS, MODE_PRIVATE)
             .getString("status", "idle") ?: "idle"
         if (trainingState in setOf("starting", "running", "cancelling", "stopping")) startTrainingStatusPolling()
@@ -2084,6 +2426,7 @@ class MainActivity : Activity() {
         try { unregisterReceiver(benchmarkReceiver) } catch (_: IllegalArgumentException) { }
         trainingPrefs.unregisterOnSharedPreferenceChangeListener(trainingPrefsListener)
         mainHandler.removeCallbacks(trainingStatusPoll)
+        statusIoExecutor.shutdownNow()
         server?.stop()
         server = null
         super.onDestroy()

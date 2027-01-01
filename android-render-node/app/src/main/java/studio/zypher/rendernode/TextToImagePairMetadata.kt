@@ -69,10 +69,18 @@ internal object TextToImagePairMetadata {
                 if (licenseRaw.startsWith("https://", true)) licenseRaw else ""
             }
             val licenseName = if (licenseRaw.startsWith("https://", true)) "" else licenseRaw
+            val usageTerms = scalar(item.opt("usageTerms"))
+            val promptLicenseEvidence = listOf(licenseName, licenseUrl, usageTerms)
+                .joinToString(" ").lowercase()
+            // Prompt metadata is a separate training signal. Keep it stricter than
+            // the image catalog: ShareAlike obligations are not accepted for prompt pairs.
+            val shareAlike = promptLicenseEvidence.contains("by-sa") ||
+                promptLicenseEvidence.contains("attribution-sharealike") ||
+                promptLicenseEvidence.contains("attribution share alike")
             val decision = PublicWebMediaCatalog.imageLicenseDecision(
-                licenseName, licenseUrl, "", scalar(item.opt("usageTerms"))
+                licenseName, licenseUrl, "", usageTerms
             )
-            if (!PublicWebMediaCatalog.isImageLicenseApprovedForTraining(decision)) continue
+            if (shareAlike || !PublicWebMediaCatalog.isImageLicenseApprovedForTraining(decision)) continue
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(prompt.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }

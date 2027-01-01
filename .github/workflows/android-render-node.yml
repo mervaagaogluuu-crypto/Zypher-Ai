@@ -364,21 +364,14 @@ jobs:
           test -s "$THEORA_ANDROID_PREFIX/lib/libtheoradec.a"
           test -s "$THEORA_ANDROID_PREFIX/lib/libogg.a"
           echo "THEORA_ANDROID_PREFIX=$THEORA_ANDROID_PREFIX" >> "$GITHUB_ENV"
-      - name: Install pinned Vulkan shader compiler
+      - name: Install Vulkan shader compiler
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y curl xz-utils
-          SDK_VERSION=1.4.341.1
-          mkdir -p "$HOME/vulkan"
-          curl -fL --retry 3 -o "$HOME/vulkan/vulkan_sdk.tar.xz" \
-            "https://sdk.lunarg.com/sdk/download/${SDK_VERSION}/linux/vulkan_sdk.tar.xz"
-          tar -xf "$HOME/vulkan/vulkan_sdk.tar.xz" -C "$HOME/vulkan"
-          source "$HOME/vulkan/${SDK_VERSION}/setup-env.sh"
+          sudo apt-get install -y glslc
           command -v glslc
           glslc --version
-          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
-          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
+          echo "$(dirname "$(command -v glslc)")" >> "$GITHUB_PATH"
       - name: Integrate the verified Training Extension AAR into the Android app
         uses: actions/download-artifact@v4
         with:
