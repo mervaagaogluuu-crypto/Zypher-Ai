@@ -62,7 +62,8 @@ internal object PublicWebMediaCatalog {
         val licenseUrl: String,
         val copyrighted: String,
         val mediaUrl: String,
-        val mime: String
+        val mime: String,
+        val discoveryOrigin: String = "fresh_page"
     )
 
     internal data class GitHubRepositoryLicenseEvidence(
@@ -1587,6 +1588,75 @@ internal object PublicWebMediaCatalog {
     internal fun isTrainingImageResolution(width: Int, height: Int): Boolean =
         width >= 256 && height >= 256
 
+    /** A single source page may contribute only a small, bounded set of unique image assets. */
+    internal const val MAX_IMAGE_ASSETS_PER_SOURCE_PAGE = 4
+
+    /**
+     * Normalize responsive/optimized file variants to one asset family.
+     * Examples such as cover.jpg, cover-128w.webp and cover-480w.webp share a key.
+     * Only known presentation parameters are discarded; identity-bearing query
+     * parameters remain part of the key.
+     */
+    internal fun imageVariantFamilyKey(rawUrl: String): String {
+        val normalized = normalizePublicUrl(rawUrl) ?: return rawUrl.substringBefore('#')
+        val uri = runCatching { URI(normalized) }.getOrNull() ?: return normalized
+        var path = uri.rawPath.orEmpty().replace(Regex("(?i)/_optimized/"), "/")
+        val filename = path.substringAfterLast('/')
+        val extension = filename.substringAfterLast('.', "")
+        val stem = if (extension.isNotBlank()) filename.removeSuffix(".$extension") else filename
+        val familyStem = stem.replace(
+            Regex("(?i)(?:[-_](?:[0-9]{2,5}w|[0-9]{2,5}x[0-9]{2,5}))$"), ""
+        )
+        path = path.substringBeforeLast('/', "") + "/" + familyStem
+        val presentationParams = setOf("w", "width", "h", "height", "resize", "fit", "quality", "q", "format", "fm", "auto", "dpr", "crop")
+        val stableQuery = uri.rawQuery.orEmpty().split('&').filter { part ->
+            part.isNotBlank() && part.substringBefore('=').lowercase(Locale.ROOT) !in presentationParams
+        }.sorted().joinToString("&")
+        return uri.host.lowercase(Locale.ROOT) + path + if (stableQuery.isBlank()) "" else "?$stableQuery"
+    }
+
+    /** Prefer explicitly licensed variants, then the original/full-size asset over resized derivatives. */
+    internal fun imageVariantPreference(media: PageMedia): Long {
+        val decision = imageLicenseDecision(media.license, media.licenseUrl, media.copyrighted, "")
+        val rightsRank = when (decision) {
+            "permissive_metadata" -> 3L
+            "review_open" -> 2L
+            else -> 1L
+        }
+        val uri = runCatching { URI(media.mediaUrl) }.getOrNull()
+        val filename = uri?.rawPath.orEmpty().substringAfterLast('/')
+        val width = Regex("(?i)(?:[-_]([0-9]{2,5})w|[-_]([0-9]{2,5})x[0-9]{2,5})(?=\\.[^.]+$)")
+            .find(filename)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.toLongOrNull()
+            ?: 100_000L // no size suffix generally denotes the original asset
+        return rightsRank * 1_000_000L + width.coerceIn(0L, 999_999L)
+    }
+
+    /** Collapse responsive variants and limit any one page to four unique assets per discovery batch. */
+    internal fun deduplicateImageVariants(
+        items: List<PageMedia>,
+        maxPerSourcePage: Int = MAX_IMAGE_ASSETS_PER_SOURCE_PAGE
+    ): List<PageMedia> {
+        val byFamily = linkedMapOf<String, PageMedia>()
+        for (item in items) {
+            val key = imageVariantFamilyKey(item.mediaUrl)
+            val previous = byFamily[key]
+            if (previous == null || imageVariantPreference(item) > imageVariantPreference(previous)) {
+                byFamily[key] = item
+            }
+        }
+        val pageCounts = linkedMapOf<String, Int>()
+        return byFamily.values.filter { item ->
+            val page = normalizePublicUrl(item.pageUrl)?.substringBefore('#')
+                ?: item.pageUrl.substringBefore('#')
+            val count = pageCounts[page] ?: 0
+            if (count >= maxPerSourcePage.coerceAtLeast(1)) false
+            else {
+                pageCounts[page] = count + 1
+                true
+            }
+        }
+    }
+
     /** Bound one image-discovery batch without silently reducing a 24-candidate request to one page. */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
         maxCandidates.coerceIn(1, 12)
@@ -1635,7 +1705,8 @@ internal object PublicWebMediaCatalog {
                     false
                 } else true
             }
-            .distinctBy { it.mediaUrl }
+            .toList()
+            .let(::deduplicateImageVariants)
             .take(maxCandidates.coerceAtLeast(1))
             .map(::toImagePage)
             .toList()
@@ -1862,7 +1933,7 @@ internal object PublicWebMediaCatalog {
                     }
                     continue
                 }
-                found[media.mediaUrl] = media
+                found[media.mediaUrl] = media.copy(discoveryOrigin = "cached_catalog")
             }
         }
         var linksQueued = 0
@@ -1952,6 +2023,7 @@ internal object PublicWebMediaCatalog {
                         // URL entry; putIfAbsent would preserve the stale blank-license copy.
                         val previous = found[item.mediaUrl]
                         val authoritative = mergeRightsFirstApiCandidate(previous, item)
+                            .copy(discoveryOrigin = "rights_api")
                         found[item.mediaUrl] = authoritative
                         fresh.putIfAbsent(item.mediaUrl, authoritative)
                         rightsFirstFresh[item.mediaUrl] = authoritative
@@ -1981,8 +2053,9 @@ internal object PublicWebMediaCatalog {
                 // License metadata is retained for provenance but never gates public media discovery.
                 // Training eligibility is decided later, per exact media asset, before download and learning.
                 for (item in pageItems) {
-                    if (found.putIfAbsent(item.mediaUrl, item) == null) {
-                        fresh.putIfAbsent(item.mediaUrl, item)
+                    val discovered = item.copy(discoveryOrigin = "fresh_page")
+                    if (found.putIfAbsent(discovered.mediaUrl, discovered) == null) {
+                        fresh.putIfAbsent(discovered.mediaUrl, discovered)
                         newCandidatesAdded++
                     }
                 }
@@ -2055,7 +2128,10 @@ internal object PublicWebMediaCatalog {
         }
         writeAtomic(frontierFile, JSONArray().apply { remaining.forEach { put(it) } }.toString())
         writeAtomic(stateFile, JSONArray().apply { visited.forEach { put(it) } }.toString())
-        writeAtomic(catalogFile, JSONArray().apply { found.values.forEach { put(toJson(it)) } }.toString(2))
+        val catalogItems = if (mediaKind == "image") {
+            deduplicateImageVariants(found.values.toList())
+        } else found.values.toList()
+        writeAtomic(catalogFile, JSONArray().apply { catalogItems.forEach { put(toJson(it)) } }.toString(2))
         // Do not drain a legacy catalog full of unknown-license search hits while
         // eligible official rights registries are still waiting in the frontier.
         // Return only results from the current API page until the rights-first wave
@@ -2070,7 +2146,8 @@ internal object PublicWebMediaCatalog {
             cachedCandidates = found.values.filterNot { it.mediaUrl in fresh },
             deferLegacy = deferLegacyImageCatalog
         )
-        return CrawlResult(orderedItems, pagesVisited, linksQueued, remaining.size,
+        val deduplicatedItems = if (mediaKind == "image") deduplicateImageVariants(orderedItems) else orderedItems
+        return CrawlResult(deduplicatedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
             policySkips.distinct(), mediaTypeSkips.distinct())
     }
@@ -2407,6 +2484,7 @@ internal object PublicWebMediaCatalog {
             .put("pageid", positiveId(item.mediaUrl))
             .put("title", item.title.ifBlank { item.mediaUrl.substringAfterLast('/') })
             .put("sourcePage", item.pageUrl)
+            .put("discoveryOrigin", item.discoveryOrigin)
             .put("imageinfo", JSONArray().put(info))
     }
 
@@ -2414,6 +2492,7 @@ internal object PublicWebMediaCatalog {
         .put("pageUrl", item.pageUrl).put("title", item.title).put("creator", item.creator)
         .put("license", item.license).put("licenseUrl", item.licenseUrl)
         .put("copyrighted", item.copyrighted).put("mediaUrl", item.mediaUrl).put("mime", item.mime)
+        .put("discoveryOrigin", item.discoveryOrigin)
 
     private fun fromJson(json: JSONObject): PageMedia? = runCatching {
         PageMedia(json.getString("pageUrl"), json.optString("title"), json.optString("creator"),
