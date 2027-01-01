@@ -1753,9 +1753,7 @@ internal object PublicWebMediaCatalog {
             // A rights API can now provide stronger, item-level license evidence
             // than the earlier page/search attempt. Reconsider that URL only when the
             // exact API metadata passes the same fail-closed training license gate.
-            val rightsApiLicenseApproved = isRightsApi && isImageLicenseApprovedForTraining(
-                imageLicenseDecision(item.license, item.licenseUrl, item.copyrighted, "")
-            )
+            val rightsApiLicenseApproved = shouldReconsiderPreviouslyAttemptedImage(item)
             if (item.mediaUrl in excludedMediaUrls && !rightsApiLicenseApproved) {
                 if (isRightsApi) rightsApiExcludedAlreadyAttempted++
                 continue
