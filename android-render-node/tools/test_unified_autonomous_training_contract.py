@@ -172,13 +172,17 @@ def main() -> None:
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
     assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
-    # License metadata is provenance only, never a discovery or ingestion gate.
+    # General page metadata remains provenance only. A narrow exception allows a
+    # rights-API candidate through the prior-seen URL gate only after the exact
+    # asset license has passed the existing fail-closed training license check.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
-        'if (!imageUrl.startsWith("https://") || imageUrl in seen)',
+        'val previouslySeenWithoutNewRights = imageUrl in seen',
+        'page.optString("discoveryOrigin") != "rights_api"',
+        'if (!imageUrl.startsWith("https://") || previouslySeenWithoutNewRights)',
         '.put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())',
         '.put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())',
-    ), "public image metadata remains optional provenance")
+    ), "image metadata provenance and narrowly scoped rights-API retry")
     for obsolete_license_gate in (
         "publicDomainVerified",
         "licenseNeedsAttribution",
