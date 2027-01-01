@@ -306,8 +306,11 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return !stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline
             }
-            while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline &&
-                UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") > 0L) {
+            while (PublicWebMediaCatalog.shouldContinueImageDiscovery(
+                    stopRequested(),
+                    deadlineReached(),
+                    UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image")
+                )) {
                 if (candidates.isEmpty()) {
                     if (discovery.bootstrapRequired) {
                         // Wait only when no eligible source page remains. A rate-limited
@@ -897,6 +900,13 @@ internal class AutonomousImageTrainingService : Service() {
                     pendingForNextRun.forEach { put(it) }
                 }.toString()).apply()
                 candidates = emptyList()
+                // The worker must keep discovering until the configured run deadline.
+                // An empty batch is a retry condition, not a successful completion.
+                if (currentCandidates.isEmpty() && discovery.pagesVisited == 0 &&
+                    discovery.linksQueued == 0 && !discovery.bootstrapRequired) {
+                    if (!waitForDiscoveryRetry(1_000L)) break
+                }
+                continue
             }
             prefs.edit().putStringSet("seen_image_urls", seen).putStringSet("seen_image_sha256", seenHashes)
                 .putInt("images_processed", processed).putInt("images_skipped", skipped).putInt("images_failed", failures)
