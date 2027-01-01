@@ -325,6 +325,10 @@ def main() -> None:
         'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
         '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
         'image.getInt("current_image_download_percent", -1)',
+        '"quellen_bilanziert"',
+        '"nicht_begonnen"',
+        '"nicht_klassifiziert"',
+        'report.optInt("unclassifiedCandidateCount", 0)',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",
