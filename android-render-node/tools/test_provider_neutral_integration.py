@@ -326,7 +326,8 @@ checks["image runtime expiry stops discovery/download, completes the run and que
     and "PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)" in image
     and "retryCurrentCandidateAtDeadline = true" in image
     and 'putString("pending_image_candidates"' in image
-    and 'completionReason == "time_limit_reached" -> "completed"' in image
+    and '.put("completionReason", when { stopRequested() -> "manual_stop"; deadlineReached() -> "time_limit_reached"; else -> "preflight_or_worker_failure" })' in image
+    and '.put("status", when { stopRequested() -> "stopped_partial"; deadlineReached() -> "completed"; else -> "failed" })' in image
     and 'if (shouldStop()) throw InterruptedException("Bilddownload durch manuellen Abbruch sofort beendet.")' in image
 )
 checks["image failure reports preserve durable parameter diagnostics"] = (
