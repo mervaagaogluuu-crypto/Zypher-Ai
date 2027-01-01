@@ -344,6 +344,12 @@ internal object PublicWebMediaCatalog {
             ))) apiCandidate
         else existing ?: apiCandidate
 
+    /** Reconsider only rights-API candidates whose exact asset metadata is approved. */
+    internal fun shouldReconsiderPreviouslyAttemptedImage(item: PageMedia): Boolean =
+        item.discoveryOrigin == "rights_api" && isImageLicenseApprovedForTraining(
+            imageLicenseDecision(item.license, item.licenseUrl, item.copyrighted, "")
+        )
+
     /** Documentation pages are not image-search result pages. */
     internal fun isOpenverseDocumentationPage(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
@@ -1744,7 +1750,13 @@ internal object PublicWebMediaCatalog {
         for (item in crawl.items) {
             val isRightsApi = item.discoveryOrigin == "rights_api"
             if (shouldStop()) continue
-            if (item.mediaUrl in excludedMediaUrls) {
+            // A rights API can now provide stronger, item-level license evidence
+            // than the earlier page/search attempt. Reconsider that URL only when the
+            // exact API metadata passes the same fail-closed training license gate.
+            val rightsApiLicenseApproved = isRightsApi && isImageLicenseApprovedForTraining(
+                imageLicenseDecision(item.license, item.licenseUrl, item.copyrighted, "")
+            )
+            if (item.mediaUrl in excludedMediaUrls && !rightsApiLicenseApproved) {
                 if (isRightsApi) rightsApiExcludedAlreadyAttempted++
                 continue
             }
