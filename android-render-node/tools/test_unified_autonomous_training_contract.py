@@ -172,17 +172,20 @@ def main() -> None:
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
     assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
-    # General page metadata remains provenance only. A narrow exception allows a
-    # rights-API candidate through the prior-seen URL gate only after the exact
-    # asset license has passed the existing fail-closed training license check.
+    # General page metadata remains provenance only. URL suppression is based on
+    # explicit learned/duplicate/terminal state, not the ambiguous legacy seen set.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
-        'val previouslySeenWithoutNewRights = imageUrl in seen',
-        'page.optString("discoveryOrigin") != "rights_api"',
-        'if (!imageUrl.startsWith("https://") || previouslySeenWithoutNewRights)',
+        'val learnedImageUrls = prefs.getStringSet("learned_image_urls", emptySet())',
+        'val duplicateImageUrls = prefs.getStringSet("duplicate_image_urls", emptySet())',
+        'val terminalImageUrls = prefs.getStringSet("terminal_image_urls", emptySet())',
+        'val alreadyHandled = PublicWebMediaCatalog.isImageUrlAlreadyHandled(',
+        'imageUrl, learnedImageUrls, duplicateImageUrls, terminalImageUrls',
+        'if (!imageUrl.startsWith("https://") || alreadyHandled)',
+        'candidate.put("resumedFromPreviousRun", true)',
         '.put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())',
         '.put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())',
-    ), "image metadata provenance and narrowly scoped rights-API retry")
+    ), "image URL state, retry eligibility and provenance-preserving resume")
     for obsolete_license_gate in (
         "publicDomainVerified",
         "licenseNeedsAttribution",
@@ -199,6 +202,9 @@ def main() -> None:
         "pageBudget = imageDiscoveryPageBudget(maxCandidates),",
         'mediaKind = "image", shouldStop = shouldStop)',
         'internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int',
+        'mergeResumedAndDiscoveredImageCandidates(',
+        'shouldRefreshImageBootstrap(',
+        'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }',
         '.take(maxCandidates.coerceAtLeast(1))',
         'item.mediaUrl in excludedMediaUrls',
         'onRejected: (String, String) -> Unit',
