@@ -956,6 +956,22 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun arxivArticleLicenseIsRetainedAsProvenanceButDoesNotClearFigures() {
+        val page = "https://arxiv.org/html/2502.11477v1"
+        val html = """<header><a>License: CC BY 4.0</a></header><figure><img src="figures/main.jpg"></figure>"""
+        val evidence = PublicWebMediaCatalog.extractArxivArticleLicenseEvidence(page, html)
+        assertEquals("CC BY 4.0", evidence.name)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", evidence.url)
+        val inheritedLabel = evidence.name + " (article-level only; figure rights unverified)"
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            inheritedLabel, "", "", ""))
+        assertTrue(PublicWebMediaCatalog.extractArxivArticleLicenseEvidence(
+            "https://example.org/html/2502.11477v1", html).name.isBlank())
+        assertTrue(PublicWebMediaCatalog.extractArxivArticleLicenseEvidence(
+            page, """<header>License: CC BY-NC 4.0</header>""").name.isBlank())
+    }
+
+    @Test
     fun licenseLinkParserRecognizesAnchorAndLinkElements() {
         assertEquals(
             "https://creativecommons.org/licenses/by/4.0/",
