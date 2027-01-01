@@ -58,7 +58,7 @@ def main() -> None:
     require(IMAGE, (
         "PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,",
         "shouldStop = { stopRequested() }",
-        "while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline",
+        "while (PublicWebMediaCatalog.shouldContinueImageDiscovery(",
         "attemptedUrls",
         "candidates = emptyList()",
         "LicenseShortName",
