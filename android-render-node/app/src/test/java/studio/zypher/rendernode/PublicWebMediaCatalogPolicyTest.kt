@@ -128,6 +128,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageCatalogRoundTripPreservesDiscoveryOriginAndLegacyEntriesAreCached() {
+        val rightsApi = PublicWebMediaCatalog.PageMedia(
+            "https://api.example.org/record/1", "Open image", "Creator",
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
+            "False", "https://cdn.example.org/open.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val restored = PublicWebMediaCatalog.fromJson(PublicWebMediaCatalog.toJson(rightsApi))
+        assertEquals("rights_api", restored?.discoveryOrigin)
+
+        val legacy = PublicWebMediaCatalog.toJson(rightsApi).apply { remove("discoveryOrigin") }
+        assertEquals("cached_catalog", PublicWebMediaCatalog.fromJson(legacy)?.discoveryOrigin)
+    }
+
+    @Test
     fun canonicalImageRightsSurviveTheCommonImagePageAdapter() {
         val media = PublicWebMediaCatalog.PageMedia(
             "https://source.example.org/open-art", "Open art", "Example Artist",
