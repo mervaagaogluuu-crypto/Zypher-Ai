@@ -91,9 +91,9 @@ checks = {
     "all three workers disconnect active web requests immediately on stop": all(x in IMAGE + VIDEO + RESEARCH_SERVICE for x in (
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
-        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'while (processed + skipped + failures < sourceBudget && PublicWebMediaCatalog.shouldContinueImageDiscovery(',
         'deadlineReached()',
-        'discoverImages(filesDir, maxCandidates = 24,', 'excludedMediaUrls = attemptedUrls',
+        'discoverImages(filesDir, maxCandidates = 48,', 'excludedMediaUrls = attemptedUrls',
         'attemptedUrls', 'candidates = emptyList()'))
         and "internal fun shouldContinueImageDiscovery(" in CATALOG,
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
@@ -162,7 +162,7 @@ checks = {
         "fun waitForDiscoveryRetry(delayMs: Long): Boolean",
         "if (!waitForDiscoveryRetry(5_000L)) break",
         "if (candidates.isEmpty() && discovery.bootstrapRequired)",
-        "while (PublicWebMediaCatalog.shouldContinueImageDiscovery(",
+        "while (processed + skipped + failures < sourceBudget && PublicWebMediaCatalog.shouldContinueImageDiscovery(",
         "deadlineReached()",
     )) and "if (discovery.bootstrapRequired) break" not in IMAGE,
     "image filtered media types are preserved in run diagnostics": all(x in IMAGE for x in (
@@ -177,9 +177,10 @@ checks = {
         "max = 355",
         "selectedMinutes.toLong() * 60_000L",
         '"laufzeit_ziel_sekunden"',
-    )) and all(x in NIGHT for x in (
-        "requestedDurationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
-        "durationMs = duration",
+    )) and all(x in COORDINATOR for x in (
+        "val safeDuration = durationMs.coerceIn(5L * 60_000L, 6L * 60L * 60L * 1000L)",
+        '.putLong("run_duration_ms", safeDuration)',
+        '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
     )) and all(x in COORDINATOR for x in (
         'putLong("run_duration_ms", safeDuration)',
         '.putExtra(AutonomousImageTrainingService.EXTRA_DURATION_MS, safeDuration)',
