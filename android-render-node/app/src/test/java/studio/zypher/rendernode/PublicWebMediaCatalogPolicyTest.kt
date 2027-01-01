@@ -16,6 +16,15 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun imageDiscoveryTargetScalesAtTwelveCandidatesPerMinute() {
+        assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
+        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L))
+        assertEquals(180, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(15L * 60_000L))
+        assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
+        assertEquals(4_320, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
+    }
+
+    @Test
     fun githubRepositoryLicenseMetadataIsCapturedWithoutGrantingAssetClearance() {
         val imageUrl = "https://github.com/zhang-haojie/LetsTalk/blob/main/assets/teaser_tmm.png?raw=true"
         assertEquals("zhang-haojie" to "LetsTalk",
