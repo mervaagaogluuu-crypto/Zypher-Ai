@@ -48,8 +48,13 @@ checks = {
     "temporary provider throttling does not end the run": all(x in CATALOG for x in (
         "val retryAt = providers.minOfOrNull", "Thread.sleep(pause)", "rateLimited = true",
         "continue")),
-    "crawler continues other hosts after an isolated 429 or 503": "rateLimited = true" in CATALOG
-        and "continue" in CATALOG[CATALOG.index("rateLimited = true"):CATALOG.index("rateLimited = true") + 300],
+    "crawler cools down an isolated 429 or 503 and continues the frontier": (
+        "if (isRateLimitedResponse)" in CATALOG
+        and "rateLimited = true" in CATALOG
+        and "rateLimitedPages.put(pageUrl, System.currentTimeMillis() + cooldownMs)" in CATALOG
+        and "continue" in CATALOG[CATALOG.index("if (isRateLimitedResponse)"):CATALOG.index("if (isRateLimitedResponse)") + 1_000]
+        and "prioritizeAfterRateLimit(frontier.filter { it !in visited }" in CATALOG
+    ),
     "image and video workers handle temporary source throttling without ending the run": (
         "if (discovery.bootstrapRequired)" in IMAGE
         and "if (discovery.rateLimited)" not in IMAGE
@@ -87,7 +92,7 @@ checks = {
         "PublicWebMediaCatalog.cancelActiveRequests()",)),
     "image learning keeps discovering until stop or deadline": all(x in IMAGE for x in (
         'while (!stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline',
-        'discoverImages(filesDir, maxCandidates = 4,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
+        'discoverImages(filesDir, maxCandidates = 24,', 'excludedMediaUrls = attemptedUrls', 'attemptedUrls', 'candidates = emptyList()')),
     "image download drains the active file on runtime expiry and checks cancellation before the next image": (
         'val download = if (localImagePath != null)' in IMAGE and 'else downloadImage(' in IMAGE
         and 'shouldStop = { stopRequested() || deadlineReached() }' in IMAGE
