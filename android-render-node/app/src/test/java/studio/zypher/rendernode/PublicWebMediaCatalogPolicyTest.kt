@@ -748,7 +748,7 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun structuredImageMetadataUsesThumbnailAndExplicitLicense() {
+    fun structuredImageMetadataDoesNotPromoteThumbnailToOriginalAsset() {
         val html = """
             <script type="application/ld+json">
             {"@type":"ImageObject","name":"Open image",
@@ -758,10 +758,7 @@ class PublicWebMediaCatalogPolicyTest {
             </script>
         """.trimIndent()
         val media = PublicWebMediaCatalog.extractStructuredMedia(html, "image")
-        assertEquals(1, media.size)
-        assertEquals("https://cdn.example.org/open-image.jpg", media.single().mediaUrl)
-        assertEquals("CC0 1.0", media.single().license)
-        assertEquals("https://creativecommons.org/publicdomain/zero/1.0", media.single().licenseUrl)
+        assertTrue(media.isEmpty())
     }
 
     @Test
