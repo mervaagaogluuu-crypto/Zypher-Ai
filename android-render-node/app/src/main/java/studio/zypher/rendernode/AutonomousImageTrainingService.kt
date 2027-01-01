@@ -258,6 +258,7 @@ internal class AutonomousImageTrainingService : Service() {
             // Rights-API diagnostics are run-scoped. Old cached results must not make
             // a new run look as if it queried the registries when it did not.
             PublicWebMediaCatalog.resetImageRightsApiDiagnostics(filesDir)
+            PublicWebMediaCatalog.prepareImageRightsApisForRun(filesDir)
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
             fun imageCandidateKey(page: JSONObject): String {
