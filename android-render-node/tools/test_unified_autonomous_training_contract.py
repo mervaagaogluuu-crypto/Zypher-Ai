@@ -186,7 +186,7 @@ def main() -> None:
         'fun discoverImages(',
         'maxCandidates: Int = 1',
         'pageBudget = imageDiscoveryPageBudget(maxCandidates), mediaKind = "image"',
-        'internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int',,
+        'internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int',
         '.take(maxCandidates.coerceAtLeast(1))',
         'item.mediaUrl in excludedMediaUrls',
         'onRejected: (String, String) -> Unit',
