@@ -40,7 +40,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun rightsFirstApiPolicyVersionForcesARecheckOfPreviouslyVisitedEndpoints() {
-        assertEquals(7, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
+        assertEquals(8, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
         assertTrue(PublicWebMediaCatalog.isImageRightsApiSearchUrl(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&prop=imageinfo&iiprop=extmetadata"))
         assertFalse(PublicWebMediaCatalog.isImageRightsApiSearchUrl("https://example.org/image.jpg"))
