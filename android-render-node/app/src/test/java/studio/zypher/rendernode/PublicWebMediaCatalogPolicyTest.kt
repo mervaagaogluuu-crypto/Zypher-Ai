@@ -40,7 +40,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun rightsFirstApiPolicyVersionForcesARecheckOfPreviouslyVisitedEndpoints() {
-        assertEquals(5, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
+        assertEquals(6, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
         assertTrue(PublicWebMediaCatalog.isImageRightsApiSearchUrl(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&prop=imageinfo&iiprop=extmetadata"))
         assertFalse(PublicWebMediaCatalog.isImageRightsApiSearchUrl("https://example.org/image.jpg"))
@@ -125,6 +125,47 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals("image/jpeg", media.single().mime)
         assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
             media.single().license, media.single().licenseUrl, media.single().copyrighted, ""))
+    }
+
+    @Test
+    fun canonicalImageRightsSurviveTheCommonImagePageAdapter() {
+        val media = PublicWebMediaCatalog.PageMedia(
+            "https://source.example.org/open-art", "Open art", "Example Artist",
+            "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/",
+            "False", "https://cdn.example.org/open-art.jpg", "image/jpeg"
+        )
+        val page = PublicWebMediaCatalog.toImagePage(media)
+        val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
+        assertNotNull(info)
+        assertEquals("CC BY 4.0", info?.optString("license"))
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", info?.optString("licenseUrl"))
+        assertEquals("CC BY 4.0", info?.optJSONObject("extmetadata")
+            ?.optJSONObject("LicenseShortName")?.optString("value"))
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            info?.optString("license").orEmpty(), info?.optString("licenseUrl").orEmpty(), "False", ""))
+    }
+
+    @Test
+    fun licenseUrlMustUseTheCanonicalCreativeCommonsHostAndDeedPath() {
+        assertEquals("permissive_metadata", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://attacker.example/creativecommons.org/licenses/by/4.0/", "", ""))
+        assertEquals("review_open", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://creativecommons.org.evil.example/licenses/by/4.0/", "", ""))
+        assertEquals("explicitly_restricted", PublicWebMediaCatalog.imageLicenseDecision(
+            "", "https://creativecommons.org/licenses/by-nc/4.0/", "", ""))
+    }
+
+    @Test
+    fun tenAdditionalSearchProvidersAreRegisteredWithoutDuplicateIds() {
+        val ids = PublicWebMediaCatalog.defaultSearchProviderIds()
+        assertEquals(20, ids.size)
+        assertEquals(ids.size, ids.distinct().size)
+        listOf(
+            "baidu-html", "naver-html", "seznam-html", "sogou-html", "so360-html",
+            "shenma-html", "swisscows-html", "yep-html", "metager-html", "marginalia-html"
+        ).forEach { assertTrue("Missing provider: $it", it in ids) }
     }
 
     @Test
