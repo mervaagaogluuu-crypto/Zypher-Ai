@@ -50,7 +50,14 @@ internal object PublicWebMediaCatalog {
         val bootstrapPage: Int = -1,
         val policySkips: List<String> = emptyList(),
         val mediaTypeSkips: List<String> = emptyList(),
-        val pagesAttempted: Int = 0
+        val pagesAttempted: Int = 0,
+        val rightsApiResultsParsed: Int = 0,
+        val rightsApiPermissiveResults: Int = 0,
+        val rightsApiExcludedAlreadyAttempted: Int = 0,
+        val rightsApiExcludedRobots: Int = 0,
+        val rightsApiEligibleBeforeLimit: Int = 0,
+        val rightsApiReturnedToService: Int = 0,
+        val rightsApiDroppedByBatchLimit: Int = 0
     )
 
     internal data class BootstrapResult(val urls: List<String>, val source: String, val page: Int, val error: String = "", val query: String = "", val resultCount: Int = 0)
@@ -103,7 +110,9 @@ internal object PublicWebMediaCatalog {
         val bootstrapPage: Int = -1,
         val policySkips: List<String> = emptyList(),
         val mediaTypeSkips: List<String> = emptyList(),
-        val pagesAttempted: Int = 0
+        val pagesAttempted: Int = 0,
+        val rightsApiResultsParsed: Int = 0,
+        val rightsApiPermissiveResults: Int = 0
     )
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
@@ -1704,29 +1713,42 @@ internal object PublicWebMediaCatalog {
             }
         }
         val rejectedByRobots = mutableListOf<String>()
-        val candidates = crawl.items.asSequence()
-            .filter { item ->
-                if (shouldStop() || item.mediaUrl in excludedMediaUrls ||
-                    item.mediaUrl in permanentlyRobotsDenied ||
-                    isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
-                    item.mime.startsWith("video/", ignoreCase = true)) false
-                else if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
-                    permanentlyRobotsDenied.add(item.mediaUrl)
-                    writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
-                    if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
-                    false
-                } else true
+        var rightsApiExcludedAlreadyAttempted = 0
+        var rightsApiExcludedRobots = 0
+        val acceptedBeforeLimit = mutableListOf<PageMedia>()
+        for (item in crawl.items) {
+            val isRightsApi = item.discoveryOrigin == "rights_api"
+            if (shouldStop()) continue
+            if (item.mediaUrl in excludedMediaUrls) {
+                if (isRightsApi) rightsApiExcludedAlreadyAttempted++
+                continue
             }
-            .toList()
-            .let { deduplicateImageVariants(it) }
-            .take(maxCandidates.coerceAtLeast(1))
-            .map(::toImagePage)
-            .toList()
+            if (item.mediaUrl in permanentlyRobotsDenied ||
+                isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
+                item.mime.startsWith("video/", ignoreCase = true)) continue
+            if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+                if (isRightsApi) rightsApiExcludedRobots++
+                permanentlyRobotsDenied.add(item.mediaUrl)
+                writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
+                if (rejectedByRobots.size < 100) rejectedByRobots += "${item.mediaUrl}: robots.txt verbietet den Medienabruf"
+                continue
+            }
+            acceptedBeforeLimit += item
+        }
+        val deduplicatedAccepted = deduplicateImageVariants(acceptedBeforeLimit)
+        val rightsApiEligibleBeforeLimit = deduplicatedAccepted.count { it.discoveryOrigin == "rights_api" }
+        val limited = deduplicatedAccepted.take(maxCandidates.coerceAtLeast(1))
+        val rightsApiReturnedToService = limited.count { it.discoveryOrigin == "rights_api" }
+        val rightsApiDroppedByBatchLimit = (rightsApiEligibleBeforeLimit - rightsApiReturnedToService).coerceAtLeast(0)
+        val candidates = limited.map(::toImagePage)
         val discoveryErrors = crawl.errors.distinct().take(100)
         val policySkips = (crawl.policySkips + rejectedByRobots).distinct().take(100)
         return Discovery(candidates, crawl.pagesVisited, crawl.linksQueued,
             crawl.remainingFrontier, discoveryErrors, crawl.bootstrapRequired, crawl.rateLimited,
-            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips, crawl.pagesAttempted)
+            crawl.bootstrapSource, crawl.bootstrapPage, policySkips, crawl.mediaTypeSkips, crawl.pagesAttempted,
+            crawl.rightsApiResultsParsed, crawl.rightsApiPermissiveResults,
+            rightsApiExcludedAlreadyAttempted, rightsApiExcludedRobots,
+            rightsApiEligibleBeforeLimit, rightsApiReturnedToService, rightsApiDroppedByBatchLimit)
     }
 
     fun discoverVideos(filesDir: File, pageBudget: Int, maxFileBytes: Long, excludedIds: Set<String> = emptySet(), excludedMediaHashes: Set<String> = emptySet(), shouldStop: () -> Boolean = { Thread.currentThread().isInterrupted }): Discovery<WebVideoCatalog.Candidate> {
@@ -1845,6 +1867,8 @@ internal object PublicWebMediaCatalog {
             writeAtomic(rightsApiDiagnosticsFile, rightsApiDiagnostics.toString(2))
         }
         val mediaTypeSkips = mutableListOf<String>()
+        var rightsApiResultsParsed = 0
+        var rightsApiPermissiveResults = 0
         runCatching {
             val saved = JSONArray(frontierFile.readText(StandardCharsets.UTF_8))
             for (index in 0 until saved.length()) normalizePublicUrl(saved.optString(index))?.let { frontier += it }
@@ -2011,8 +2035,10 @@ internal object PublicWebMediaCatalog {
                     }
                     val licenseDecisionCounts = JSONObject()
                     val licenseExamples = JSONArray()
+                    rightsApiResultsParsed += apiItems.size
                     for (item in apiItems) {
                         val decision = imageLicenseDecision(item.license, item.licenseUrl, item.copyrighted, "")
+                        if (isImageLicenseApprovedForTraining(decision)) rightsApiPermissiveResults++
                         licenseDecisionCounts.put(decision, licenseDecisionCounts.optInt(decision, 0) + 1)
                         if (licenseExamples.length() < 5) {
                             licenseExamples.put(JSONObject()
@@ -2161,7 +2187,8 @@ internal object PublicWebMediaCatalog {
         val deduplicatedItems = if (mediaKind == "image") deduplicateImageVariants(orderedItems) else orderedItems
         return CrawlResult(deduplicatedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
-            policySkips.distinct(), mediaTypeSkips.distinct(), pagesScanned)
+            policySkips.distinct(), mediaTypeSkips.distinct(), pagesScanned,
+            rightsApiResultsParsed, rightsApiPermissiveResults)
     }
 
     /** Retry transient Openverse and institutional image-rights API failures without retiring them. */
