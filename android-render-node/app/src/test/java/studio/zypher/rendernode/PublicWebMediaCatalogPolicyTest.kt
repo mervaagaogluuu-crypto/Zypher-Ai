@@ -1074,6 +1074,14 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageSourceBudgetScalesLinearlyFromFiveMinuteBaseline() {
+        assertEquals(24, AutonomousImageTrainingService.imageSourceBudgetForDuration(5L * 60_000L))
+        assertEquals(48, AutonomousImageTrainingService.imageSourceBudgetForDuration(10L * 60_000L))
+        assertEquals(288, AutonomousImageTrainingService.imageSourceBudgetForDuration(60L * 60_000L))
+        assertEquals(576, AutonomousImageTrainingService.imageSourceBudgetForDuration(2L * 60L * 60_000L))
+    }
+
+    @Test
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
         assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
