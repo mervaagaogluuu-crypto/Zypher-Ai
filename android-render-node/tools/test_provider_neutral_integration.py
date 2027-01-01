@@ -336,10 +336,12 @@ checks["image failure reports preserve durable parameter diagnostics"] = (
     and 'imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }' in image
 )
 
-checks["pending image candidates are resumed before any new discovery request"] = (
-    "if (savedPendingCandidates.isEmpty())" in image
-    and "var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates" in image
-    and image.index("if (savedPendingCandidates.isEmpty())") < image.index("var candidates = if (savedPendingCandidates.isNotEmpty())")
+checks["pending image candidates resume without starving fresh discovery"] = (
+    'candidate.put("resumedFromPreviousRun", true)' in image
+    and "var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget," in image
+    and "var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(" in image
+    and image.index("var discovery = PublicWebMediaCatalog.discoverImages") < image.index("var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates")
+    and "candidate.put(\"discoveryOrigin\", \"pending_resume\")" not in image
 )
 checks["compact image license and skip counters are derived from per-source outcomes"] = all(token in activity for token in (
     "val imageLicenseReviewOpen = imageOutcomeItems.count",
