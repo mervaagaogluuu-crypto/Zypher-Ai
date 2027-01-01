@@ -1706,7 +1706,7 @@ internal object PublicWebMediaCatalog {
                 } else true
             }
             .toList()
-            .let(::deduplicateImageVariants)
+            .let { deduplicateImageVariants(it) }
             .take(maxCandidates.coerceAtLeast(1))
             .map(::toImagePage)
             .toList()
