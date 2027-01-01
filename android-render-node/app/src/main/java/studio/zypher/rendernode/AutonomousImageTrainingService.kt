@@ -255,6 +255,9 @@ internal class AutonomousImageTrainingService : Service() {
                     .readText(Charsets.UTF_8))
                 state.optJSONArray("searchHistory")?.length() ?: 0
             }.getOrDefault(0)
+            // Rights-API diagnostics are run-scoped. Old cached results must not make
+            // a new run look as if it queried the registries when it did not.
+            PublicWebMediaCatalog.resetImageRightsApiDiagnostics(filesDir)
             // Discover from the independent thematic public-web query profile.
             // Search indexes supply entry points; the crawler validates every content URL.
             fun imageCandidateKey(page: JSONObject): String {
@@ -263,9 +266,24 @@ internal class AutonomousImageTrainingService : Service() {
                     .ifBlank { page.optString("sourcePage") }
             }
             val attemptedUrls = (seen + permanentlyExcludedLicenseUrls + permanentlyUnavailableImageUrls).toMutableSet()
+            var pendingCandidatesDiscardedUnlicensed = 0
             val savedPendingCandidates = runCatching {
                 val pending = JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty())
-                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
+                (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }.filter { candidate ->
+                    val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+                    val meta = info.optJSONObject("extmetadata") ?: JSONObject()
+                    fun value(key: String): String =
+                        info.optString(key).takeIf { it.isNotBlank() }
+                            ?: meta.optJSONObject(key)?.optString("value").orEmpty()
+                    val eligible = PublicWebMediaCatalog.isPendingImageCandidateEligible(
+                        value("license").ifBlank { value("LicenseShortName") },
+                        value("licenseUrl").ifBlank { value("LicenseUrl") },
+                        value("copyrighted").ifBlank { value("Copyrighted") },
+                        value("UsageTerms")
+                    )
+                    if (!eligible) pendingCandidatesDiscardedUnlicensed++
+                    eligible
+                }
             }.getOrDefault(emptyList())
             // Resume durable candidates before spending any of this run's budget on discovery.
             // A pending interrupted source always has priority over fresh search results.
@@ -1057,6 +1075,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("candidateOutcomesRecorded", candidateOutcomesRecorded)
                 .put("notAttemptedSources", notAttemptedSources)
                 .put("unclassifiedCandidateCount", (totalCandidatesFound - candidateOutcomesRecorded).coerceAtLeast(0))
+                .put("pendingCandidatesDiscardedUnlicensed", pendingCandidatesDiscardedUnlicensed)
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
