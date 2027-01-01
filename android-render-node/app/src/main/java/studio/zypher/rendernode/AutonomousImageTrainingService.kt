@@ -151,6 +151,7 @@ internal class AutonomousImageTrainingService : Service() {
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
+        val imageDiscoveryTarget = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(duration)
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
         val workerThread = Thread.currentThread()
         // Enforce the selected runtime even if a remote server stalls during a blocking read.
@@ -290,7 +291,7 @@ internal class AutonomousImageTrainingService : Service() {
             // A pending interrupted source always has priority over fresh search results.
             var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
                 if (savedPendingCandidates.isEmpty()) {
-                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 48,
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                 } else {
@@ -357,7 +358,7 @@ internal class AutonomousImageTrainingService : Service() {
                         // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 48,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
