@@ -149,6 +149,10 @@ internal class AutonomousImageTrainingService : Service() {
     }
 
     private fun runWorker(startId: Int, runId: String, duration: Long, allowMobile: Boolean) {
+        // Calibrate the run-wide source budget from the observed 5-minute baseline:
+        // 24 eligible images were processed in 300 seconds. Longer runs scale linearly.
+        val sourceBudget = imageSourceBudgetForDuration(duration)
+
         val started = android.os.SystemClock.elapsedRealtime()
         val deadline = started + duration
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
@@ -345,7 +349,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 return !stopRequested() && android.os.SystemClock.elapsedRealtime() < deadline
             }
-            while (PublicWebMediaCatalog.shouldContinueImageDiscovery(
+            while (processed + skipped + failures < sourceBudget && PublicWebMediaCatalog.shouldContinueImageDiscovery(
                     stopRequested(),
                     deadlineReached(),
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image")
@@ -401,7 +405,7 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 var nextCandidateIndex = 0
                 var index = 0
-                while (index < currentCandidates.size) {
+                while (index < currentCandidates.size && processed + skipped + failures < sourceBudget) {
                 val page = currentCandidates[index]
                 index++
                 if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
@@ -1135,6 +1139,7 @@ internal class AutonomousImageTrainingService : Service() {
                 .put("modelSha256", latestModelHash)
                 .put("elapsedMs", elapsedMs)
                 .put("targetDurationMs", duration)
+                .put("calibratedSourceBudget", sourceBudget)
                 .put("completionReason", completionReason)
                 .put("pendingCandidatesForNextRun", runCatching {
                     JSONArray(prefs.getString("pending_image_candidates", "[]").orEmpty()).length()
@@ -1256,6 +1261,14 @@ internal class AutonomousImageTrainingService : Service() {
                 .putString("last_cleanup_error", error.message ?: error.javaClass.simpleName)
                 .apply()
         }
+    }
+
+    internal fun imageSourceBudgetForDuration(durationMs: Long): Int {
+        val baselineDurationMs = 5L * 60_000L
+        val baselineSources = 24L
+        val safeDuration = durationMs.coerceAtLeast(1L)
+        val scaled = ((safeDuration * baselineSources) + baselineDurationMs - 1L) / baselineDurationMs
+        return scaled.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun pacePublicRequests(shouldStop: () -> Boolean) {
