@@ -1032,6 +1032,48 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun responsiveImageVariantsCollapseToOneAssetFamilyAcrossOptimizedFormats() {
+        val original = "https://assets.example.org/language-ai-handbook/language-ai-handbook-cover.jpg"
+        val small = "https://assets.example.org/_optimized/language-ai-handbook/language-ai-handbook-cover-128w.webp"
+        val medium = "https://assets.example.org/_optimized/language-ai-handbook/language-ai-handbook-cover-256w.webp"
+        val large = "https://assets.example.org/_optimized/language-ai-handbook/language-ai-handbook-cover-480w.webp"
+        assertEquals(
+            PublicWebMediaCatalog.imageVariantFamilyKey(original),
+            PublicWebMediaCatalog.imageVariantFamilyKey(small)
+        )
+        assertEquals(
+            PublicWebMediaCatalog.imageVariantFamilyKey(original),
+            PublicWebMediaCatalog.imageVariantFamilyKey(medium)
+        )
+        assertEquals(
+            PublicWebMediaCatalog.imageVariantFamilyKey(original),
+            PublicWebMediaCatalog.imageVariantFamilyKey(large)
+        )
+        val page = "https://mbrenndoerfer.com/writing/multimodal-training-data-image-text-curation"
+        val variants = listOf(original, small, medium, large).mapIndexed { index, url ->
+            PublicWebMediaCatalog.PageMedia(page, "Book cover $index", "", "", "", "", url, "image/unknown")
+        }
+        val deduplicated = PublicWebMediaCatalog.deduplicateImageVariants(variants)
+        assertEquals(1, deduplicated.size)
+        assertEquals(original, deduplicated.single().mediaUrl)
+    }
+
+    @Test
+    fun oneArticleCannotFillAnImageDiscoveryBatchWithDozensOfDifferentAssets() {
+        val page = "https://example.org/article"
+        val assets = (1..12).map { index ->
+            PublicWebMediaCatalog.PageMedia(
+                page, "Asset $index", "", "", "", "",
+                "https://cdn.example.org/assets/image-$index.jpg", "image/jpeg"
+            )
+        }
+        assertEquals(
+            PublicWebMediaCatalog.MAX_IMAGE_ASSETS_PER_SOURCE_PAGE,
+            PublicWebMediaCatalog.deduplicateImageVariants(assets).size
+        )
+    }
+
+    @Test
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
         assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
         assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
