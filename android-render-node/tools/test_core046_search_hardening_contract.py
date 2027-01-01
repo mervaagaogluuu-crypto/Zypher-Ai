@@ -187,7 +187,7 @@ checks = {
     )) and all(x in IMAGE for x in (
         'intent.getLongExtra(EXTRA_DURATION_MS',
         'val deadline = started + duration',
-        'while (PublicWebMediaCatalog.shouldContinueImageDiscovery(',
+        'while (processed + skipped + failures < sourceBudget && PublicWebMediaCatalog.shouldContinueImageDiscovery(',
         'deadlineReached()',
         '.put("targetDurationMs", duration)',
     )) and 'duration.coerceAtMost(5L * 60_000L)' not in IMAGE,
