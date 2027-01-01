@@ -271,7 +271,7 @@ internal class AutonomousImageTrainingService : Service() {
             // A pending interrupted source always has priority over fresh search results.
             var discovery: PublicWebMediaCatalog.Discovery<JSONObject> =
                 if (savedPendingCandidates.isEmpty()) {
-                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 4,
+                    PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                 } else {
@@ -315,7 +315,7 @@ internal class AutonomousImageTrainingService : Service() {
                         // eligible frontier entry instead of sleeping or ending the run.
                         if (!waitForDiscoveryRetry(5_000L)) break
                     }
-                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 4,
+                    discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = 24,
                         excludedMediaUrls = attemptedUrls,
                         shouldStop = { stopRequested() || deadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
@@ -949,7 +949,8 @@ internal class AutonomousImageTrainingService : Service() {
                 lastBootstrapEntry?.optString("error").orEmpty()
             }
             val searchProviderDiagnostics = JSONObject()
-            for (historyIndex in 0 until bootstrapHistory.length()) {
+            val runHistoryStart = initialBootstrapSearchHistoryCount.coerceIn(0, bootstrapHistory.length())
+            for (historyIndex in runHistoryStart until bootstrapHistory.length()) {
                 val entry = bootstrapHistory.optJSONObject(historyIndex) ?: continue
                 val provider = entry.optString("provider").ifBlank { "unknown" }
                 val stats = searchProviderDiagnostics.optJSONObject(provider) ?: JSONObject()
@@ -1252,7 +1253,7 @@ internal class AutonomousImageTrainingService : Service() {
                 throw SkippedImageException("Quelle ist öffentlich nicht abrufbar (HTTP $code).")
             }
             if (code !in 200..299) {
-                val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L)
+                val retryAfter = PublicWebMediaCatalog.retryAfterDelayMs(connection.getHeaderField("Retry-After"))
                 throw HttpImageException(code, retryAfter, "Bildquelle antwortet mit HTTP $code ${connection.responseMessage.orEmpty()} (MIME: ${mime.ifBlank { "unbekannt" }}, Retry-After: ${connection.getHeaderField("Retry-After").orEmpty().ifBlank { "nicht angegeben" }}, URL: $finalUrl).")
             }
             val contentDisposition = connection.getHeaderField("Content-Disposition").orEmpty()
