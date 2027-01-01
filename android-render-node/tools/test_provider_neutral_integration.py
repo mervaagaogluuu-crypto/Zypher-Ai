@@ -74,7 +74,7 @@ checks = {
         and "shouldStop = shouldStop" in research,
     "unknown or restrictive license metadata is retained without gating public discovery":
         "isReusableLicense(" not in catalog
-        and "found.putIfAbsent(item.mediaUrl, item)" in catalog
+        and "found.putIfAbsent(discovered.mediaUrl, discovered)" in catalog
         and "License metadata is retained for provenance but never gates public media discovery." in catalog,
     "crawler respects robots policy and blocks private network targets":
         "isAllowedByRobots(pageUrl, shouldStop)" in catalog and "requirePublicHost(URI(normalized).host)" in catalog
