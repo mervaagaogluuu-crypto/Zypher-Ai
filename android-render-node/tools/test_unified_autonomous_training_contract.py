@@ -52,7 +52,7 @@ def main() -> None:
         'imageReport.optBoolean("checkpointReloadVerified", false)',
         'imageReport.optString("modelSha256", "")',
         'imageReport.optJSONObject("searchProviderRuntime")',
-        'imageReport.optInt("notAttemptedSources", 0)',
+        'imageReport.optInt("notAttemptedSources", imageOutcomeCounts.optInt("not_attempted", 0))',
         'imageReport.optInt("unclassifiedCandidateCount", 0)',
     ), "unified coordinator")
     require(IMAGE, (
