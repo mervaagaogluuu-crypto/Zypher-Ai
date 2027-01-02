@@ -221,9 +221,10 @@ checks = {
             'SearchProvider("google-html"', 'SearchProvider("brave-html"',
             'SearchProvider("mojeek-html"', 'https://searx.space/data/instances.json',
         )),
-    "Google search redirect URLs are unwrapped without trusting their destination":
-        '"redirect_url", "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"' in catalog
-        and 'normalizePublicUrl(unwrapped)' in catalog,
+    "Google and image search redirect URLs are unwrapped without trusting their destination":
+        all(f'"{key}"' in catalog for key in (
+            "redirect_url", "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q",
+        )) and 'normalizePublicUrl(unwrapped)' in catalog,
     "image and video crawlers bootstrap from their own independent query profiles":
         'val bootstrapUrlBudget = if (mediaKind == "image")' in catalog
         and 'maxUrls = bootstrapUrlBudget.coerceAtLeast(50L)' in catalog
