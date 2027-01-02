@@ -27,7 +27,8 @@ checks = {
         and ".distinct().take(8)" not in CATALOG,
     "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
         "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(raw: String, providerHost: String)",
-        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")',
+        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",',
+        '"mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"',
         "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")"))
         and 'when (providerId)' not in CATALOG,
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
@@ -96,12 +97,15 @@ checks = {
         'discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,', 'excludedMediaUrls = attemptedUrls',
         'attemptedUrls', 'candidates = emptyList()'))
         and "internal fun shouldContinueImageDiscovery(" in CATALOG,
-    "image source volume has no fixed per-run count cap and ends only on time or safety limits": (
+    "image processing uses a duration-scaled file quota while source discovery remains broad": (
         "imageSourceBudgetForDuration" not in CATALOG
         and "sourceBudget" not in IMAGE
         and "calibratedSourceBudget" not in IMAGE
         and "calibrated_source_budget_reached" not in IMAGE
-        and "while (index < currentCandidates.size)" in IMAGE
+        and "imageProcessingQuotaReached" in CATALOG
+        and "imageProcessingQuotaReached" in IMAGE
+        and "processing_limit_reached" in IMAGE
+        and "while (index < currentCandidates.size &&" in IMAGE
         and "deadlineReached()" in IMAGE
         and "remainingMediaBytes(this, \"image\") <= 0L" in IMAGE
     ),
