@@ -222,9 +222,11 @@ checks = {
             'SearchProvider("mojeek-html"', 'https://searx.space/data/instances.json',
         )),
     "Google search redirect URLs are unwrapped without trusting their destination":
-        '"redirect_url", "r", "u", "q"' in catalog and 'normalizePublicUrl(unwrapped)' in catalog,
+        '"redirect_url", "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"' in catalog
+        and 'normalizePublicUrl(unwrapped)' in catalog,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+        'val bootstrapUrlBudget = if (mediaKind == "image")' in catalog
+        and 'maxUrls = bootstrapUrlBudget.coerceAtLeast(50L)' in catalog
         and 'searchProfile = kind' in catalog
         and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
