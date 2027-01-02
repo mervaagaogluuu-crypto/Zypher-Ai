@@ -1854,15 +1854,12 @@ internal object PublicWebMediaCatalog {
         for (item in crawl.items) {
             val isRightsApi = item.discoveryOrigin == "rights_api"
             if (shouldStop()) continue
-            // Previously attempted URLs normally stay excluded. A fresh rights-API
-            // result may pass this URL gate only when its own asset metadata carries an
-            // approved training license. The downstream SHA-256 ledger still prevents
-            // the same image content from being trained twice.
-            val rightsApiHasApprovedAssetLicense = isRightsApi &&
-                isImageLicenseApprovedForTraining(imageLicenseDecision(
-                    item.license, item.licenseUrl, item.copyrighted, ""
-                ))
-            if (item.mediaUrl in excludedMediaUrls && !rightsApiHasApprovedAssetLicense) {
+            // This set contains URLs already known to be learned, duplicate, or
+            // terminally handled. Rights metadata can recover an unresolved URL,
+            // but must never requeue content that the service has already handled.
+            // Older unresolved URLs are deliberately not in excludedMediaUrls and
+            // still reach the exact asset-level license gate in the training service.
+            if (item.mediaUrl in excludedMediaUrls) {
                 if (isRightsApi) rightsApiExcludedAlreadyAttempted++
                 continue
             }
