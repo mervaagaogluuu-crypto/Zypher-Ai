@@ -143,7 +143,7 @@ checks = {
         and 'val details = if (prefsName == "zypher_autonomous_image_training")' in activity
         and 'item.optString("sourcePage")' in activity
         and 'item.optString("finalMediaUrl")' in activity
-        and 'Quelldetails kopiert (max. 2.400 Zeichen).' in activity
+        and 'Quelldetails kopiert (max. 15.000 Zeichen).' in activity
         and 'compactLearningReport(label, prefsName, fullReport)' in activity,
     "image report records actual downloaded bytes independently of coordinator ledger":
         'var totalDownloadedBytes = 0L' in image
@@ -158,7 +158,7 @@ checks = {
         and 'PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl)' in image
         and '.put("suchanfrage", report.optString("bootstrapQuery", ""))' in activity
         and '.put("camo_ziel_url", item.optString("decodedMediaUrl")' in activity
-        and 'return encoded.take(2400)' in activity
+        and 'while (encoded.length > 15000' in activity
         and 'imageDiagnostics.put("skip_arten", JSONObject())' in activity,
     "image changed-parameter report uses exact snapshot delta without changing live callback":
         'val imageParameterSnapshot = engine.captureParameterSnapshot()' in image
