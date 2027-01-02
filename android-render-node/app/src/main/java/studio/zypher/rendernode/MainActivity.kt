@@ -1912,6 +1912,7 @@ class MainActivity : Activity() {
                 val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }.take(180)
                 val license = item.optString("license").ifBlank { item.optString("licenseShortName") }.ifBlank { "nicht angegeben" }.take(70)
                 val decision = item.optString("licenseDecision").ifBlank { item.optString("licenseReviewStatus") }.ifBlank { "nicht geprüft" }.take(50)
+                val causeChain = item.optString("causeChain").take(180)
                 val error = item.optString("error").ifBlank { item.optString("reason") }
                     .ifBlank { item.optString("skipCategory") }.replace('\n', ' ').take(220)
                 val line = "[$outcome] $title | Lizenz=$license ($decision) | MIME=" +
@@ -1919,7 +1920,7 @@ class MainActivity : Activity() {
                     " | Bytes=" + item.optLong("downloadedBytes", 0L) +
                     " | HTTP=" + item.optInt("httpStatus", 0) +
                     " | Quelle=$source | Medium=$media" +
-                    (if (error.isNotBlank()) " | Grund=$error" else "") + "\n"
+                    (if (error.isNotBlank()) " | Grund=$error" else "") + (if (causeChain.isNotBlank()) " | Ursache=$causeChain" else "") + "\n"
                 if (out.length + line.length > 14800) break
                 out.append(line)
                 included++
