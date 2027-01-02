@@ -1764,6 +1764,22 @@ internal object PublicWebMediaCatalog {
         items.filter { it.discoveryOrigin == "rights_api" } +
             items.filterNot { it.discoveryOrigin == "rights_api" }
 
+    /**
+     * Keep candidates discovered before the run deadline durable. These candidates are
+     * not marked robots-approved here: openPublicConnection rechecks robots.txt before
+     * every actual request. This only prevents a deadline from silently discarding them.
+     */
+    internal fun deferUnprocessedImageCandidates(
+        items: List<PageMedia>,
+        startIndex: Int,
+        excludedMediaUrls: Set<String>
+    ): List<PageMedia> = items.drop(startIndex.coerceIn(0, items.size)).filterNot { item ->
+        item.mediaUrl in excludedMediaUrls ||
+            isDecorativeImageUrl(item.mediaUrl) ||
+            isVideoMediaUrl(item.mediaUrl) ||
+            item.mime.startsWith("video/", ignoreCase = true)
+    }
+
     /** Collapse responsive variants and limit any one page to four unique assets per discovery batch. */
     internal fun deduplicateImageVariants(
         items: List<PageMedia>,
@@ -1935,9 +1951,16 @@ internal object PublicWebMediaCatalog {
         var rightsApiExcludedAlreadyAttempted = 0
         var rightsApiExcludedRobots = 0
         val acceptedBeforeLimit = mutableListOf<PageMedia>()
-        for (item in crawl.items) {
+        for ((itemIndex, item) in crawl.items.withIndex()) {
             val isRightsApi = item.discoveryOrigin == "rights_api"
-            if (shouldStop()) continue
+            if (shouldStop()) {
+                // Keep the remaining candidates for the service's durable pending queue.
+                // Robots and exact license checks still run before any download/training.
+                acceptedBeforeLimit += deferUnprocessedImageCandidates(
+                    crawl.items, itemIndex, excludedMediaUrls
+                )
+                break
+            }
             // This set contains URLs already known to be learned, duplicate, or
             // terminally handled. Rights metadata can recover an unresolved URL,
             // but must never requeue content that the service has already handled.
@@ -1950,7 +1973,15 @@ internal object PublicWebMediaCatalog {
             if (item.mediaUrl in permanentlyRobotsDenied ||
                 isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
                 item.mime.startsWith("video/", ignoreCase = true)) continue
-            if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+            val robotsAllowed = try {
+                isAllowedByRobots(item.mediaUrl, shouldStop)
+            } catch (_: InterruptedException) {
+                acceptedBeforeLimit += deferUnprocessedImageCandidates(
+                    crawl.items, itemIndex, excludedMediaUrls
+                )
+                break
+            }
+            if (!robotsAllowed) {
                 if (isRightsApi) rightsApiExcludedRobots++
                 permanentlyRobotsDenied.add(item.mediaUrl)
                 writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
