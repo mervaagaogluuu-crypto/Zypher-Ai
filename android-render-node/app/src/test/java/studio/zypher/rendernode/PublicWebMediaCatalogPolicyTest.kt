@@ -17,6 +17,14 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun imageDiscoveryReservesTimeForCandidateProcessing() {
+        assertFalse(PublicWebMediaCatalog.imageDiscoveryShouldStop(199_999L, 300_000L, false))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(200_000L, 300_000L, false))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(0L, 300_000L, true))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(120_000L, 120_000L, false))
+    }
+
+    @Test
     fun imageBootstrapYieldsBeforeTheRunDeadline() {
         assertFalse(PublicWebMediaCatalog.shouldStopImageBootstrap(
             PublicWebMediaCatalog.IMAGE_BOOTSTRAP_MAX_DURATION_MS - 1L, false
