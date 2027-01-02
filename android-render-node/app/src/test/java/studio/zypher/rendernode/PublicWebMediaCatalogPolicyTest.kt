@@ -1022,7 +1022,30 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
+    @Test
+    fun officialImageRightsApisRotatePaginationAcrossRuns() {
+        val first = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(0)
+        val second = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(1)
+        assertTrue(first.any { it.contains("api.artic.edu") && it.contains("page=1") })
+        assertTrue(second.any { it.contains("api.artic.edu") && it.contains("page=2") })
+        assertTrue(first.any { it.contains("openaccess-api.clevelandart.org") && it.contains("skip=0") })
+        assertTrue(second.any { it.contains("openaccess-api.clevelandart.org") && it.contains("skip=100") })
+        assertTrue(first.any { it.contains("collectionapi.metmuseum.org") && it.contains("offset=0") })
+        assertTrue(second.any { it.contains("collectionapi.metmuseum.org") && it.contains("offset=100") })
+        assertTrue(first.any { it.contains("api.openverse.org") && it.contains("page=1") })
+        assertTrue(second.any { it.contains("api.openverse.org") && it.contains("page=2") })
+        assertTrue(first.any { it.contains("commons.wikimedia.org") && it.contains("gsroffset=0") })
+        assertTrue(second.any { it.contains("commons.wikimedia.org") && it.contains("gsroffset=100") })
+    }
+
+    @Test
+    fun metMuseumSearchReturnsEnoughIdsForBoundedObjectProcessing() {
+        val ids = (1..80).joinToString(",")
+        val json = """{"objectIDs":[$ids]}"""
+        assertEquals(40, PublicWebMediaCatalog.extractMetMuseumOpenAccessObjectIds(json).size)
+    }
+
+        fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
         val searchUrls = PublicWebMediaCatalog.metMuseumOpenAccessSearchUrls()
         assertEquals(4, searchUrls.size)
         assertTrue(searchUrls.all(PublicWebMediaCatalog::isMetMuseumOpenAccessSearchUrl))

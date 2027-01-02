@@ -602,9 +602,41 @@ internal object PublicWebMediaCatalog {
         val ids = JSONObject(jsonText).optJSONArray("objectIDs") ?: JSONArray()
         (0 until ids.length()).mapNotNull { index ->
             ids.optInt(index, 0).takeIf { it > 0 }
-        }.distinct().take(12)
+        }.distinct().take(MAX_MET_OBJECT_IDS_PER_SEARCH)
     } catch (_: Throwable) {
         emptyList()
+    }
+
+    internal const val MAX_MET_OBJECT_IDS_PER_SEARCH = 40
+
+    /** Rotate official rights registries across runs instead of querying the same first page forever. */
+    internal fun imageLicenseFirstApiSearchUrlsForCursor(cursor: Int): List<String> {
+        val safeCursor = cursor.coerceAtLeast(0)
+        val page = (safeCursor % IMAGE_RIGHTS_API_PAGE_CYCLE) + 1
+        val offset = (safeCursor % IMAGE_RIGHTS_API_PAGE_CYCLE) * 100
+        val openverse = openverseApiSearchUrls().map { "$it&page=$page" }
+        val commons = wikimediaCommonsApiSearchUrls().map { "$it&gsroffset=$offset" }
+        val artInstitute = listOf(
+            "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&page=$page&fields=id,title,artist_title,image_id,is_public_domain"
+        )
+        val cleveland = listOf(
+            "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&skip=$offset&randomize=1&fields=id,title,share_license_status,creators,url,images"
+        )
+        val met = metMuseumOpenAccessSearchUrls().map { it.replace("&offset=0", "&offset=$offset") }
+        return openverse + commons + artInstitute + cleveland + met
+    }
+
+    internal const val IMAGE_RIGHTS_API_PAGE_CYCLE = 20
+
+    internal fun activeImageLicenseFirstApiSearchUrls(filesDir: File): List<String> {
+        val file = File(File(filesDir, "zypher-sources"), "images-rights-api-active-urls-v1.json")
+        val saved = runCatching { JSONArray(file.readText(StandardCharsets.UTF_8)) }.getOrNull()
+        if (saved != null && saved.length() > 0) {
+            return (0 until saved.length()).mapNotNull { index ->
+                normalizePublicUrl(saved.optString(index))
+            }
+        }
+        return imageLicenseFirstApiSearchUrls()
     }
 
     /** Only The Met records explicitly flagged Public Domain may yield an image candidate. */
@@ -829,7 +861,18 @@ internal object PublicWebMediaCatalog {
         val cooldownFile = File(root, "images-rate-limited-pages-v1.json")
         val cooldowns = runCatching { JSONObject(cooldownFile.readText(StandardCharsets.UTF_8)) }
             .getOrElse { JSONObject() }
-        val retryable = imageLicenseFirstApiSearchUrls().filter { cooldowns.optLong(it, 0L) <= now }
+        val cursorFile = File(root, "images-rights-api-cursor-v1.json")
+        val cursorState = runCatching { JSONObject(cursorFile.readText(StandardCharsets.UTF_8)) }
+            .getOrElse { JSONObject() }
+        val cursor = cursorState.optInt("nextCursor", 0).coerceAtLeast(0)
+        val activeUrls = imageLicenseFirstApiSearchUrlsForCursor(cursor)
+        writeAtomic(File(root, "images-rights-api-active-urls-v1.json"),
+            JSONArray().apply { activeUrls.forEach { put(it) } }.toString())
+        cursorState.put("nextCursor", (cursor + 1) % IMAGE_RIGHTS_API_PAGE_CYCLE)
+            .put("lastCursor", cursor)
+            .put("lastPreparedAtEpochMs", now)
+        writeAtomic(cursorFile, cursorState.toString(2))
+        val retryable = activeUrls.filter { cooldowns.optLong(it, 0L) <= now }
         if (retryable.isEmpty()) return
         val frontierFile = File(root, "images-frontier.json")
         val frontier = linkedSetOf<String>()
@@ -1043,7 +1086,7 @@ internal object PublicWebMediaCatalog {
         // Institution APIs with item-level CC0/Public Domain evidence must lead the
         // batch. Stale cached search URLs are capped so they cannot fill the batch
         // and prevent fresh independent providers from running.
-        if (searchProfile == "images") imageLicenseFirstApiSearchUrls().forEach { urls += it }
+        if (searchProfile == "images") activeImageLicenseFirstApiSearchUrls(filesDir).forEach { urls += it }
         val cachedLimit = if (searchProfile == "images") imageBootstrapCachedUrlLimit(target)
             else target
         (offset until minOf(cached.length(), offset + cachedLimit))
@@ -2059,7 +2102,7 @@ internal object PublicWebMediaCatalog {
             // Re-open the rights-first API URLs once after this policy version ships.
             // Older app versions may have marked those endpoints visited while their
             // results were starved behind the legacy frontier.
-            val rightsFirstSources = imageLicenseFirstApiSearchUrls()
+            val rightsFirstSources = activeImageLicenseFirstApiSearchUrls(filesDir)
             val policyVersionFile = File(root, "images-license-first-api-policy-version.txt")
             val appliedPolicyVersion = runCatching {
                 policyVersionFile.readText(StandardCharsets.UTF_8).trim()
@@ -2335,7 +2378,7 @@ internal object PublicWebMediaCatalog {
         // Return only results from the current API page until the rights-first wave
         // has been attempted (or every remaining endpoint is in cooldown).
         val deferLegacyImageCatalog = mediaKind == "image" && shouldDeferLegacyImageCandidates(
-            imageLicenseFirstApiSearchUrls() + frontier.filter(::isMetMuseumObjectApiUrl),
+            activeImageLicenseFirstApiSearchUrls(filesDir) + frontier.filter(::isMetMuseumObjectApiUrl),
             visited, cooldownSnapshot, System.currentTimeMillis()
         )
         val orderedItems = selectImageCandidatesForLicensePriority(
