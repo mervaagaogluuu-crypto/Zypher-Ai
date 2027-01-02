@@ -17,6 +17,17 @@ import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
     @Test
+    fun imageBootstrapYieldsBeforeTheRunDeadline() {
+        assertFalse(PublicWebMediaCatalog.shouldStopImageBootstrap(
+            PublicWebMediaCatalog.IMAGE_BOOTSTRAP_MAX_DURATION_MS - 1L, false
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldStopImageBootstrap(
+            PublicWebMediaCatalog.IMAGE_BOOTSTRAP_MAX_DURATION_MS, false
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldStopImageBootstrap(0L, true))
+    }
+
+    @Test
     fun profileAndThumbnailImagesAreFilteredWithoutBlockingOrdinaryArtwork() {
         assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://a.deviantart.net/avatars-big/r/i/risachantag.jpg"))
         assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/art/thumbnail/painting.jpg"))
