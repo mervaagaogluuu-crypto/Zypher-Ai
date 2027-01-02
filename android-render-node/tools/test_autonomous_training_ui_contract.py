@@ -102,7 +102,7 @@ for required in (
     assert required in activity, required
 
 assert 'report.optJSONArray("discoveryMediaTypeSkips")' in activity
-assert 'Vor Download gefilterte Nicht-Bildmedien:' in activity
+assert 'Nicht-Bildmedien vor Download gefiltert:' in activity
 assert 'report.optJSONArray("discoveryErrors")' in activity
 assert 'report.optInt("discoveryErrorCount", 0)' in activity
 
