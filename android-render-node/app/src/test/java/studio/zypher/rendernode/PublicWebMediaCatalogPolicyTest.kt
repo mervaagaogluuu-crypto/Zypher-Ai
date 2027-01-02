@@ -187,7 +187,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun rightsFirstApiPolicyVersionForcesARecheckOfPreviouslyVisitedEndpoints() {
-        assertEquals(8, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
+        assertEquals(9, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
         assertTrue(PublicWebMediaCatalog.isImageRightsApiSearchUrl(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&prop=imageinfo&iiprop=extmetadata"))
         assertFalse(PublicWebMediaCatalog.isImageRightsApiSearchUrl("https://example.org/image.jpg"))
@@ -320,13 +320,14 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun tenAdditionalSearchProvidersAreRegisteredWithoutDuplicateIds() {
+    fun additionalSearchProvidersAreRegisteredWithoutDuplicateIds() {
         val ids = PublicWebMediaCatalog.defaultSearchProviderIds()
-        assertEquals(20, ids.size)
+        assertEquals(26, ids.size)
         assertEquals(ids.size, ids.distinct().size)
         listOf(
             "baidu-html", "naver-html", "seznam-html", "sogou-html", "so360-html",
-            "shenma-html", "swisscows-html", "yep-html", "metager-html", "marginalia-html"
+            "shenma-html", "swisscows-html", "yep-html", "metager-html", "marginalia-html",
+            "google-images", "bing-images", "brave-images", "duckduckgo-images", "yahoo-images", "qwant-images"
         ).forEach { assertTrue("Missing provider: $it", it in ids) }
     }
 
