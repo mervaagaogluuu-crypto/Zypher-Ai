@@ -1854,10 +1854,15 @@ internal object PublicWebMediaCatalog {
         for (item in crawl.items) {
             val isRightsApi = item.discoveryOrigin == "rights_api"
             if (shouldStop()) continue
-            // The caller excludes only explicitly learned, duplicate, terminal or
-            // permanently blocked URLs. Legacy seen-only URLs are deliberately absent
-            // from that set so unresolved sources can be downloaded and SHA-256 checked.
-            if (item.mediaUrl in excludedMediaUrls) {
+            // Previously attempted URLs normally stay excluded. A fresh rights-API
+            // result may pass this URL gate only when its own asset metadata carries an
+            // approved training license. The downstream SHA-256 ledger still prevents
+            // the same image content from being trained twice.
+            val rightsApiHasApprovedAssetLicense = isRightsApi &&
+                isImageLicenseApprovedForTraining(imageLicenseDecision(
+                    item.license, item.licenseUrl, item.copyrighted, ""
+                ))
+            if (item.mediaUrl in excludedMediaUrls && !rightsApiHasApprovedAssetLicense) {
                 if (isRightsApi) rightsApiExcludedAlreadyAttempted++
                 continue
             }
