@@ -1912,6 +1912,7 @@ class MainActivity : Activity() {
                 val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }.take(180)
                 val license = item.optString("license").ifBlank { item.optString("licenseShortName") }.ifBlank { "nicht angegeben" }.take(70)
                 val decision = item.optString("licenseDecision").ifBlank { item.optString("licenseReviewStatus") }.ifBlank { "nicht geprüft" }.take(50)
+                val error = item.optString("error").take(180)
                 val causeChain = item.optString("causeChain").take(180)
                 val duplicateContentStatus = item.optString("duplicateContentStatus").take(80)
                 val previousTrainingRightsEvidence = item.optJSONObject("previousTrainingRightsEvidence")
