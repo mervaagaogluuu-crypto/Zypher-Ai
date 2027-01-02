@@ -79,6 +79,28 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun candidatesAfterDeadlineAreDeferredWithoutBypassingRobotsOrKnownUrlFilters() {
+        val approved = PublicWebMediaCatalog.PageMedia(
+            "https://museum.example.org/object/1", "Open artwork", "Artist",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val known = approved.copy(mediaUrl = "https://cdn.example.org/known.jpg")
+        val decorative = approved.copy(mediaUrl = "https://github.com/assets/badge.svg")
+        val video = approved.copy(mediaUrl = "https://cdn.example.org/clip.mp4", mime = "video/mp4")
+        val later = approved.copy(mediaUrl = "https://cdn.example.org/later.jpg")
+
+        val deferred = PublicWebMediaCatalog.deferUnprocessedImageCandidates(
+            listOf(approved, known, decorative, video, later), 0, setOf(known.mediaUrl)
+        )
+        assertEquals(listOf(approved.mediaUrl, later.mediaUrl), deferred.map { it.mediaUrl })
+        // Deferred candidates are not robots-approved by this helper; the downloader
+        // still performs the mandatory robots check before issuing any network request.
+        assertTrue(deferred.all { it.discoveryOrigin == "rights_api" })
+    }
+
+    @Test
     fun approvedRightsApiVariantsKeepTheirProvenanceAndArePrioritizedBeforeFreshPages() {
         val rightsApi = PublicWebMediaCatalog.PageMedia(
             "https://museum.example.org/object/1", "Open artwork", "Artist",
