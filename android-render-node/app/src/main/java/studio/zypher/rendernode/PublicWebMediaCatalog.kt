@@ -2120,9 +2120,14 @@ internal object PublicWebMediaCatalog {
             shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)
         } else frontier.isEmpty()
         if (refreshBootstrap) {
+            val bootstrapUrlBudget = if (mediaKind == "image") {
+                pageBudget.toLong()
+            } else {
+                pageBudget.toLong() * 20L
+            }
             val bootstrap = discoverBootstrapUrls(
                 filesDir,
-                maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                maxUrls = bootstrapUrlBudget.coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 searchProfile = kind,
                 shouldStop = shouldStop
             )
