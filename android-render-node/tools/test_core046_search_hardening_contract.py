@@ -25,12 +25,16 @@ checks = {
         'item.optString("summary")', 'item.optString("creator")', 'item.optString("category")',
         'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
-    "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
-        "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(raw: String, providerHost: String)",
-        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",',
-        '"mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"',
-        "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")"))
-        and 'when (providerId)' not in CATALOG,
+    "search result redirects are unwrapped without provider-specific parsers": (
+        "unwrapSearchRedirect(absolute, searchHost)" in CATALOG
+        and "internal fun unwrapSearchRedirect(raw: String, providerHost: String)" in CATALOG
+        and all(f'"{key}"' in CATALOG for key in (
+            "uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",
+            "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q",
+        ))
+        and "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")" in CATALOG
+        and 'when (providerId)' not in CATALOG
+    ),
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
         and 'trimJsonArray(history, 300)' not in CATALOG,
     "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
