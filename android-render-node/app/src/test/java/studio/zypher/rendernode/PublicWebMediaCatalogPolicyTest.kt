@@ -1022,7 +1022,6 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    @Test
     fun officialImageRightsApisRotatePaginationAcrossRuns() {
         val first = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(0)
         val second = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(1)
@@ -1045,7 +1044,8 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(40, PublicWebMediaCatalog.extractMetMuseumOpenAccessObjectIds(json).size)
     }
 
-        fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
+    @Test
+    fun metMuseumOpenAccessRequiresPerObjectPublicDomainFlagAndTrustedImageHost() {
         val searchUrls = PublicWebMediaCatalog.metMuseumOpenAccessSearchUrls()
         assertEquals(4, searchUrls.size)
         assertTrue(searchUrls.all(PublicWebMediaCatalog::isMetMuseumOpenAccessSearchUrl))
