@@ -75,9 +75,19 @@ assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
 assert 'imageSearchSeedQueries()' in catalog
 assert '"videos" -> listOf(' in catalog
-assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+assert 'val bootstrapUrlBudget = if (mediaKind == "image")' in catalog
+assert 'maxUrls = bootstrapUrlBudget.coerceAtLeast(50L)' in catalog
+assert 'pageBudget.toLong() * 20L' in catalog
 assert 'searchProfile = kind' in catalog
-assert 'val refreshBootstrap = frontier.isEmpty()' in catalog
+assert '.put("anbieter_fehler_gesamt", providerErrorsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
+assert '.put("anbieter_timeouts_gesamt", providerTimeoutsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
+assert 'val refreshBootstrap = if (mediaKind == "image") {' in catalog
+assert 'shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)' in catalog
+assert 'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }' in catalog
+assert 'MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8' in catalog
+assert 'val boundedMetPriority = metObjectDetails.take(MAX_MET_OBJECT_PRIORITY_PER_BATCH)' in catalog
+assert 'val ordinarySearchPages = existing.filterNot' in catalog
+assert 'if (freshIndex < freshPages.size) prioritized += freshPages[freshIndex++]' in catalog
 assert 'pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL' in catalog
 assert 'pagesScanned++' in catalog
 assert 'isDirectMediaUrl(pageUrl, mediaKind)' in catalog
@@ -108,3 +118,18 @@ assert 'put("pageOutcomes", pageOutcomes)' in research
 assert 'searchHistory' in research
 assert 'loadResearchSearchHistory(filesDir)' in research
 assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in (APP / "MainActivity.kt").read_text(encoding="utf-8")
+
+# Duplicate content keeps its training history separate from the current asset's rights.
+assert 'image_rights_evidence_by_sha256' in image
+assert 'recordApprovedDuplicateRightsEvidence' in image
+assert '.put("recoveredRightsEvidence", recoveredRightsEvidence ?: JSONObject.NULL)' in image
+assert '.put("rightsHistoryRecoveredThisRun", rightsHistory.recoveredThisRun)' in image
+assert 'recordApprovedDuplicateRightsEvidence' in catalog
+assert '.put("recoveredRightsEvidence", JSONObject(currentEvidence.toString()))' in catalog
+assert 'previously_learned_with_recorded_rights' in catalog
+assert 'previously_learned_rights_recovered' in catalog
+assert 'previously_learned_legacy_rights_record_missing' in catalog
+assert 'currentEvidence.optString("scope") == "asset_level"' in catalog
+activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
+assert 'duplicateContentStatus' in activity
+assert 'previousTrainingRightsEvidence' in activity

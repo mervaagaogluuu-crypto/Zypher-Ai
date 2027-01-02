@@ -85,11 +85,12 @@ for required in (
     'else compactLearningReport(label, prefsName, fullReport)',
     'latest_report_path',
 
-    'Quelldetails kopiert (max. 2.400 Zeichen).',
+    'Quelldetails kopiert (max. 15.000 Zeichen).',
     '.put("trainingsfaehige_quellen", if (isResearch) researchTrainingEligible else if (isImage) imageTrainingEligibleSources else JSONObject.NULL)',
     '.put("lizenzpruefung_offen", if (isResearch) researchLicenseReview else if (isImage) imageLicenseReviewOpen else JSONObject.NULL)',
     '.put("zusammenfassung_zu_kurz", if (isResearch) researchSummaryTooShort else JSONObject.NULL)',
-    '.take(2400)',
+    'while (encoded.length > 15000',
+    'return encoded',
     'imageOutcomeItems.firstOrNull()',
     'item.optString("causeChain")',
     'item.optString("errorClass")',
@@ -101,7 +102,7 @@ for required in (
     assert required in activity, required
 
 assert 'report.optJSONArray("discoveryMediaTypeSkips")' in activity
-assert 'Vor Download gefilterte Nicht-Bildmedien:' in activity
+assert 'Nicht-Bildmedien vor Download gefiltert:' in activity
 assert 'report.optJSONArray("discoveryErrors")' in activity
 assert 'report.optInt("discoveryErrorCount", 0)' in activity
 
@@ -189,7 +190,7 @@ assert 'shouldStop = { stopRequested() || deadlineReached() }' in image_service
 assert 'val deadlineWatcher = Thread({' in image_service
 assert 'PublicWebMediaCatalog.cancelActiveRequestsFor(workerThread)' in image_service
 assert 'putString("pending_image_candidates"' in image_service
-assert 'completionReason == "time_limit_reached" -> "completed"' in image_service
+assert 'completionReason == "time_limit_reached" || completionReason == "processing_limit_reached" -> "completed"' in image_service
 assert 'if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||' in image_service
 
 # Completed image metrics come from the matching final report, not reset live counters.

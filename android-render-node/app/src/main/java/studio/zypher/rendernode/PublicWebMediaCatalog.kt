@@ -118,9 +118,18 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
-    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 7
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 9
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
+    internal const val IMAGE_BOOTSTRAP_MAX_DURATION_MS = 45_000L
+    internal fun imageDiscoveryShouldStop(elapsedMs: Long, durationMs: Long, externallyStopped: Boolean): Boolean {
+        val processingReserveMs = (durationMs.coerceAtLeast(0L) / 3L).coerceIn(30_000L, 180_000L)
+        val discoveryBudgetMs = (durationMs - processingReserveMs).coerceAtLeast(0L)
+        return externallyStopped || elapsedMs >= discoveryBudgetMs
+    }
+    // Keep institutional object APIs near the front without letting a large
+    // object-ID expansion consume an entire short run before ordinary search pages.
+    internal const val MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8
     private const val CONTACT_AGENT = "ZypherAI/1.39 (Android; provider-neutral public web discovery; https://github.com/mervaagaogluuu-crypto/Zypher-Ai/issues)"
     private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val activeConnectionsByThread = ConcurrentHashMap<Thread, MutableSet<HttpURLConnection>>()
@@ -197,7 +206,7 @@ internal object PublicWebMediaCatalog {
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
     private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
-    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 8
+    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 20
 
     /**
      * Discover independent SearXNG search instances from the public live-status
@@ -258,7 +267,15 @@ internal object PublicWebMediaCatalog {
         SearchProvider("swisscows-html", "https://swisscows.com/en/web?query={searchTerms}"),
         SearchProvider("yep-html", "https://yep.com/web?q={searchTerms}"),
         SearchProvider("metager-html", "https://metager.org/meta/meta.ger3?eingabe={searchTerms}"),
-        SearchProvider("marginalia-html", "https://search.marginalia.nu/search?query={searchTerms}")
+        SearchProvider("marginalia-html", "https://search.marginalia.nu/search?query={searchTerms}"),
+        // Dedicated image verticals expose original media links in their result wrappers.
+        // They are discovery indexes only; every asset still passes the exact license gate.
+        SearchProvider("google-images", "https://www.google.com/search?tbm=isch&q={searchTerms}"),
+        SearchProvider("bing-images", "https://www.bing.com/images/search?q={searchTerms}"),
+        SearchProvider("brave-images", "https://search.brave.com/images?q={searchTerms}"),
+        SearchProvider("duckduckgo-images", "https://duckduckgo.com/?q={searchTerms}&iax=images&ia=images"),
+        SearchProvider("yahoo-images", "https://images.search.yahoo.com/search/images?p={searchTerms}"),
+        SearchProvider("qwant-images", "https://www.qwant.com/?q={searchTerms}&t=images")
     )
     internal fun defaultSearchProviderIds(): List<String> = defaultSearchProviders().map { it.id }
 
@@ -289,7 +306,10 @@ internal object PublicWebMediaCatalog {
 
     internal fun searchProviderCooldownMs(reason: String): Long? = when {
         reason.contains("robots.txt", ignoreCase = true) -> SEARCH_PROVIDER_POLICY_COOLDOWN_MS
-        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) -> 15L * 60L * 1000L
+        reason.contains("HTTP 403", ignoreCase = true) || reason.contains("HTTP 451", ignoreCase = true) ->
+            SEARCH_PROVIDER_POLICY_COOLDOWN_MS
+        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) ->
+            15L * 60L * 1000L
         else -> null
     }
 
@@ -305,10 +325,15 @@ internal object PublicWebMediaCatalog {
         prioritySources: List<String>,
         visited: Set<String>
     ): List<String> {
-        val priority = prioritySources.distinct()
+        val priority = prioritySources.distinct().filterNot { it in visited }
         val metObjectDetails = existing.filter(::isMetMuseumObjectApiUrl).filterNot { it in visited }
-        return (metObjectDetails + priority.filterNot { it in visited } +
-            existing.filterNot { it in priority || it in metObjectDetails }).distinct()
+        val boundedMetPriority = metObjectDetails.take(MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        val ordinarySearchPages = existing.filterNot { it in priority || it in metObjectDetails || it in visited }
+        val remainingMetDetails = metObjectDetails.drop(MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        // Process official rights endpoints first, then a small institutional-object
+        // sample, then ordinary search pages. Remaining object IDs stay queued but
+        // cannot starve independent web discovery for the whole run.
+        return (priority + boundedMetPriority + ordinarySearchPages + remainingMetDetails).distinct()
     }
 
     /** Defer legacy, unlicensed cache entries while an eligible rights-first API seed remains. */
@@ -319,16 +344,31 @@ internal object PublicWebMediaCatalog {
         nowMs: Long
     ): Boolean = prioritySources.any { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
 
-    /** Select only item-level rights API results while the rights-first wave is still pending. */
+    /**
+     * Keep rights-API candidates first, but interleave independently discovered pages.
+     * Fresh pages still pass the same fail-closed per-asset license gate in the worker;
+     * only stale cached candidates are deferred while rights-first endpoints are pending.
+     */
     internal fun selectImageCandidatesForLicensePriority(
         rightsFirstCandidates: List<PageMedia>,
         freshCandidates: List<PageMedia>,
         cachedCandidates: List<PageMedia>,
         deferLegacy: Boolean
     ): List<PageMedia> {
-        val candidates = if (deferLegacy) rightsFirstCandidates
-            else rightsFirstCandidates + freshCandidates + cachedCandidates
-        return candidates.distinctBy { it.mediaUrl }
+        val rights = rightsFirstCandidates.distinctBy { it.mediaUrl }
+        val freshPages = freshCandidates
+            .filterNot { it.discoveryOrigin == "rights_api" }
+            .distinctBy { it.mediaUrl }
+            .filterNot { candidate -> rights.any { it.mediaUrl == candidate.mediaUrl } }
+        val prioritized = ArrayList<PageMedia>(rights.size + freshPages.size + cachedCandidates.size)
+        var rightsIndex = 0
+        var freshIndex = 0
+        while (rightsIndex < rights.size || freshIndex < freshPages.size) {
+            if (rightsIndex < rights.size) prioritized += rights[rightsIndex++]
+            if (freshIndex < freshPages.size) prioritized += freshPages[freshIndex++]
+        }
+        if (!deferLegacy) prioritized += cachedCandidates
+        return prioritized.distinctBy { it.mediaUrl }
     }
 
     /**
@@ -579,9 +619,41 @@ internal object PublicWebMediaCatalog {
         val ids = JSONObject(jsonText).optJSONArray("objectIDs") ?: JSONArray()
         (0 until ids.length()).mapNotNull { index ->
             ids.optInt(index, 0).takeIf { it > 0 }
-        }.distinct().take(12)
+        }.distinct().take(MAX_MET_OBJECT_IDS_PER_SEARCH)
     } catch (_: Throwable) {
         emptyList()
+    }
+
+    internal const val MAX_MET_OBJECT_IDS_PER_SEARCH = 40
+
+    /** Rotate official rights registries across runs instead of querying the same first page forever. */
+    internal fun imageLicenseFirstApiSearchUrlsForCursor(cursor: Int): List<String> {
+        val safeCursor = cursor.coerceAtLeast(0)
+        val page = (safeCursor % IMAGE_RIGHTS_API_PAGE_CYCLE) + 1
+        val offset = (safeCursor % IMAGE_RIGHTS_API_PAGE_CYCLE) * 100
+        val openverse = openverseApiSearchUrls().map { "$it&page=$page" }
+        val commons = wikimediaCommonsApiSearchUrls().map { "$it&gsroffset=$offset" }
+        val artInstitute = listOf(
+            "https://api.artic.edu/api/v1/artworks/search?query%5Bterm%5D%5Bis_public_domain%5D=true&limit=100&page=$page&fields=id,title,artist_title,image_id,is_public_domain"
+        )
+        val cleveland = listOf(
+            "https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=100&skip=$offset&randomize=1&fields=id,title,share_license_status,creators,url,images"
+        )
+        val met = metMuseumOpenAccessSearchUrls().map { it.replace("&offset=0", "&offset=$offset") }
+        return openverse + commons + artInstitute + cleveland + met
+    }
+
+    internal const val IMAGE_RIGHTS_API_PAGE_CYCLE = 20
+
+    internal fun activeImageLicenseFirstApiSearchUrls(filesDir: File): List<String> {
+        val file = File(File(filesDir, "zypher-sources"), "images-rights-api-active-urls-v1.json")
+        val saved = runCatching { JSONArray(file.readText(StandardCharsets.UTF_8)) }.getOrNull()
+        if (saved != null && saved.length() > 0) {
+            return (0 until saved.length()).mapNotNull { index ->
+                normalizePublicUrl(saved.optString(index))
+            }
+        }
+        return imageLicenseFirstApiSearchUrls()
     }
 
     /** Only The Met records explicitly flagged Public Domain may yield an image candidate. */
@@ -806,7 +878,18 @@ internal object PublicWebMediaCatalog {
         val cooldownFile = File(root, "images-rate-limited-pages-v1.json")
         val cooldowns = runCatching { JSONObject(cooldownFile.readText(StandardCharsets.UTF_8)) }
             .getOrElse { JSONObject() }
-        val retryable = imageLicenseFirstApiSearchUrls().filter { cooldowns.optLong(it, 0L) <= now }
+        val cursorFile = File(root, "images-rights-api-cursor-v1.json")
+        val cursorState = runCatching { JSONObject(cursorFile.readText(StandardCharsets.UTF_8)) }
+            .getOrElse { JSONObject() }
+        val cursor = cursorState.optInt("nextCursor", 0).coerceAtLeast(0)
+        val activeUrls = imageLicenseFirstApiSearchUrlsForCursor(cursor)
+        writeAtomic(File(root, "images-rights-api-active-urls-v1.json"),
+            JSONArray().apply { activeUrls.forEach { put(it) } }.toString())
+        cursorState.put("nextCursor", (cursor + 1) % IMAGE_RIGHTS_API_PAGE_CYCLE)
+            .put("lastCursor", cursor)
+            .put("lastPreparedAtEpochMs", now)
+        writeAtomic(cursorFile, cursorState.toString(2))
+        val retryable = activeUrls.filter { cooldowns.optLong(it, 0L) <= now }
         if (retryable.isEmpty()) return
         val frontierFile = File(root, "images-frontier.json")
         val frontier = linkedSetOf<String>()
@@ -988,7 +1071,20 @@ internal object PublicWebMediaCatalog {
         "Creative Commons illustration line art shading perspective drawing",
         "public domain maps diagrams scientific visualization image examples",
         "open license textile clothing folds fabric texture reference images",
-        "CC0 abstract art geometry color composition visual examples"
+        "CC0 abstract art geometry color composition visual examples",
+        // Additional independent image indexes and large open institutional collections.
+        "site:loc.gov/pictures public domain photograph high resolution",
+        "site:images.nasa.gov image NASA public domain photography",
+        "site:nga.gov/collection/art-object open access public domain artwork image",
+        "site:si.edu/object CC0 open access high resolution image",
+        "site:rijksmuseum.nl/en/collection public domain image download",
+        "site:commons.wikimedia.org/wiki/File/ CC0 anime background illustration",
+        "site:commons.wikimedia.org/wiki/File/ CC BY 4.0 character pose reference",
+        "site:openverse.org image CC0 character illustration original",
+        "public domain scientific illustration high resolution image collection",
+        "open access historical photograph collection original image download",
+        "CC0 environment concept art landscape illustration image",
+        "CC BY 4.0 architectural photography texture reference original image"
     )
 
     @Synchronized
@@ -999,11 +1095,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 8) {
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 9) {
             // Reset stale search-only candidates once and place institution APIs with
             // item-level Public Domain/CC0 evidence at the front of the image frontier.
             // Preserve prior search history and provenance, but clear stale pending URLs.
-            state.put("imageDiscoveryProfileVersion", 8)
+            state.put("imageDiscoveryProfileVersion", 9)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -1020,7 +1116,7 @@ internal object PublicWebMediaCatalog {
         // Institution APIs with item-level CC0/Public Domain evidence must lead the
         // batch. Stale cached search URLs are capped so they cannot fill the batch
         // and prevent fresh independent providers from running.
-        if (searchProfile == "images") imageLicenseFirstApiSearchUrls().forEach { urls += it }
+        if (searchProfile == "images") activeImageLicenseFirstApiSearchUrls(filesDir).forEach { urls += it }
         val cachedLimit = if (searchProfile == "images") imageBootstrapCachedUrlLimit(target)
             else target
         (offset until minOf(cached.length(), offset + cachedLimit))
@@ -1298,7 +1394,10 @@ internal object PublicWebMediaCatalog {
                 val value = part.substringAfter("=", "")
                 if (key.isBlank() || value.isBlank()) null else key to value
             }.toMap()
-            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")
+            val keys = listOf(
+                "uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",
+                "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"
+            )
             for (key in keys) {
                 val encoded = params[key] ?: continue
                 val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
@@ -1666,6 +1765,27 @@ internal object PublicWebMediaCatalog {
         return rightsRank * 1_000_000L + width.coerceIn(0L, 999_999L)
     }
 
+    /** Keep approved item-level rights-API records ahead of ordinary page discoveries. */
+    internal fun prioritizeRightsApiCandidates(items: List<PageMedia>): List<PageMedia> =
+        items.filter { it.discoveryOrigin == "rights_api" } +
+            items.filterNot { it.discoveryOrigin == "rights_api" }
+
+    /**
+     * Keep candidates discovered before the run deadline durable. These candidates are
+     * not marked robots-approved here: openPublicConnection rechecks robots.txt before
+     * every actual request. This only prevents a deadline from silently discarding them.
+     */
+    internal fun deferUnprocessedImageCandidates(
+        items: List<PageMedia>,
+        startIndex: Int,
+        excludedMediaUrls: Set<String>
+    ): List<PageMedia> = items.drop(startIndex.coerceIn(0, items.size)).filterNot { item ->
+        item.mediaUrl in excludedMediaUrls ||
+            isDecorativeImageUrl(item.mediaUrl) ||
+            isVideoMediaUrl(item.mediaUrl) ||
+            item.mime.startsWith("video/", ignoreCase = true)
+    }
+
     /** Collapse responsive variants and limit any one page to four unique assets per discovery batch. */
     internal fun deduplicateImageVariants(
         items: List<PageMedia>,
@@ -1675,7 +1795,17 @@ internal object PublicWebMediaCatalog {
         for (item in items) {
             val key = imageVariantFamilyKey(item.mediaUrl)
             val previous = byFamily[key]
-            if (previous == null || imageVariantPreference(item) > imageVariantPreference(previous)) {
+            val itemHasApprovedApiRights = item.discoveryOrigin == "rights_api" &&
+                isCachedImageCandidateEligible(item)
+            val previousHasApprovedApiRights = previous?.let {
+                it.discoveryOrigin == "rights_api" && isCachedImageCandidateEligible(it)
+            } == true
+            if (previous == null ||
+                (itemHasApprovedApiRights && !previousHasApprovedApiRights) ||
+                (itemHasApprovedApiRights == previousHasApprovedApiRights &&
+                    imageVariantPreference(item) > imageVariantPreference(previous))) {
+                // An exact, approved rights-API record must not lose its provenance
+                // to a visually equivalent HTML thumbnail/full-size variant.
                 byFamily[key] = item
             }
         }
@@ -1693,22 +1823,112 @@ internal object PublicWebMediaCatalog {
     }
 
     /**
-     * Throughput target from the latest device measurement: 24 eligible images/minute.
-     * This is a per-discovery-batch target, never a run-wide source cap. The worker
-     * continues requesting further batches until its selected deadline or safety stop.
+     * Start with 12 source candidates per minute so short runs reach downloading sooner:
+     * 5 minutes = 60 candidates, 10 minutes = 120, and the target scales linearly.
+     * This is not a run-wide cap: longer runs continue through bounded discovery batches
+     * until their selected deadline or a safety stop.
      */
     internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int {
         val boundedDuration = durationMs.coerceIn(60_000L, 6L * 60L * 60L * 1_000L)
-        return ((boundedDuration * 24L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return ((boundedDuration * 12L + 59_999L) / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
-    internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
-        maxCandidates.coerceIn(1, 120)
+    /** Merge durable resume candidates with a fresh discovery batch without losing original provenance. */
+    internal fun mergeResumedAndDiscoveredImageCandidates(
+        resumed: List<JSONObject>,
+        discovered: List<JSONObject>,
+        maxNewCandidates: Int
+    ): List<JSONObject> {
+        fun mediaKey(candidate: JSONObject): String {
+            val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+            val raw = info.optString("thumburl").ifBlank { info.optString("url") }
+                .ifBlank { candidate.optString("sourcePage") }
+            return normalizePublicUrl(raw)?.substringBefore('#') ?: raw.substringBefore('#')
+        }
+        fun approvedRightsApiCandidate(candidate: JSONObject): Boolean {
+            if (candidate.optString("discoveryOrigin") != "rights_api") return false
+            val info = candidate.optJSONArray("imageinfo")?.optJSONObject(0) ?: JSONObject()
+            val meta = info.optJSONObject("extmetadata") ?: JSONObject()
+            fun evidence(key: String): String = info.optString(key).takeIf { it.isNotBlank() }
+                ?: meta.optJSONObject(key)?.optString("value").orEmpty()
+            return isImageLicenseApprovedForTraining(imageLicenseDecision(
+                evidence("license").ifBlank { evidence("LicenseShortName") },
+                evidence("licenseUrl").ifBlank { evidence("LicenseUrl") },
+                evidence("copyrighted").ifBlank { evidence("Copyrighted") },
+                evidence("UsageTerms")
+            ))
+        }
+        val merged = linkedMapOf<String, JSONObject>()
+        resumed.forEach { original ->
+            val candidate = JSONObject(original.toString())
+            if (candidate.optString("discoveryOrigin").isBlank()) {
+                candidate.put("discoveryOrigin", "legacy_pending")
+            }
+            candidate.put("resumedFromPreviousRun", true)
+            val key = mediaKey(candidate)
+            if (key.isNotBlank()) merged[key] = candidate
+        }
+        var newCandidatesAdded = 0
+        for (original in discovered) {
+            val candidate = JSONObject(original.toString())
+            val key = mediaKey(candidate)
+            if (key.isBlank()) continue
+            val existing = merged[key]
+            if (existing == null) {
+                if (newCandidatesAdded >= maxNewCandidates.coerceAtLeast(0)) continue
+                merged[key] = candidate
+                newCandidatesAdded++
+            } else if (approvedRightsApiCandidate(candidate)) {
+                // Prefer exact asset-level rights evidence over an older page-level record.
+                merged[key] = candidate
+            }
+        }
+        return merged.values.toList()
+    }
 
-    /** Keep stale cached search URLs from filling a bootstrap batch before fresh providers run. */
+    /** URLs are terminal only after successful learning, verified content duplication, or a terminal media rejection. */
+    internal fun isImageUrlAlreadyHandled(
+        url: String,
+        learnedUrls: Set<String>,
+        duplicateContentUrls: Set<String>,
+        terminalUrls: Set<String>
+    ): Boolean = url in learnedUrls || url in duplicateContentUrls || url in terminalUrls
+
+    /** Refresh search bootstrap when the durable frontier has no unvisited, non-cooled page. */
+    internal fun shouldRefreshImageBootstrap(
+        frontier: List<String>,
+        visited: Set<String>,
+        cooldowns: Map<String, Long>,
+        pagesSinceBootstrap: Int,
+        nowMs: Long
+    ): Boolean = frontier.isEmpty() || pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
+        frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
+
+    /** Yield bootstrap search early enough that the same run can fetch and classify pages. */
+    internal fun shouldStopImageBootstrap(elapsedMs: Long, externallyStopped: Boolean): Boolean =
+        externallyStopped || elapsedMs >= IMAGE_BOOTSTRAP_MAX_DURATION_MS
+
+    /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
+    /**
+     * Search/source-page work is deliberately not capped at the file quota.
+     * Each candidate slot gets a broad page-search budget; the run deadline and
+     * per-host throttling, not an arbitrary source-count ceiling, stop discovery.
+     */
+    internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
+        (maxCandidates.coerceAtLeast(1).toLong() * 20L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    /** Keep cached URLs proportional to the current batch without a fixed 40-source ceiling. */
     internal fun imageBootstrapCachedUrlLimit(target: Int): Int =
-        (target / 8).coerceIn(1, 40)
+        (target / 8).coerceAtLeast(1)
+
+    /** A run may classify at most its duration-scaled number of image files. */
+    internal fun imageProcessingQuotaReached(
+        processed: Int,
+        skipped: Int,
+        failed: Int,
+        limit: Int
+    ): Boolean = processed + skipped + failed >= limit.coerceAtLeast(1)
 
     /** Empty discovery batches must not terminate an active run or bypass its storage guard. */
     internal fun shouldContinueImageDiscovery(
@@ -1741,9 +1961,21 @@ internal object PublicWebMediaCatalog {
         var rightsApiExcludedAlreadyAttempted = 0
         var rightsApiExcludedRobots = 0
         val acceptedBeforeLimit = mutableListOf<PageMedia>()
-        for (item in crawl.items) {
+        for ((itemIndex, item) in crawl.items.withIndex()) {
             val isRightsApi = item.discoveryOrigin == "rights_api"
-            if (shouldStop()) continue
+            if (shouldStop()) {
+                // Keep the remaining candidates for the service's durable pending queue.
+                // Robots and exact license checks still run before any download/training.
+                acceptedBeforeLimit += deferUnprocessedImageCandidates(
+                    crawl.items, itemIndex, excludedMediaUrls
+                )
+                break
+            }
+            // This set contains URLs already known to be learned, duplicate, or
+            // terminally handled. Rights metadata can recover an unresolved URL,
+            // but must never requeue content that the service has already handled.
+            // Older unresolved URLs are deliberately not in excludedMediaUrls and
+            // still reach the exact asset-level license gate in the training service.
             if (item.mediaUrl in excludedMediaUrls) {
                 if (isRightsApi) rightsApiExcludedAlreadyAttempted++
                 continue
@@ -1751,7 +1983,15 @@ internal object PublicWebMediaCatalog {
             if (item.mediaUrl in permanentlyRobotsDenied ||
                 isDecorativeImageUrl(item.mediaUrl) || isVideoMediaUrl(item.mediaUrl) ||
                 item.mime.startsWith("video/", ignoreCase = true)) continue
-            if (!isAllowedByRobots(item.mediaUrl, shouldStop)) {
+            val robotsAllowed = try {
+                isAllowedByRobots(item.mediaUrl, shouldStop)
+            } catch (_: InterruptedException) {
+                acceptedBeforeLimit += deferUnprocessedImageCandidates(
+                    crawl.items, itemIndex, excludedMediaUrls
+                )
+                break
+            }
+            if (!robotsAllowed) {
                 if (isRightsApi) rightsApiExcludedRobots++
                 permanentlyRobotsDenied.add(item.mediaUrl)
                 writeAtomic(policyFile, JSONArray().apply { permanentlyRobotsDenied.forEach { put(it) } }.toString())
@@ -1760,7 +2000,12 @@ internal object PublicWebMediaCatalog {
             }
             acceptedBeforeLimit += item
         }
-        val deduplicatedAccepted = deduplicateImageVariants(acceptedBeforeLimit)
+        // Preserve the rights-first intent through the final batch cap. The crawl
+        // may interleave fresh pages for coverage, but those pages must never occupy
+        // the entire service batch ahead of already-approved API candidates.
+        val deduplicatedAccepted = prioritizeRightsApiCandidates(
+            deduplicateImageVariants(acceptedBeforeLimit)
+        )
         val rightsApiEligibleBeforeLimit = deduplicatedAccepted.count { it.discoveryOrigin == "rights_api" }
         val limited = deduplicatedAccepted.take(maxCandidates.coerceAtLeast(1))
         val rightsApiReturnedToService = limited.count { it.discoveryOrigin == "rights_api" }
@@ -1905,16 +2150,38 @@ internal object PublicWebMediaCatalog {
         val rateLimitedPages = runCatching {
             JSONObject(rateLimitedPagesFile.readText(StandardCharsets.UTF_8))
         }.getOrElse { JSONObject() }
-        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, System.currentTimeMillis())
-        val refreshBootstrap = frontier.isEmpty() ||
-            (mediaKind == "image" && (pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
-                frontier.none { it !in cooldownSnapshot.keys }))
+        val nowMs = System.currentTimeMillis()
+        val cooldownSnapshot = pruneExpiredRateLimits(rateLimitedPages, nowMs)
+        val visited = linkedSetOf<String>()
+        runCatching {
+            val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
+            for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
+        }
+        val refreshBootstrap = if (mediaKind == "image") {
+            shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)
+        } else frontier.isEmpty()
         if (refreshBootstrap) {
+            val bootstrapStartedAtNanos = System.nanoTime()
+            val bootstrapShouldStop = {
+                if (mediaKind == "image") {
+                    shouldStopImageBootstrap(
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - bootstrapStartedAtNanos),
+                        shouldStop()
+                    )
+                } else {
+                    shouldStop()
+                }
+            }
+            val bootstrapUrlBudget = if (mediaKind == "image") {
+                pageBudget.toLong()
+            } else {
+                pageBudget.toLong() * 20L
+            }
             val bootstrap = discoverBootstrapUrls(
                 filesDir,
-                maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                maxUrls = bootstrapUrlBudget.coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 searchProfile = kind,
-                shouldStop = shouldStop
+                shouldStop = bootstrapShouldStop
             )
             if (bootstrap.urls.isNotEmpty()) {
                 val prioritized = prioritizeBootstrapFrontier(frontier.toList(), bootstrap.urls)
@@ -1929,16 +2196,11 @@ internal object PublicWebMediaCatalog {
             if (bootstrap.urls.isNotEmpty()) pagesSinceBootstrap = 0
             // Image and video workers never borrow another worker's or research's frontier.
         }
-        val visited = linkedSetOf<String>()
-        runCatching {
-            val saved = JSONArray(stateFile.readText(StandardCharsets.UTF_8))
-            for (index in 0 until saved.length()) saved.optString(index).takeIf { it.isNotBlank() }?.let { visited += it }
-        }
         if (mediaKind == "image") {
             // Re-open the rights-first API URLs once after this policy version ships.
             // Older app versions may have marked those endpoints visited while their
             // results were starved behind the legacy frontier.
-            val rightsFirstSources = imageLicenseFirstApiSearchUrls()
+            val rightsFirstSources = activeImageLicenseFirstApiSearchUrls(filesDir)
             val policyVersionFile = File(root, "images-license-first-api-policy-version.txt")
             val appliedPolicyVersion = runCatching {
                 policyVersionFile.readText(StandardCharsets.UTF_8).trim()
@@ -1947,6 +2209,12 @@ internal object PublicWebMediaCatalog {
                 // Force a fresh pass over every official rights registry after the
                 // previous build may have marked empty/unsupported API responses visited.
                 visited.removeAll(rightsFirstSources.toSet())
+                // The old diagnostics file was cumulative across app runs. Keeping it
+                // made a fresh run appear to have parsed hundreds of API records even
+                // when this run never reached those endpoints. Reset both the in-memory
+                // snapshot and durable file exactly once when the policy version changes.
+                rightsApiDiagnostics.keys().asSequence().toList().forEach(rightsApiDiagnostics::remove)
+                writeAtomic(rightsApiDiagnosticsFile, rightsApiDiagnostics.toString(2))
                 writeAtomic(policyVersionFile, IMAGE_LICENSE_FIRST_API_POLICY_VERSION.toString())
             }
             // Old devices can carry a huge legacy frontier. Always process official
@@ -2006,8 +2274,12 @@ internal object PublicWebMediaCatalog {
             if (shouldStop()) break
             // Documentation and license deed pages are navigation/metadata, not image sources.
             if (mediaKind == "image" &&
-                (isOpenverseDocumentationPage(pageUrl) || isCreativeCommonsLicenseNavigation(pageUrl))) {
+                (isOpenverseDocumentationPage(pageUrl) || isCreativeCommonsLicenseNavigation(pageUrl) ||
+                    isNonImageDiscoveryPage(pageUrl))) {
                 visited += pageUrl
+                if (policySkips.size < 100 && isNonImageDiscoveryPage(pageUrl)) {
+                    policySkips += "$pageUrl: Dokument-/Plattformseite ohne verwertbare Bildquellen früh ausgefiltert"
+                }
                 continue
             }
             pagesScanned++
@@ -2208,7 +2480,7 @@ internal object PublicWebMediaCatalog {
         // Return only results from the current API page until the rights-first wave
         // has been attempted (or every remaining endpoint is in cooldown).
         val deferLegacyImageCatalog = mediaKind == "image" && shouldDeferLegacyImageCandidates(
-            imageLicenseFirstApiSearchUrls() + frontier.filter(::isMetMuseumObjectApiUrl),
+            activeImageLicenseFirstApiSearchUrls(filesDir) + frontier.filter(::isMetMuseumObjectApiUrl),
             visited, cooldownSnapshot, System.currentTimeMillis()
         )
         val orderedItems = selectImageCandidatesForLicensePriority(
@@ -2217,7 +2489,9 @@ internal object PublicWebMediaCatalog {
             cachedCandidates = found.values.filterNot { it.mediaUrl in fresh },
             deferLegacy = deferLegacyImageCatalog
         )
-        val deduplicatedItems = if (mediaKind == "image") deduplicateImageVariants(orderedItems) else orderedItems
+        val deduplicatedItems = if (mediaKind == "image") {
+            prioritizeRightsApiCandidates(deduplicateImageVariants(orderedItems))
+        } else orderedItems
         return CrawlResult(deduplicatedItems, pagesVisited, linksQueued, remaining.size,
             errors.distinct(), bootstrapRequired, rateLimited, bootstrapSource, bootstrapPage,
             policySkips.distinct(), mediaTypeSkips.distinct(), pagesScanned,
@@ -2275,6 +2549,21 @@ internal object PublicWebMediaCatalog {
         return target.toString()
     }
 
+    /** Reject known document/control pages that cannot yield useful image assets. */
+    internal fun isNonImageDiscoveryPage(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        if (host == "docs.google.com" && path.startsWith("/document/")) return true
+        if (host == "github.com") {
+            if (path.endsWith("/.gitignore") || path.endsWith(".md") ||
+                path.contains("/actions") || path.endsWith("/security") ||
+                path.endsWith(".yml") || path.endsWith(".yaml") ||
+                path.endsWith(".toml") || path.endsWith(".json")) return true
+        }
+        return false
+    }
+
     /** Reject decorative status badges so they are not mistaken for training images. */
     internal fun isDecorativeImageUrl(rawUrl: String): Boolean {
         val classifiedUrl = decodedCamoTargetUrl(rawUrl) ?: rawUrl
@@ -2287,6 +2576,9 @@ internal object PublicWebMediaCatalog {
             "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
         )
         if (host in badgeHosts) return true
+        // GitHub page chrome and OpenGraph previews are not repository image assets.
+        // User-uploaded media on user-images.githubusercontent.com remains eligible.
+        if (host == "githubassets.com" || host.endsWith(".githubassets.com")) return true
         // SVGs are not decodable by the current raster-image training pipeline.
         // Exclude them before downloading, including GitHub footer/social icons.
         if (extension == "svg" || extension == "ico" || extension == "icns") return true
@@ -2307,6 +2599,17 @@ internal object PublicWebMediaCatalog {
         val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
         return if (kind == "image") extension in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "tif", "tiff")
         else extension in setOf("mp4", "webm", "ogv", "ogg", "mov", "m4v", "mkv", "avi")
+    }
+
+    /** Filter obvious profile chrome and resized previews without excluding a host or artwork category. */
+    internal fun isLikelyProfileOrThumbnailImage(rawUrl: String, elementTag: String = ""): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val pathAndQuery = (uri.rawPath.orEmpty() + "?" + uri.rawQuery.orEmpty()).lowercase(Locale.ROOT)
+        val urlHints = listOf("/avatar", "/avatars/", "/profile", "/userpic", "/user-photo", "/thumbnail", "/thumbnails/", "/thumb/", "/thumbs/", "/preview/", "avatar=", "thumbnail=", "thumb=", "profile_image")
+        if (urlHints.any { pathAndQuery.contains(it) }) return true
+        val tagText = listOf("class", "id", "alt", "role", "data-testid").map { attribute(elementTag, it) }.joinToString(" ").lowercase(Locale.ROOT)
+        val tagHints = listOf("avatar", "profile-picture", "profile_image", "user-avatar", "thumbnail", "thumb-image", "site-logo", "social-icon")
+        return tagHints.any { tagText.contains(it) }
     }
 
     private fun extractMedia(
@@ -2342,9 +2645,10 @@ internal object PublicWebMediaCatalog {
             // leaking MP4/WebM files into the image catalog.
             for (tag in Regex("(?is)<img\\b[^>]*>").findAll(html)) {
                 val value = attribute(tag.value, "src").ifBlank { attribute(tag.value, "data-src") }
-                if (value.isNotBlank()) mediaUrls += value to extractImageElementRights(tag.value, value)
+                if (value.isNotBlank() && !isLikelyProfileOrThumbnailImage(value, tag.value)) mediaUrls += value to extractImageElementRights(tag.value, value)
                 val srcset = attribute(tag.value, "srcset")
                 srcset.split(',').map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }
+                    .filterNot { candidateUrl -> isLikelyProfileOrThumbnailImage(candidateUrl, tag.value) }
                     .forEach { candidateUrl -> mediaUrls += candidateUrl to extractImageElementRights(tag.value, candidateUrl) }
             }
             // Record explicit <video> sources as media-type filters instead of
@@ -2417,7 +2721,8 @@ internal object PublicWebMediaCatalog {
                 onRejected(mediaUrl, "Bild-Medienfilter: Videoformat aus Bildkandidaten ausgeschlossen")
                 return@mapNotNull null
             }
-            if (kind == "image" && isDecorativeImageUrl(mediaUrl)) {
+            if (kind == "image" && (isDecorativeImageUrl(mediaUrl) ||
+                    isLikelyProfileOrThumbnailImage(mediaUrl))) {
                 return@mapNotNull null
             }
             if (!isAllowedByRobots(mediaUrl, shouldStop)) {
@@ -2507,7 +2812,7 @@ internal object PublicWebMediaCatalog {
         val result = linkedMapOf<String, StructuredMedia>()
         for (item in objects) {
             val rawMedia = if (kind == "image") {
-                scalar(item.opt("contentUrl")).ifBlank { scalar(item.opt("thumbnailUrl")) }
+                scalar(item.opt("contentUrl"))
             } else {
                 scalar(item.opt("contentUrl"))
             }
@@ -2560,21 +2865,70 @@ internal object PublicWebMediaCatalog {
             .put("imageinfo", JSONArray().put(info))
     }
 
-    private fun toJson(item: PageMedia): JSONObject = JSONObject()
+    internal fun toJson(item: PageMedia): JSONObject = JSONObject()
         .put("pageUrl", item.pageUrl).put("title", item.title).put("creator", item.creator)
         .put("license", item.license).put("licenseUrl", item.licenseUrl)
         .put("copyrighted", item.copyrighted).put("mediaUrl", item.mediaUrl).put("mime", item.mime)
         .put("discoveryOrigin", item.discoveryOrigin)
 
-    private fun fromJson(json: JSONObject): PageMedia? = runCatching {
+    internal fun fromJson(json: JSONObject): PageMedia? = runCatching {
         PageMedia(json.getString("pageUrl"), json.optString("title"), json.optString("creator"),
             json.optString("license"), json.optString("licenseUrl"), json.optString("copyrighted"),
-            json.getString("mediaUrl"), json.optString("mime"))
+            json.getString("mediaUrl"), json.optString("mime"),
+            json.optString("discoveryOrigin").ifBlank { "cached_catalog" })
     }.getOrNull()
 
     /** Only positively identified training-compatible open licenses may enter training; unknown rights remain excluded. */
     internal fun isImageLicenseApprovedForTraining(decision: String): Boolean =
         decision == "permissive_metadata"
+
+    internal data class DuplicateRightsHistoryResult(
+        val history: JSONObject,
+        val status: String,
+        val recoveredThisRun: Boolean
+    )
+
+    /**
+     * Attach newly verified asset-level rights to a previously learned SHA-256 hash.
+     * This never rewrites historical learnedUnder evidence. If that record is absent,
+     * the new grant is stored separately as recoveredRightsEvidence and is accepted
+     * only after the same fail-closed license decision used by the training gate.
+     */
+    internal fun recordApprovedDuplicateRightsEvidence(
+        priorHistory: JSONObject?,
+        currentEvidence: JSONObject,
+        maxDuplicateSources: Int = 20
+    ): DuplicateRightsHistoryResult {
+        require(currentEvidence.optString("scope") == "asset_level") {
+            "Duplicate rights recovery requires exact asset-level evidence"
+        }
+        require(isImageLicenseApprovedForTraining(currentEvidence.optString("licenseDecision"))) {
+            "Duplicate rights recovery requires an approved training license"
+        }
+        val history = priorHistory?.let { JSONObject(it.toString()) } ?: JSONObject()
+        val learnedUnder = history.optJSONObject("learnedUnder")
+        val recoveredBefore = history.optJSONObject("recoveredRightsEvidence")
+        val recoveredThisRun = learnedUnder == null && recoveredBefore == null
+        if (recoveredThisRun) {
+            history.put("recoveredRightsEvidence", JSONObject(currentEvidence.toString()))
+            history.put("recoveryMethod", "exact_sha256_match_with_approved_asset_level_rights")
+        }
+        val duplicateSources = history.optJSONArray("duplicateSources") ?: JSONArray()
+        val mediaUrl = currentEvidence.optString("mediaUrl")
+        val alreadyRecorded = (0 until duplicateSources.length()).any { index ->
+            duplicateSources.optJSONObject(index)?.optString("mediaUrl") == mediaUrl
+        }
+        if (!alreadyRecorded && duplicateSources.length() < maxDuplicateSources.coerceAtLeast(1)) {
+            duplicateSources.put(JSONObject(currentEvidence.toString()))
+        }
+        history.put("duplicateSources", duplicateSources)
+        val status = when {
+            learnedUnder != null -> "previously_learned_with_recorded_rights"
+            recoveredBefore != null || recoveredThisRun -> "previously_learned_rights_recovered"
+            else -> "previously_learned_legacy_rights_record_missing"
+        }
+        return DuplicateRightsHistoryResult(history, status, recoveredThisRun)
+    }
 
     /** Conservative policy: only explicit terms that conflict with Zypher's intended use are permanently excluded. */
     internal data class LicenseEvidence(val name: String = "", val url: String = "")

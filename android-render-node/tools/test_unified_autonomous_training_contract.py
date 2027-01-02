@@ -78,7 +78,7 @@ def main() -> None:
         "averageLossBefore",
         "checkpointReloadVerified",
         "LicenseUrl",
-        '"licenseShortName", license',
+        '"licenseShortName", cleanedLicense',
         'meta.optJSONObject("UsageTerms")?.optString("value")',
         'meta.optJSONObject("Credit")?.optString("value")',
         'meta.optJSONObject("AttributionRequired")?.optString("value")',
@@ -172,13 +172,20 @@ def main() -> None:
     start_start = IMAGE.index('if (intent?.action == ACTION_START', stop_start)
     stop_block = IMAGE[stop_start:start_start]
     assert "thread?.takeIf { it.isAlive && it !== Thread.currentThread() }?.interrupt()" in stop_block and "activeConnection?.disconnect()" in stop_block, "manual stop must immediately interrupt active image work"
-    # License metadata is provenance only, never a discovery or ingestion gate.
+    # General page metadata remains provenance only. URL suppression is based on
+    # explicit learned/duplicate/terminal state, not the ambiguous legacy seen set.
     require(IMAGE, (
         'val meta = info.optJSONObject("extmetadata") ?: JSONObject()',
-        'if (!imageUrl.startsWith("https://") || imageUrl in seen)',
+        'val learnedImageUrls = prefs.getStringSet("learned_image_urls", emptySet())',
+        'val duplicateImageUrls = prefs.getStringSet("duplicate_image_urls", emptySet())',
+        'val terminalImageUrls = prefs.getStringSet("terminal_image_urls", emptySet())',
+        'val alreadyHandled = PublicWebMediaCatalog.isImageUrlAlreadyHandled(',
+        'imageUrl, learnedImageUrls, duplicateImageUrls, terminalImageUrls',
+        'if (!imageUrl.startsWith("https://") || alreadyHandled)',
+        'candidate.put("resumedFromPreviousRun", true)',
         '.put("usageTerms", meta.optJSONObject("UsageTerms")?.optString("value").orEmpty().stripHtml())',
         '.put("attributionRequired", meta.optJSONObject("AttributionRequired")?.optString("value").orEmpty())',
-    ), "public image metadata remains optional provenance")
+    ), "image URL state, retry eligibility and provenance-preserving resume")
     for obsolete_license_gate in (
         "publicDomainVerified",
         "licenseNeedsAttribution",
@@ -188,11 +195,16 @@ def main() -> None:
     ):
         assert obsolete_license_gate not in IMAGE, obsolete_license_gate
     require(CATALOG, (
+        'internal fun imageDiscoveryTargetForDuration(durationMs: Long): Int',
+        'boundedDuration * 12L + 59_999L',
         'fun discoverImages(',
         'maxCandidates: Int = 1',
         "pageBudget = imageDiscoveryPageBudget(maxCandidates),",
         'mediaKind = "image", shouldStop = shouldStop)',
         'internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int',
+        'mergeResumedAndDiscoveredImageCandidates(',
+        'shouldRefreshImageBootstrap(',
+        'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }',
         '.take(maxCandidates.coerceAtLeast(1))',
         'item.mediaUrl in excludedMediaUrls',
         'onRejected: (String, String) -> Unit',
@@ -319,6 +331,10 @@ def main() -> None:
         'report.optLong("trainingStepsDelta", prefs.getLong("training_steps_delta", 0L))',
         '"Quelle $currentImageIndex / $currentImageTotal: $currentImageTitle · Download $currentImagePercent %',
         'image.getInt("current_image_download_percent", -1)',
+        '"quellen_bilanziert"',
+        '"nicht_begonnen"',
+        '"nicht_klassifiziert"',
+        'report.optInt("unclassifiedCandidateCount", 0)',
     ), "minimal independent training page and separate worker reports")
     for visible_page_element in (
         "QUELLEN & LERNVERLAUF ANZEIGEN",

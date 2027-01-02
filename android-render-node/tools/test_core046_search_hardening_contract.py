@@ -25,11 +25,16 @@ checks = {
         'item.optString("summary")', 'item.optString("creator")', 'item.optString("category")',
         'item.optJSONArray("tags")', 'for (windowSize in 2..4)', 'learned.forEach', 'new approach'))
         and ".distinct().take(8)" not in CATALOG,
-    "search result redirects are unwrapped without provider-specific parsers": all(x in CATALOG for x in (
-        "unwrapSearchRedirect(absolute, searchHost)", "internal fun unwrapSearchRedirect(raw: String, providerHost: String)",
-        'listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")',
-        "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")"))
-        and 'when (providerId)' not in CATALOG,
+    "search result redirects are unwrapped without provider-specific parsers": (
+        "unwrapSearchRedirect(absolute, searchHost)" in CATALOG
+        and "internal fun unwrapSearchRedirect(raw: String, providerHost: String)" in CATALOG
+        and all(f'"{key}"' in CATALOG for key in (
+            "uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",
+            "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q",
+        ))
+        and "val sameProvider = host == provider || provider.endsWith(\".$host\") || host.endsWith(\".$provider\")" in CATALOG
+        and 'when (providerId)' not in CATALOG
+    ),
     "full query history is persisted without a fixed 300-entry truncation": '.put("searchHistory", history)' in CATALOG
         and 'trimJsonArray(history, 300)' not in CATALOG,
     "OpenSearch providers are discovered from ordinary pages": all(x in CATALOG for x in (
@@ -96,12 +101,15 @@ checks = {
         'discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,', 'excludedMediaUrls = attemptedUrls',
         'attemptedUrls', 'candidates = emptyList()'))
         and "internal fun shouldContinueImageDiscovery(" in CATALOG,
-    "image source volume has no fixed per-run count cap and ends only on time or safety limits": (
+    "image processing uses a duration-scaled file quota while source discovery remains broad": (
         "imageSourceBudgetForDuration" not in CATALOG
         and "sourceBudget" not in IMAGE
         and "calibratedSourceBudget" not in IMAGE
         and "calibrated_source_budget_reached" not in IMAGE
-        and "while (index < currentCandidates.size)" in IMAGE
+        and "imageProcessingQuotaReached" in CATALOG
+        and "imageProcessingQuotaReached" in IMAGE
+        and "processing_limit_reached" in IMAGE
+        and "while (index < currentCandidates.size &&" in IMAGE
         and "deadlineReached()" in IMAGE
         and "remainingMediaBytes(this, \"image\") <= 0L" in IMAGE
     ),
@@ -152,7 +160,11 @@ checks = {
         'refreshState.put("pagesSinceBootstrap", pagesSinceBootstrap)',
         'pagesScanned++',
         'pagesSinceBootstrap + pagesScanned',
-    )) and "val refreshBootstrap = frontier.isEmpty()" in CATALOG,
+    )) and all(x in CATALOG for x in (
+        'val refreshBootstrap = if (mediaKind == "image") {',
+        'shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)',
+        'frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }',
+    )),
     "image discovery excludes video elements and cached video records": all(x in CATALOG for x in (
         'Regex("(?is)<img\\\\b[^>]*>")',
         'Regex("(?is)<picture\\\\b[^>]*>(.*?)</picture>")',

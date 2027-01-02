@@ -143,7 +143,7 @@ checks = {
         and 'val details = if (prefsName == "zypher_autonomous_image_training")' in activity
         and 'item.optString("sourcePage")' in activity
         and 'item.optString("finalMediaUrl")' in activity
-        and 'Quelldetails kopiert (max. 2.400 Zeichen).' in activity
+        and 'Quelldetails kopiert (max. 15.000 Zeichen).' in activity
         and 'compactLearningReport(label, prefsName, fullReport)' in activity,
     "image report records actual downloaded bytes independently of coordinator ledger":
         'var totalDownloadedBytes = 0L' in image
@@ -158,7 +158,7 @@ checks = {
         and 'PublicWebMediaCatalog.decodedCamoTargetUrl(imageFinalUrl)' in image
         and '.put("suchanfrage", report.optString("bootstrapQuery", ""))' in activity
         and '.put("camo_ziel_url", item.optString("decodedMediaUrl")' in activity
-        and 'return encoded.take(2400)' in activity
+        and 'while (encoded.length > 15000' in activity
         and 'imageDiagnostics.put("skip_arten", JSONObject())' in activity,
     "image changed-parameter report uses exact snapshot delta without changing live callback":
         'val imageParameterSnapshot = engine.captureParameterSnapshot()' in image
@@ -221,10 +221,13 @@ checks = {
             'SearchProvider("google-html"', 'SearchProvider("brave-html"',
             'SearchProvider("mojeek-html"', 'https://searx.space/data/instances.json',
         )),
-    "Google search redirect URLs are unwrapped without trusting their destination":
-        '"redirect_url", "r", "u", "q"' in catalog and 'normalizePublicUrl(unwrapped)' in catalog,
+    "Google and image search redirect URLs are unwrapped without trusting their destination":
+        all(f'"{key}"' in catalog for key in (
+            "redirect_url", "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q",
+        )) and 'normalizePublicUrl(unwrapped)' in catalog,
     "image and video crawlers bootstrap from their own independent query profiles":
-        'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+        'val bootstrapUrlBudget = if (mediaKind == "image")' in catalog
+        and 'maxUrls = bootstrapUrlBudget.coerceAtLeast(50L)' in catalog
         and 'searchProfile = kind' in catalog
         and 'imageSearchSeedQueries()' in catalog and '"videos" -> listOf(' in catalog
         and 'File(root, "$kind-frontier.json")' in catalog,
@@ -336,10 +339,12 @@ checks["image failure reports preserve durable parameter diagnostics"] = (
     and 'imageParameterCount = runCatching { durableEngine.captureParameterSnapshot().size }' in image
 )
 
-checks["pending image candidates are resumed before any new discovery request"] = (
-    "if (savedPendingCandidates.isEmpty())" in image
-    and "var candidates = if (savedPendingCandidates.isNotEmpty()) savedPendingCandidates else discovery.candidates" in image
-    and image.index("if (savedPendingCandidates.isEmpty())") < image.index("var candidates = if (savedPendingCandidates.isNotEmpty())")
+checks["pending image candidates resume without starving fresh discovery"] = (
+    'candidate.put("resumedFromPreviousRun", true)' in image
+    and "var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget," in image
+    and "var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(" in image
+    and image.index("var discovery = PublicWebMediaCatalog.discoverImages") < image.index("var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates")
+    and "candidate.put(\"discoveryOrigin\", \"pending_resume\")" not in image
 )
 checks["compact image license and skip counters are derived from per-source outcomes"] = all(token in activity for token in (
     "val imageLicenseReviewOpen = imageOutcomeItems.count",

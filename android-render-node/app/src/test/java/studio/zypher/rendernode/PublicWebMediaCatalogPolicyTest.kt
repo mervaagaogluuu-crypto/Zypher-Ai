@@ -1,5 +1,6 @@
 package studio.zypher.rendernode
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 import org.junit.Assert.assertEquals
@@ -15,6 +16,193 @@ import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
 
 class PublicWebMediaCatalogPolicyTest {
+    @Test
+    fun imageDiscoveryReservesTimeForCandidateProcessing() {
+        assertFalse(PublicWebMediaCatalog.imageDiscoveryShouldStop(199_999L, 300_000L, false))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(200_000L, 300_000L, false))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(0L, 300_000L, true))
+        assertTrue(PublicWebMediaCatalog.imageDiscoveryShouldStop(120_000L, 120_000L, false))
+    }
+
+    @Test
+    fun imageBootstrapYieldsBeforeTheRunDeadline() {
+        assertFalse(PublicWebMediaCatalog.shouldStopImageBootstrap(
+            PublicWebMediaCatalog.IMAGE_BOOTSTRAP_MAX_DURATION_MS - 1L, false
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldStopImageBootstrap(
+            PublicWebMediaCatalog.IMAGE_BOOTSTRAP_MAX_DURATION_MS, false
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldStopImageBootstrap(0L, true))
+    }
+
+    @Test
+    fun profileAndThumbnailImagesAreFilteredWithoutBlockingOrdinaryArtwork() {
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://a.deviantart.net/avatars-big/r/i/risachantag.jpg"))
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/art/thumbnail/painting.jpg"))
+        assertTrue(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/users/42/image.jpg", "<img class='user-avatar' src='x'>"))
+        assertFalse(PublicWebMediaCatalog.isLikelyProfileOrThumbnailImage("https://cdn.example.org/artworks/painting-01.jpg", "<img class='artwork-image'>"))
+    }
+
+    @Test
+    fun resumedCandidatesKeepOriginAndFreshApprovedRightsEvidenceCanReplaceOlderMetadata() {
+        fun candidate(origin: String, license: String, licenseUrl: String) = JSONObject()
+            .put("title", "Test image")
+            .put("sourcePage", "https://museum.example.org/object/1")
+            .put("discoveryOrigin", origin)
+            .put("imageinfo", JSONArray().put(JSONObject()
+                .put("url", "https://cdn.example.org/image.jpg")
+                .put("license", license)
+                .put("licenseUrl", licenseUrl)
+                .put("copyrighted", "False")
+                .put("mime", "image/jpeg")))
+
+        val resumed = candidate("fresh_page", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+        val approvedApi = candidate("rights_api", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+        val merged = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
+            listOf(resumed), listOf(approvedApi), 60
+        )
+        assertEquals(1, merged.size)
+        assertEquals("rights_api", merged.single().optString("discoveryOrigin"))
+        assertFalse(merged.single().optBoolean("resumedFromPreviousRun"))
+
+        val unknownApi = candidate("rights_api", "", "")
+        val retained = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
+            listOf(resumed), listOf(unknownApi), 60
+        )
+        assertEquals("fresh_page", retained.single().optString("discoveryOrigin"))
+        assertTrue(retained.single().optBoolean("resumedFromPreviousRun"))
+    }
+
+    @Test
+    fun knownUrlIsOnlyTerminalWhenLearnedDuplicateOrExplicitlyTerminal() {
+        val url = "https://cdn.example.org/image.jpg"
+        assertFalse(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), emptySet(), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, setOf(url), emptySet(), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), setOf(url), emptySet()))
+        assertTrue(PublicWebMediaCatalog.isImageUrlAlreadyHandled(url, emptySet(), emptySet(), setOf(url)))
+    }
+
+    @Test
+    fun exhaustedVisitedFrontierTriggersFreshBootstrapInsteadOfZeroPageLoop() {
+        val old = "https://example.org/old-page"
+        val fresh = "https://example.org/fresh-page"
+        assertTrue(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(old), setOf(old), emptyMap(), 0, 1_000L
+        ))
+        assertFalse(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(fresh), emptySet(), emptyMap(), 0, 1_000L
+        ))
+        assertTrue(PublicWebMediaCatalog.shouldRefreshImageBootstrap(
+            listOf(fresh), emptySet(), mapOf(fresh to 2_000L), 0, 1_000L
+        ))
+    }
+
+    @Test
+    fun candidatesAfterDeadlineAreDeferredWithoutBypassingRobotsOrKnownUrlFilters() {
+        val approved = PublicWebMediaCatalog.PageMedia(
+            "https://museum.example.org/object/1", "Open artwork", "Artist",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val known = approved.copy(mediaUrl = "https://cdn.example.org/known.jpg")
+        val decorative = approved.copy(mediaUrl = "https://github.com/assets/badge.svg")
+        val video = approved.copy(mediaUrl = "https://cdn.example.org/clip.mp4", mime = "video/mp4")
+        val later = approved.copy(mediaUrl = "https://cdn.example.org/later.jpg")
+
+        val deferred = PublicWebMediaCatalog.deferUnprocessedImageCandidates(
+            listOf(approved, known, decorative, video, later), 0, setOf(known.mediaUrl)
+        )
+        assertEquals(listOf(approved.mediaUrl, later.mediaUrl), deferred.map { it.mediaUrl })
+        // Deferred candidates are not robots-approved by this helper; the downloader
+        // still performs the mandatory robots check before issuing any network request.
+        assertTrue(deferred.all { it.discoveryOrigin == "rights_api" })
+    }
+
+    @Test
+    fun approvedRightsApiVariantsKeepTheirProvenanceAndArePrioritizedBeforeFreshPages() {
+        val rightsApi = PublicWebMediaCatalog.PageMedia(
+            "https://museum.example.org/object/1", "Open artwork", "Artist",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork-1000w.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val fresh = PublicWebMediaCatalog.PageMedia(
+            "https://blog.example.org/post/1", "Artwork preview", "",
+            "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+            "False", "https://cdn.example.org/artwork-2000w.jpg", "image/jpeg",
+            discoveryOrigin = "fresh_page"
+        )
+        val deduplicated = PublicWebMediaCatalog.deduplicateImageVariants(listOf(fresh, rightsApi))
+        assertEquals(1, deduplicated.size)
+        assertEquals("rights_api", deduplicated.single().discoveryOrigin)
+
+        val ordinary = PublicWebMediaCatalog.PageMedia(
+            "https://example.org/page", "Ordinary image", "", "", "", "",
+            "https://other.example.org/ordinary.jpg", "image/jpeg",
+            discoveryOrigin = "fresh_page"
+        )
+        val ordered = PublicWebMediaCatalog.prioritizeRightsApiCandidates(listOf(ordinary, rightsApi))
+        assertEquals(listOf("rights_api", "fresh_page"), ordered.map { it.discoveryOrigin })
+    }
+
+    @Test
+    fun approvedExactHashRightsRecoverLegacyHistoryWithoutRewritingTrainingEvidence() {
+        val evidence = JSONObject()
+            .put("scope", "asset_level")
+            .put("sourcePage", "https://clevelandart.org/art/1976.2")
+            .put("mediaUrl", "https://openaccess-cdn.clevelandart.org/1976.2/1976.2_web.jpg")
+            .put("license", "CC0 1.0")
+            .put("licenseUrl", "https://creativecommons.org/publicdomain/zero/1.0/")
+            .put("licenseDecision", "permissive_metadata")
+
+        val recovered = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(null, evidence)
+        assertEquals("previously_learned_rights_recovered", recovered.status)
+        assertTrue(recovered.recoveredThisRun)
+        assertNull(recovered.history.optJSONObject("learnedUnder"))
+        assertEquals("CC0 1.0", recovered.history.optJSONObject("recoveredRightsEvidence")?.optString("license"))
+        assertEquals(1, recovered.history.optJSONArray("duplicateSources")?.length())
+
+        val repeated = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(recovered.history, evidence)
+        assertFalse(repeated.recoveredThisRun)
+        assertEquals("previously_learned_rights_recovered", repeated.status)
+        assertEquals(1, repeated.history.optJSONArray("duplicateSources")?.length())
+    }
+
+    @Test
+    fun legacyRightsRecoveryRejectsUnknownOrNonAssetEvidenceAndPreservesOriginalRights() {
+        val unknown = JSONObject()
+            .put("scope", "asset_level")
+            .put("mediaUrl", "https://cdn.example.org/unknown.jpg")
+            .put("licenseDecision", "review_open")
+        try {
+            PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(null, unknown)
+            throw AssertionError("Unknown rights must not recover a legacy hash")
+        } catch (_: IllegalArgumentException) {
+        }
+
+        val original = JSONObject().put("license", "CC0 1.0")
+        val history = JSONObject().put("learnedUnder", original)
+        val approved = JSONObject()
+            .put("scope", "asset_level")
+            .put("mediaUrl", "https://cdn.example.org/known.jpg")
+            .put("licenseDecision", "permissive_metadata")
+        val result = PublicWebMediaCatalog.recordApprovedDuplicateRightsEvidence(history, approved)
+        assertEquals("previously_learned_with_recorded_rights", result.status)
+        assertFalse(result.recoveredThisRun)
+        assertEquals("CC0 1.0", result.history.optJSONObject("learnedUnder")?.optString("license"))
+        assertNull(result.history.optJSONObject("recoveredRightsEvidence"))
+    }
+
+    @Test
+    fun imageDiscoveryTargetScalesAtTwelveCandidatesPerMinute() {
+        assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
+        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L))
+        assertEquals(180, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(15L * 60_000L))
+        assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
+        assertEquals(4_320, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
+    }
+
     @Test
     fun githubRepositoryLicenseMetadataIsCapturedWithoutGrantingAssetClearance() {
         val imageUrl = "https://github.com/zhang-haojie/LetsTalk/blob/main/assets/teaser_tmm.png?raw=true"
@@ -40,7 +228,7 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun rightsFirstApiPolicyVersionForcesARecheckOfPreviouslyVisitedEndpoints() {
-        assertEquals(7, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
+        assertEquals(9, PublicWebMediaCatalog.IMAGE_LICENSE_FIRST_API_POLICY_VERSION)
         assertTrue(PublicWebMediaCatalog.isImageRightsApiSearchUrl(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&prop=imageinfo&iiprop=extmetadata"))
         assertFalse(PublicWebMediaCatalog.isImageRightsApiSearchUrl("https://example.org/image.jpg"))
@@ -128,6 +316,21 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageCatalogRoundTripPreservesDiscoveryOriginAndLegacyEntriesAreCached() {
+        val rightsApi = PublicWebMediaCatalog.PageMedia(
+            "https://api.example.org/record/1", "Open image", "Creator",
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
+            "False", "https://cdn.example.org/open.jpg", "image/jpeg",
+            discoveryOrigin = "rights_api"
+        )
+        val restored = PublicWebMediaCatalog.fromJson(PublicWebMediaCatalog.toJson(rightsApi))
+        assertEquals("rights_api", restored?.discoveryOrigin)
+
+        val legacy = PublicWebMediaCatalog.toJson(rightsApi).apply { remove("discoveryOrigin") }
+        assertEquals("cached_catalog", PublicWebMediaCatalog.fromJson(legacy)?.discoveryOrigin)
+    }
+
+    @Test
     fun canonicalImageRightsSurviveTheCommonImagePageAdapter() {
         val media = PublicWebMediaCatalog.PageMedia(
             "https://source.example.org/open-art", "Open art", "Example Artist",
@@ -158,13 +361,14 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun tenAdditionalSearchProvidersAreRegisteredWithoutDuplicateIds() {
+    fun additionalSearchProvidersAreRegisteredWithoutDuplicateIds() {
         val ids = PublicWebMediaCatalog.defaultSearchProviderIds()
-        assertEquals(20, ids.size)
+        assertEquals(26, ids.size)
         assertEquals(ids.size, ids.distinct().size)
         listOf(
             "baidu-html", "naver-html", "seznam-html", "sogou-html", "so360-html",
-            "shenma-html", "swisscows-html", "yep-html", "metager-html", "marginalia-html"
+            "shenma-html", "swisscows-html", "yep-html", "metager-html", "marginalia-html",
+            "google-images", "bing-images", "brave-images", "duckduckgo-images", "yahoo-images", "qwant-images"
         ).forEach { assertTrue("Missing provider: $it", it in ids) }
     }
 
@@ -238,6 +442,29 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun metMuseumObjectExpansionCannotStarveIndependentSearchPages() {
+        val api = "https://api.example.org/rights"
+        val metObjects = (1..30).map {
+            "https://collectionapi.metmuseum.org/public/collection/v1/objects/$it"
+        }
+        val freshSearchPage = "https://independent-search.example.org/results"
+        val ordered = PublicWebMediaCatalog.prioritizeUnvisitedLicenseFirstSources(
+            existing = metObjects + freshSearchPage,
+            prioritySources = listOf(api),
+            visited = emptySet()
+        )
+        assertEquals(api, ordered.first())
+        assertEquals(
+            metObjects.take(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH),
+            ordered.drop(1).take(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH)
+        )
+        assertEquals(freshSearchPage,
+            ordered[1 + PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH])
+        assertEquals(metObjects.drop(PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH),
+            ordered.drop(2 + PublicWebMediaCatalog.MAX_MET_OBJECT_PRIORITY_PER_BATCH))
+    }
+
+    @Test
     fun legacyImageCandidatesWaitForEligibleRightsFirstApis() {
         val priority = listOf("https://api.example.org/cc0", "https://api.example.org/openverse")
         assertTrue(PublicWebMediaCatalog.shouldDeferLegacyImageCandidates(
@@ -253,7 +480,7 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun pendingRightsFirstWaveNeverLeaksFreshLegacyHtmlCandidates() {
+    fun rightsFirstWaveKeepsApiPriorityWithoutStarvingFreshHtmlCandidates() {
         val rightsFirst = PublicWebMediaCatalog.PageMedia(
             "https://commons.wikimedia.org/wiki/File:Open.jpg", "Open", "Artist",
             "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -269,7 +496,7 @@ class PublicWebMediaCatalogPolicyTest {
             cachedCandidates = emptyList(),
             deferLegacy = true
         )
-        assertEquals(listOf(rightsFirst), deferred)
+        assertEquals(listOf(rightsFirst, legacy), deferred)
 
         val noRightsApiResults = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
             rightsFirstCandidates = emptyList(),
@@ -277,7 +504,7 @@ class PublicWebMediaCatalogPolicyTest {
             cachedCandidates = emptyList(),
             deferLegacy = true
         )
-        assertTrue(noRightsApiResults.isEmpty())
+        assertEquals(listOf(legacy), noRightsApiResults)
 
         val resumedLegacy = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
             rightsFirstCandidates = listOf(rightsFirst),
@@ -286,6 +513,30 @@ class PublicWebMediaCatalogPolicyTest {
             deferLegacy = false
         )
         assertEquals(listOf(rightsFirst, legacy), resumedLegacy)
+
+        val apiCandidates = (1..4).map { index ->
+            rightsFirst.copy(
+                title = "Rights API $index",
+                mediaUrl = "https://upload.wikimedia.org/open-$index.jpg"
+            )
+        }
+        val freshCandidates = (1..4).map { index ->
+            legacy.copy(
+                title = "Fresh page $index",
+                mediaUrl = "https://cdn.example.org/fresh-$index.jpg"
+            )
+        }
+        val interleaved = PublicWebMediaCatalog.selectImageCandidatesForLicensePriority(
+            rightsFirstCandidates = apiCandidates,
+            freshCandidates = freshCandidates,
+            cachedCandidates = emptyList(),
+            deferLegacy = true
+        )
+        assertEquals(
+            listOf(apiCandidates[0], freshCandidates[0], apiCandidates[1], freshCandidates[1],
+                apiCandidates[2], freshCandidates[2], apiCandidates[3], freshCandidates[3]),
+            interleaved
+        )
 
         val cachedWithoutRights = legacy.copy(
             pageUrl = "https://commons.wikimedia.org/wiki/File:Open.jpg",
@@ -357,6 +608,16 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(providers.drop(3).take(8),
             PublicWebMediaCatalog.selectParallelSearchProviderIds(providers, 16L, 8))
         assertTrue(PublicWebMediaCatalog.selectParallelSearchProviderIds(emptyList(), 0L).isEmpty())
+    }
+
+    @Test
+    fun imageSearchUsesDedicatedVerticalsAndRotatesLargeProviderPool() {
+        val ids = PublicWebMediaCatalog.defaultSearchProviderIds()
+        listOf("google-images", "bing-images", "brave-images", "duckduckgo-images", "yahoo-images", "qwant-images")
+            .forEach { assertTrue("Missing image provider $it", it in ids) }
+        assertTrue(ids.size >= 26)
+        assertEquals(ids.take(8), PublicWebMediaCatalog.selectParallelSearchProviderIds(ids, 0L, 8))
+        assertEquals(ids.drop(8).take(8), PublicWebMediaCatalog.selectParallelSearchProviderIds(ids, 8L, 8))
     }
 
     @Test
@@ -614,7 +875,7 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
-    fun structuredImageMetadataUsesThumbnailAndExplicitLicense() {
+    fun structuredImageMetadataDoesNotPromoteThumbnailToOriginalAsset() {
         val html = """
             <script type="application/ld+json">
             {"@type":"ImageObject","name":"Open image",
@@ -624,10 +885,7 @@ class PublicWebMediaCatalogPolicyTest {
             </script>
         """.trimIndent()
         val media = PublicWebMediaCatalog.extractStructuredMedia(html, "image")
-        assertEquals(1, media.size)
-        assertEquals("https://cdn.example.org/open-image.jpg", media.single().mediaUrl)
-        assertEquals("CC0 1.0", media.single().license)
-        assertEquals("https://creativecommons.org/publicdomain/zero/1.0", media.single().licenseUrl)
+        assertTrue(media.isEmpty())
     }
 
     @Test
@@ -813,6 +1071,29 @@ class PublicWebMediaCatalogPolicyTest {
         val noImage = """{"objectID":11630,"isPublicDomain":true,"primaryImage":"","primaryImageSmall":""}"""
         assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(copyrighted))
         assertNull(PublicWebMediaCatalog.extractMetMuseumOpenAccessMedia(noImage))
+    }
+
+    @Test
+    fun officialImageRightsApisRotatePaginationAcrossRuns() {
+        val first = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(0)
+        val second = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrlsForCursor(1)
+        assertTrue(first.any { it.contains("api.artic.edu") && it.contains("page=1") })
+        assertTrue(second.any { it.contains("api.artic.edu") && it.contains("page=2") })
+        assertTrue(first.any { it.contains("openaccess-api.clevelandart.org") && it.contains("skip=0") })
+        assertTrue(second.any { it.contains("openaccess-api.clevelandart.org") && it.contains("skip=100") })
+        assertTrue(first.any { it.contains("collectionapi.metmuseum.org") && it.contains("offset=0") })
+        assertTrue(second.any { it.contains("collectionapi.metmuseum.org") && it.contains("offset=100") })
+        assertTrue(first.any { it.contains("api.openverse.org") && it.contains("page=1") })
+        assertTrue(second.any { it.contains("api.openverse.org") && it.contains("page=2") })
+        assertTrue(first.any { it.contains("commons.wikimedia.org") && it.contains("gsroffset=0") })
+        assertTrue(second.any { it.contains("commons.wikimedia.org") && it.contains("gsroffset=100") })
+    }
+
+    @Test
+    fun metMuseumSearchReturnsEnoughIdsForBoundedObjectProcessing() {
+        val ids = (1..80).joinToString(",")
+        val json = """{"objectIDs":[$ids]}"""
+        assertEquals(40, PublicWebMediaCatalog.extractMetMuseumOpenAccessObjectIds(json).size)
     }
 
     @Test
@@ -1046,8 +1327,8 @@ class PublicWebMediaCatalogPolicyTest {
     fun staleImageBootstrapCacheCannotFillBatchBeforeFreshSearchProvidersRun() {
         assertEquals(1, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(1))
         assertEquals(30, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(240))
-        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(480))
-        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(10_000))
+        assertEquals(60, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(480))
+        assertEquals(1_250, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(10_000))
     }
 
     @Test
@@ -1111,22 +1392,33 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
-        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
-        assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
-        assertEquals(24, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
-        assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
-        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(120))
-        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(8_640))
-        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
+        assertEquals(20, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
+        assertEquals(160, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
+        assertEquals(480, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
+        assertEquals(960, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
+        assertEquals(2_400, PublicWebMediaCatalog.imageDiscoveryPageBudget(120))
+        assertEquals(172_800, PublicWebMediaCatalog.imageDiscoveryPageBudget(8_640))
+        assertEquals(20, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
     }
 
     @Test
     fun imageDiscoveryTargetScalesFromMeasuredDeviceThroughput() {
-        assertEquals(24, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60_000L))
-        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
-        assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(30L * 60_000L))
-        assertEquals(1_440, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
-        assertEquals(8_640, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
+        assertEquals(12, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60_000L))
+        assertEquals(60, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L))
+        assertEquals(360, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(30L * 60_000L))
+        assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
+        assertEquals(4_320, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
+    }
+
+    @Test
+    fun imageProcessingQuotaCapsFilesPerRunAndScalesWithDuration() {
+        val fiveMinuteLimit = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L)
+        val tenMinuteLimit = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L)
+        assertEquals(60, fiveMinuteLimit)
+        assertEquals(120, tenMinuteLimit)
+        assertFalse(PublicWebMediaCatalog.imageProcessingQuotaReached(30, 20, 9, fiveMinuteLimit))
+        assertTrue(PublicWebMediaCatalog.imageProcessingQuotaReached(30, 20, 10, fiveMinuteLimit))
+        assertTrue(PublicWebMediaCatalog.imageProcessingQuotaReached(120, 0, 0, tenMinuteLimit))
     }
 
     @Test
@@ -1152,6 +1444,24 @@ class PublicWebMediaCatalogPolicyTest {
         assertFalse(PublicWebMediaCatalog.usesLearnedCatalogQueries("images"))
         assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("research"))
         assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("videos"))
+    }
+
+    @Test
+    fun imageDiscoveryFiltersGithubChromeAndDocumentPagesBeforeTheyBecomeCandidates() {
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://github.githubassets.com/assets/platform-025c223913033b6d.webp"))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://opengraph.githubassets.com/abc/repo"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://github.com/owner/repo/blob/main/.gitignore"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://github.com/owner/repo/actions"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://docs.google.com/document/d/example/edit"))
+        assertFalse(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://commons.wikimedia.org/wiki/File:Open_image.jpg"))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://user-images.githubusercontent.com/123/image.webp"))
     }
 
     @Test
