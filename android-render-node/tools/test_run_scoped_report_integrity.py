@@ -75,7 +75,9 @@ assert 'searchProfile: String = "research"' in catalog
 assert 'public-web-bootstrap-$searchProfile-state.json' in catalog
 assert 'imageSearchSeedQueries()' in catalog
 assert '"videos" -> listOf(' in catalog
-assert 'maxUrls = (pageBudget.toLong() * 20L).coerceAtLeast(50L)' in catalog
+assert 'val bootstrapUrlBudget = if (mediaKind == "image")' in catalog
+assert 'maxUrls = bootstrapUrlBudget.coerceAtLeast(50L)' in catalog
+assert 'pageBudget.toLong() * 20L' in catalog
 assert 'searchProfile = kind' in catalog
 assert '.put("anbieter_fehler_gesamt", providerErrorsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
 assert '.put("anbieter_timeouts_gesamt", providerTimeoutsTotal)' in (ROOT / "app/src/main/java/studio/zypher/rendernode/MainActivity.kt").read_text()
