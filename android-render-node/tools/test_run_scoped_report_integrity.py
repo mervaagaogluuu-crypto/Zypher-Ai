@@ -119,12 +119,15 @@ assert 'compactLearningReport(label, prefsName, raw.ifBlank { "{}" })' in (APP /
 
 # Duplicate content keeps its training history separate from the current asset's rights.
 assert 'image_rights_evidence_by_sha256' in image
-assert '.put("learnedUnder", currentRightsEvidence)' in image
-assert '.put("duplicateSources", duplicateSources)' in image
-assert 'previously_learned_with_recorded_rights' in image
-assert 'previously_learned_legacy_rights_record_missing' in image
-assert '.put("currentDuplicateRightsEvidence", currentRightsEvidence)' in image
-assert '.put("rightsEvidenceScope", "asset_level")' in image
+assert 'recordApprovedDuplicateRightsEvidence' in image
+assert '.put("recoveredRightsEvidence", recoveredRightsEvidence ?: JSONObject.NULL)' in image
+assert '.put("rightsHistoryRecoveredThisRun", rightsHistory.recoveredThisRun)' in image
+assert 'recordApprovedDuplicateRightsEvidence' in catalog
+assert '.put("recoveredRightsEvidence", JSONObject(currentEvidence.toString()))' in catalog
+assert 'previously_learned_with_recorded_rights' in catalog
+assert 'previously_learned_rights_recovered' in catalog
+assert 'previously_learned_legacy_rights_record_missing' in catalog
+assert 'currentEvidence.optString("scope") == "asset_level"' in catalog
 activity = (APP / "MainActivity.kt").read_text(encoding="utf-8")
 assert 'duplicateContentStatus' in activity
 assert 'previousTrainingRightsEvidence' in activity
