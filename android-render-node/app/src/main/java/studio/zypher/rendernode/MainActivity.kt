@@ -1913,13 +1913,21 @@ class MainActivity : Activity() {
                 val license = item.optString("license").ifBlank { item.optString("licenseShortName") }.ifBlank { "nicht angegeben" }.take(70)
                 val decision = item.optString("licenseDecision").ifBlank { item.optString("licenseReviewStatus") }.ifBlank { "nicht geprüft" }.take(50)
                 val causeChain = item.optString("causeChain").take(180)
-                val error = item.optString("error").ifBlank { item.optString("reason") }
-                    .ifBlank { item.optString("skipCategory") }.replace('\n', ' ').take(220)
+                val duplicateContentStatus = item.optString("duplicateContentStatus").take(80)
+                val previousTrainingRightsEvidence = item.optJSONObject("previousTrainingRightsEvidence")
+                val previousRightsSummary = previousTrainingRightsEvidence?.let { evidence ->
+                    val priorLicense = evidence.optString("license").ifBlank { evidence.optString("licenseShortName") }
+                    val priorDecision = evidence.optString("licenseDecision")
+                    if (priorLicense.isBlank() && priorDecision.isBlank()) "historischer Rechtebeleg vorhanden"
+                    else listOf(priorLicense, priorDecision).filter { it.isNotBlank() }.joinToString(" / ").take(120)
+                }.orEmpty()
                 val line = "[$outcome] $title | Lizenz=$license ($decision) | MIME=" +
                     item.optString("httpMimeType").ifBlank { item.optString("mimeType", "?") }.take(40) +
                     " | Bytes=" + item.optLong("downloadedBytes", 0L) +
                     " | HTTP=" + item.optInt("httpStatus", 0) +
                     " | Quelle=$source | Medium=$media" +
+                    (if (duplicateContentStatus.isNotBlank()) " | Duplikatstatus=$duplicateContentStatus" else "") +
+                    (if (previousRightsSummary.isNotBlank()) " | Frühere Trainingsrechte=$previousRightsSummary" else "") +
                     (if (error.isNotBlank()) " | Grund=$error" else "") + (if (causeChain.isNotBlank()) " | Ursache=$causeChain" else "") + "\n"
                 if (out.length + line.length > 14800) break
                 out.append(line)
