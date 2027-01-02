@@ -121,6 +121,7 @@ internal object PublicWebMediaCatalog {
     internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 9
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
+    internal const val IMAGE_BOOTSTRAP_MAX_DURATION_MS = 45_000L
     // Keep institutional object APIs near the front without letting a large
     // object-ID expansion consume an entire short run before ordinary search pages.
     internal const val MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8
@@ -1898,6 +1899,10 @@ internal object PublicWebMediaCatalog {
     ): Boolean = frontier.isEmpty() || pagesSinceBootstrap >= IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL ||
         frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
 
+    /** Yield bootstrap search early enough that the same run can fetch and classify pages. */
+    internal fun shouldStopImageBootstrap(elapsedMs: Long, externallyStopped: Boolean): Boolean =
+        externallyStopped || elapsedMs >= IMAGE_BOOTSTRAP_MAX_DURATION_MS
+
     /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
     /**
      * Search/source-page work is deliberately not capped at the file quota.
@@ -2151,6 +2156,17 @@ internal object PublicWebMediaCatalog {
             shouldRefreshImageBootstrap(frontier.toList(), visited, cooldownSnapshot, pagesSinceBootstrap, nowMs)
         } else frontier.isEmpty()
         if (refreshBootstrap) {
+            val bootstrapStartedAtNanos = System.nanoTime()
+            val bootstrapShouldStop = {
+                if (mediaKind == "image") {
+                    shouldStopImageBootstrap(
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - bootstrapStartedAtNanos),
+                        shouldStop()
+                    )
+                } else {
+                    shouldStop()
+                }
+            }
             val bootstrapUrlBudget = if (mediaKind == "image") {
                 pageBudget.toLong()
             } else {
@@ -2160,7 +2176,7 @@ internal object PublicWebMediaCatalog {
                 filesDir,
                 maxUrls = bootstrapUrlBudget.coerceAtLeast(50L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 searchProfile = kind,
-                shouldStop = shouldStop
+                shouldStop = bootstrapShouldStop
             )
             if (bootstrap.urls.isNotEmpty()) {
                 val prioritized = prioritizeBootstrapFrontier(frontier.toList(), bootstrap.urls)
