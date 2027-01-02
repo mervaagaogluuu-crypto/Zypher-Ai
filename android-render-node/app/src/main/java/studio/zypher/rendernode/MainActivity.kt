@@ -1779,11 +1779,11 @@ class MainActivity : Activity() {
                 var encoded = compactPayload.toString()
                 val samples = imageDiagnostics?.optJSONArray("beispiele")
                 val discoveryErrors = imageDiagnostics?.optJSONArray("entdeckungsfehler")
-                while (encoded.length > 2400 && discoveryErrors != null && discoveryErrors.length() > 0) {
+                while (encoded.length > 15000 && discoveryErrors != null && discoveryErrors.length() > 0) {
                     discoveryErrors.remove(discoveryErrors.length() - 1)
                     encoded = compactPayload.toString()
                 }
-                if (encoded.length > 2400 && imageDiagnostics != null) {
+                if (encoded.length > 15000 && imageDiagnostics != null) {
                     imageDiagnostics.put("netzwerk", JSONObject()
                         .put("allowMobileData", network?.optBoolean("allowMobileData", false) ?: false)
                         .put("activeWifi", network?.optBoolean("activeWifi", false) ?: false)
@@ -1793,20 +1793,20 @@ class MainActivity : Activity() {
                         .put("reason", network?.optString("reason", "").orEmpty()))
                     encoded = compactPayload.toString()
                 }
-                if (encoded.length > 2400) {
+                if (encoded.length > 15000) {
                     val sample = imageDiagnostics?.optJSONArray("beispiele")?.optJSONObject(0)
                     sample?.let { it.put("fehler", it.optString("fehler").take(100)) }
                     encoded = compactPayload.toString()
                 }
-                if (encoded.length > 2400) imageDiagnostics?.remove("beispiele")
+                if (encoded.length > 15000) imageDiagnostics?.remove("beispiele")
                 encoded = compactPayload.toString()
-                if (encoded.length > 2400 && imageDiagnostics != null) {
+                if (encoded.length > 15000 && imageDiagnostics != null) {
                     imageDiagnostics.put("skip_arten", JSONObject())
                     imageDiagnostics.put("entdeckungsfehler", JSONArray())
                     imageDiagnostics.put("letzte_fehler", JSONArray())
                     encoded = compactPayload.toString()
                 }
-                if (encoded.length > 2400) {
+                if (encoded.length > 15000) {
                     // Preserve actionable discovery and rights diagnostics even when the
                     // full report exceeds the clipboard contract. Keep only compact counters.
                     val compactProviders = JSONArray()
@@ -1860,100 +1860,77 @@ class MainActivity : Activity() {
         fun imageSourceDetails(raw: String): String {
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
             val sourceItems = report.optJSONArray("items") ?: JSONArray()
-            // Surface real failures first; discovery-level diagnostics are stored separately.
-            val items = JSONArray().apply {
-                val ordered = (0 until sourceItems.length()).mapNotNull { sourceItems.optJSONObject(it) }
-                    .sortedBy { item ->
-                        when (item.optString("outcome")) {
-                            "failed" -> 0
-                            "skipped" -> 1
-                            "not_attempted" -> 2
-                            "processed" -> 3
-                            else -> 4
-                        }
+            val items = (0 until sourceItems.length()).mapNotNull { sourceItems.optJSONObject(it) }
+                .sortedBy { item ->
+                    when (item.optString("outcome")) {
+                        "failed" -> 0
+                        "skipped" -> 1
+                        "not_attempted" -> 2
+                        "processed" -> 3
+                        else -> 4
                     }
-                ordered.forEach { put(it) }
-            }
+                }
+            val counts = items.groupingBy { it.optString("outcome", "unbekannt") }.eachCount()
             val out = StringBuilder()
             out.append("BILDER LERNEN · QUELLEN- & FEHLERDETAILS\n")
-            out.append("Quellen: ").append(report.optInt("candidatesFound", items.length()))
+            out.append("Quellen: ").append(report.optInt("candidatesFound", items.size))
                 .append(" · gelernt: ").append(report.optInt("imagesProcessed", 0))
                 .append(" · übersprungen: ").append(report.optInt("imagesSkipped", 0))
                 .append(" · Fehler: ").append(maxOf(report.optInt("imagesFailed", 0), report.optInt("discoveryErrorCount", 0)))
                 .append(" · nicht begonnen: ").append(report.optInt("notAttemptedSources", 0))
                 .append(" · unklassifiziert: ").append(report.optInt("unclassifiedCandidateCount", 0)).append("\n")
+            out.append("Datensätze: ").append(items.size)
+                .append(" · fehlgeschlagen: ").append(counts["failed"] ?: 0)
+                .append(" · übersprungen: ").append(counts["skipped"] ?: 0)
+                .append(" · gelernt: ").append(counts["processed"] ?: 0)
+                .append(" · Herkunft (frisch/API/Cache/Wiederaufnahme): ")
+            val provenance = report.optJSONObject("candidateProvenance") ?: JSONObject()
+            out.append(provenance.optInt("freshPageCandidates", 0)).append("/")
+                .append(provenance.optInt("rightsApiCandidates", 0)).append("/")
+                .append(provenance.optInt("cachedCatalogCandidates", 0)).append("/")
+                .append(provenance.optInt("pendingResumeCandidates", 0)).append("\n")
+            val pipeline = report.optJSONObject("rightsApiCandidatePipeline") ?: JSONObject()
+            if (pipeline.length() > 0) out.append("Rechte-API Übergabe (aktueller Lauf): ").append(pipeline.toString()).append("\n")
+            val rights = report.optJSONObject("imageRightsApiDiagnostics") ?: JSONObject()
+            if (rights.length() > 0) out.append("Rechte-API Historie/Diagnose: ").append(rights.toString().take(1800)).append("\n")
             val mediaTypeSkips = report.optJSONArray("discoveryMediaTypeSkips") ?: JSONArray()
-            if (mediaTypeSkips.length() > 0) {
-                out.append("Vor Download gefilterte Nicht-Bildmedien: ").append(report.optInt("discoveryMediaTypeSkipCount", mediaTypeSkips.length())).append("\n")
-                for (index in 0 until minOf(mediaTypeSkips.length(), 6)) {
-                    out.append("• ").append(mediaTypeSkips.optString(index).take(180)).append("\n")
-                }
-                if (mediaTypeSkips.length() > 6) out.append("… weitere gefilterte Medien stehen im lokalen Laufbericht.\n")
-                out.append("\n")
-            }
+            out.append("Nicht-Bildmedien vor Download gefiltert: ")
+                .append(report.optInt("discoveryMediaTypeSkipCount", mediaTypeSkips.length())).append("\n")
             val discoveryErrors = report.optJSONArray("discoveryErrors") ?: JSONArray()
-            if (discoveryErrors.length() > 0) {
-                out.append("Such-/Crawlerfehler: ").append(discoveryErrors.length()).append("\n")
-                for (index in 0 until minOf(discoveryErrors.length(), 2)) {
-                    out.append("• ").append(discoveryErrors.optString(index).take(220)).append("\n")
-                }
-                out.append("\n")
+            out.append("Such-/Crawlerfehler gesamt: ")
+                .append(report.optInt("discoveryErrorCount", discoveryErrors.length())).append("\n")
+            for (index in 0 until minOf(discoveryErrors.length(), 12)) {
+                out.append("SUCHFEHLER ").append(index + 1).append(": ")
+                    .append(discoveryErrors.optString(index).replace('\n', ' ').take(180)).append("\n")
             }
+            out.append("\nQUELLEN (Fehler zuerst)\n")
             var included = 0
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
+            for (item in items) {
                 val outcome = item.optString("outcome", "unbekannt")
-                val title = item.optString("title").ifBlank { "(ohne Titel)" }
-                val source = item.optString("sourcePage").ifBlank { item.optString("mediaUrl") }
-                val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }
-                val resolution = item.optString("resolution").ifBlank {
-                    val width = item.optInt("width", 0)
-                    val height = item.optInt("height", 0)
-                    if (width > 0 && height > 0) "${width}x${height}" else "unbekannt"
-                }
-                val mime = item.optString("httpMimeType").ifBlank { item.optString("mimeType", "unbekannt") }
-                val detail = when (outcome) {
-                    "failed" -> {
-                        val message = item.optString("error").ifBlank { item.optString("reason", "Unbekannter Fehler") }
-                        val cause = item.optString("causeChain").take(180)
-                        if (cause.isBlank()) message.take(420) else message.take(300) + " | Ursache: " + cause
-                    }
-                    "skipped" -> item.optString("reason").ifBlank { item.optString("skipCategory", "Übersprungen") }
-                    "processed" -> "Erfolgreich gelernt"
-                    else -> item.optString("reason", outcome)
-                }
-                val decoded = item.optString("decodedMediaUrl")
-                val license = item.optString("license").ifBlank {
-                    item.optString("licenseShortName")
-                }.ifBlank { "nicht angegeben" }
-                val licenseUrl = item.optString("licenseUrl")
-                val licenseDecision = item.optString("licenseDecision")
-                    .ifBlank { item.optString("licenseReviewStatus") }
-                    .ifBlank { "nicht geprüft" }
-                val usageTerms = item.optString("usageTerms")
-                val duplicateContentStatus = item.optString("duplicateContentStatus")
-                val previousTrainingRights = item.optJSONObject("previousTrainingRightsEvidence")
-                val previousTrainingRightsSummary = previousTrainingRights?.let { evidence ->
-                    evidence.optString("license").ifBlank { "Rechtehistorie nicht vorhanden" } +
-                        evidence.optString("licenseUrl").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                }.orEmpty()
-                val entry = "[$outcome] $title\nQuelle: $source\nBild: $media" +
-                    (if (decoded.isNotBlank() && decoded != media) "\nZiel: $decoded" else "") +
-                    "\nLizenz: $license · Entscheidung: $licenseDecision" +
-                    (if (licenseUrl.isNotBlank()) "\nLizenznachweis: $licenseUrl" else "") +
-                    (if (duplicateContentStatus.isNotBlank()) "\nDuplikatstatus: $duplicateContentStatus" else "") +
-                    (if (previousTrainingRightsSummary.isNotBlank()) "\nRechte beim ursprünglichen Lernen: $previousTrainingRightsSummary" else "") +
-                    (if (usageTerms.isNotBlank()) "\nNutzungsbedingungen: ${usageTerms.take(180)}" else "") +
-                    "\nAuflösung: $resolution · MIME: $mime · Bytes: ${item.optLong("downloadedBytes", 0L)}\nDownload: ${item.optString("downloadStatus", "nicht gestartet")} · HTTP: ${item.optInt("httpStatus", 0)}\nKategorie: ${item.optString("errorType").ifBlank { item.optString("skipCategory", "-") }}\nDetails: $detail\n\n"
-                if (out.length + entry.length > 2250) break
-                out.append(entry)
+                val title = item.optString("title").ifBlank { "(ohne Titel)" }.replace('\n', ' ').take(90)
+                val source = item.optString("sourcePage").ifBlank { item.optString("mediaUrl") }.take(180)
+                val media = item.optString("finalMediaUrl").ifBlank { item.optString("mediaUrl") }.take(180)
+                val license = item.optString("license").ifBlank { item.optString("licenseShortName") }.ifBlank { "nicht angegeben" }.take(70)
+                val decision = item.optString("licenseDecision").ifBlank { item.optString("licenseReviewStatus") }.ifBlank { "nicht geprüft" }.take(50)
+                val error = item.optString("error").ifBlank { item.optString("reason") }
+                    .ifBlank { item.optString("skipCategory") }.replace('\n', ' ').take(220)
+                val line = "[$outcome] $title | Lizenz=$license ($decision) | MIME=" +
+                    item.optString("httpMimeType").ifBlank { item.optString("mimeType", "?") }.take(40) +
+                    " | Bytes=" + item.optLong("downloadedBytes", 0L) +
+                    " | HTTP=" + item.optInt("httpStatus", 0) +
+                    " | Quelle=$source | Medium=$media" +
+                    (if (error.isNotBlank()) " | Grund=$error" else "") + "\n"
+                if (out.length + line.length > 14800) break
+                out.append(line)
                 included++
             }
-            if (included < items.length()) {
-                out.append("… ").append(items.length() - included)
-                    .append(" weitere Quelldatensätze bleiben vollständig im lokalen Laufbericht gespeichert.\n")
+            if (included < items.size) {
+                out.append("\nDETAILS NICHT IN DIE KOPIERANSICHT PASSEND: ").append(items.size - included)
+                    .append(" Quelldatensätze. Sie bleiben unverändert im vollständigen lokalen Laufbericht gespeichert.\n")
+                out.append("Alle Gesamtzahlen, Fehlerzähler, Rechte-API-Übergabezähler und Herkunftszähler stehen oben.\n")
             }
-            return out.toString().take(2400)
+            if (out.length > 15000) return out.substring(0, 14980) + "\n[Bericht begrenzt auf 15.000 Zeichen]"
+            return out.toString()
         }
 
         fun addLearningDetailsButton(container: LinearLayout, label: String, prefsName: String, reportKey: String) {
@@ -1984,7 +1961,7 @@ class MainActivity : Activity() {
                         .setNeutralButton("Details kopieren") { _, _ ->
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Zypher " + label + " Quellen- und Fehlerdetails", details))
-                            Toast.makeText(this, "Quelldetails kopiert (max. 2.400 Zeichen).", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Quelldetails kopiert (max. 15.000 Zeichen).", Toast.LENGTH_SHORT).show()
                         }
                         .setPositiveButton("Schließen", null)
                         .show()
