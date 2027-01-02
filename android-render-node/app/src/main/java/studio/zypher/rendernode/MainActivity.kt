@@ -1929,7 +1929,7 @@ class MainActivity : Activity() {
                     .append(" Quelldatensätze. Sie bleiben unverändert im vollständigen lokalen Laufbericht gespeichert.\n")
                 out.append("Alle Gesamtzahlen, Fehlerzähler, Rechte-API-Übergabezähler und Herkunftszähler stehen oben.\n")
             }
-            if (out.length > 15000) return out.substring(0, 14980) + "\n[Bericht begrenzt auf 15.000 Zeichen]"
+            if (out.length > 15000) return out.substring(0, 14900) + "\n[Bericht begrenzt auf 15.000 Zeichen]"
             return out.toString()
         }
 
