@@ -1734,6 +1734,10 @@ class MainActivity : Activity() {
                 .put("checkpoint_reload_verifiziert", if (isResearch) researchTraining.optBoolean("checkpointReloadVerified", prefs.getBoolean("training_checkpoint_reload_verified", false)) else if (isImage) report.optBoolean("checkpointReloadVerified", false) else false)
                 .put("letzter_fehler", (if (isImage) imageOutcomeItems.firstOrNull { it.optString("outcome") == "failed" }?.optString("error").orEmpty() else lastResearchError).ifBlank { prefs.getString("last_error", "") ?: "" }.take(200))
                 .put("suchdiagnose", if (isResearch || isImage) searchDiagnostics else JSONObject.NULL)
+                // Expose run-scoped API handoff counters near the report header so they
+                // remain easy to find and are never hidden behind verbose endpoint history.
+                .put("rechte_api_kandidatenpipeline", if (isImage)
+                    report.optJSONObject("rightsApiCandidatePipeline") ?: JSONObject() else JSONObject.NULL)
                 .put("bilddiagnose", if (isImage) JSONObject()
                     .put("mobile_daten_freigegeben", report.optBoolean("allowMobileData", prefs.getBoolean("allow_mobile_data", false)))
                     .put("netzwerk", imageNetworkDiagnostics)
@@ -1845,9 +1849,12 @@ class MainActivity : Activity() {
                         .put("quellen_gesamt", report.optInt("candidatesFound", imageItems.length())))
                     encoded = compactPayload.toString()
                 }
-                return encoded.take(2400)
+                // JSON must remain parseable. The fallback above removes verbose fields,
+                // but slicing the serialized string here could silently cut off the
+                // run-scoped handoff counters (or produce invalid JSON).
+                return encoded
             }
-            return compactPayload.toString(2).take(2400)
+            return compactPayload.toString(2)
         }
 
         fun imageSourceDetails(raw: String): String {
