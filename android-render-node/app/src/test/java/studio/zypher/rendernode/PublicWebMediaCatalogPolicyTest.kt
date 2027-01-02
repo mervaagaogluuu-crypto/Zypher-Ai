@@ -569,6 +569,16 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun imageSearchUsesDedicatedVerticalsAndRotatesLargeProviderPool() {
+        val ids = PublicWebMediaCatalog.defaultSearchProviderIds()
+        listOf("google-images", "bing-images", "brave-images", "duckduckgo-images", "yahoo-images", "qwant-images")
+            .forEach { assertTrue("Missing image provider $it", it in ids) }
+        assertTrue(ids.size >= 26)
+        assertEquals(ids.take(8), PublicWebMediaCatalog.selectParallelSearchProviderIds(ids, 0L, 8))
+        assertEquals(ids.drop(8).take(8), PublicWebMediaCatalog.selectParallelSearchProviderIds(ids, 8L, 8))
+    }
+
+    @Test
     fun timedOutRightsApisAreCooledDownSoOtherRegistriesCanRun() {
         val rightsApis = PublicWebMediaCatalog.imageLicenseFirstApiSearchUrls()
         val institutionalApis = rightsApis.filter {
@@ -1275,8 +1285,8 @@ class PublicWebMediaCatalogPolicyTest {
     fun staleImageBootstrapCacheCannotFillBatchBeforeFreshSearchProvidersRun() {
         assertEquals(1, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(1))
         assertEquals(30, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(240))
-        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(480))
-        assertEquals(40, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(10_000))
+        assertEquals(60, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(480))
+        assertEquals(1_250, PublicWebMediaCatalog.imageBootstrapCachedUrlLimit(10_000))
     }
 
     @Test
@@ -1340,13 +1350,13 @@ class PublicWebMediaCatalogPolicyTest {
 
     @Test
     fun imageDiscoveryUsesRequestedBatchSizeInsteadOfOnePage() {
-        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
-        assertEquals(8, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
-        assertEquals(24, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
-        assertEquals(48, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
-        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(120))
-        assertEquals(120, PublicWebMediaCatalog.imageDiscoveryPageBudget(8_640))
-        assertEquals(1, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
+        assertEquals(20, PublicWebMediaCatalog.imageDiscoveryPageBudget(1))
+        assertEquals(160, PublicWebMediaCatalog.imageDiscoveryPageBudget(8))
+        assertEquals(480, PublicWebMediaCatalog.imageDiscoveryPageBudget(24))
+        assertEquals(960, PublicWebMediaCatalog.imageDiscoveryPageBudget(48))
+        assertEquals(2_400, PublicWebMediaCatalog.imageDiscoveryPageBudget(120))
+        assertEquals(172_800, PublicWebMediaCatalog.imageDiscoveryPageBudget(8_640))
+        assertEquals(20, PublicWebMediaCatalog.imageDiscoveryPageBudget(0))
     }
 
     @Test
@@ -1356,6 +1366,17 @@ class PublicWebMediaCatalogPolicyTest {
         assertEquals(360, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(30L * 60_000L))
         assertEquals(720, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(60L * 60_000L))
         assertEquals(4_320, PublicWebMediaCatalog.imageDiscoveryTargetForDuration(6L * 60L * 60L * 1_000L))
+    }
+
+    @Test
+    fun imageProcessingQuotaCapsFilesPerRunAndScalesWithDuration() {
+        val fiveMinuteLimit = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(5L * 60_000L)
+        val tenMinuteLimit = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(10L * 60_000L)
+        assertEquals(60, fiveMinuteLimit)
+        assertEquals(120, tenMinuteLimit)
+        assertFalse(PublicWebMediaCatalog.imageProcessingQuotaReached(30, 20, 9, fiveMinuteLimit))
+        assertTrue(PublicWebMediaCatalog.imageProcessingQuotaReached(30, 20, 10, fiveMinuteLimit))
+        assertTrue(PublicWebMediaCatalog.imageProcessingQuotaReached(120, 0, 0, tenMinuteLimit))
     }
 
     @Test
@@ -1381,6 +1402,24 @@ class PublicWebMediaCatalogPolicyTest {
         assertFalse(PublicWebMediaCatalog.usesLearnedCatalogQueries("images"))
         assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("research"))
         assertTrue(PublicWebMediaCatalog.usesLearnedCatalogQueries("videos"))
+    }
+
+    @Test
+    fun imageDiscoveryFiltersGithubChromeAndDocumentPagesBeforeTheyBecomeCandidates() {
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://github.githubassets.com/assets/platform-025c223913033b6d.webp"))
+        assertTrue(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://opengraph.githubassets.com/abc/repo"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://github.com/owner/repo/blob/main/.gitignore"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://github.com/owner/repo/actions"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://docs.google.com/document/d/example/edit"))
+        assertFalse(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://commons.wikimedia.org/wiki/File:Open_image.jpg"))
+        assertFalse(PublicWebMediaCatalog.isDecorativeImageUrl(
+            "https://user-images.githubusercontent.com/123/image.webp"))
     }
 
     @Test

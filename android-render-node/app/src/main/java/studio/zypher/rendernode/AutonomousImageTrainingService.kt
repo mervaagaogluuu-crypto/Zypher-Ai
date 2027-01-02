@@ -385,6 +385,8 @@ internal class AutonomousImageTrainingService : Service() {
                     stopRequested(),
                     deadlineReached(),
                     UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image")
+                ) && !PublicWebMediaCatalog.imageProcessingQuotaReached(
+                    processed, skipped, failures, imageDiscoveryTarget
                 )) {
                 if (candidates.isEmpty()) {
                     if (discovery.bootstrapRequired) {
@@ -446,7 +448,10 @@ internal class AutonomousImageTrainingService : Service() {
                 }
                 var nextCandidateIndex = 0
                 var index = 0
-                while (index < currentCandidates.size) {
+                while (index < currentCandidates.size &&
+                    !PublicWebMediaCatalog.imageProcessingQuotaReached(
+                        processed, skipped, failures, imageDiscoveryTarget
+                    )) {
                 val page = currentCandidates[index]
                 index++
                 if (stopRequested() || android.os.SystemClock.elapsedRealtime() >= deadline ||
@@ -1081,6 +1086,9 @@ internal class AutonomousImageTrainingService : Service() {
                     .put("discoveryOrigin", page.optString("discoveryOrigin", "legacy_pending"))
                     .put("reason", when {
                         stopRequested() -> "Lauf manuell gestoppt"
+                        PublicWebMediaCatalog.imageProcessingQuotaReached(
+                            processed, skipped, failures, imageDiscoveryTarget
+                        ) -> "Dateilimit erreicht; übrige Quellen bleiben für den nächsten Lauf vorgemerkt"
                         android.os.SystemClock.elapsedRealtime() >= deadline -> "Laufzeitlimit erreicht"
                         else -> "Sicherheits- oder Speichergrenze erreicht"
                     }))
@@ -1103,6 +1111,9 @@ internal class AutonomousImageTrainingService : Service() {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
             val completionReason = when {
                 stopRequested() -> "manual_stop"
+                PublicWebMediaCatalog.imageProcessingQuotaReached(
+                    processed, skipped, failures, imageDiscoveryTarget
+                ) -> "processing_limit_reached"
                 elapsedMs >= duration -> "time_limit_reached"
                 UnifiedAutonomousTrainingCoordinator.remainingMediaBytes(this, "image") <= 0L -> "download_budget_exhausted"
                 else -> "source_catalog_exhausted"
@@ -1111,7 +1122,7 @@ internal class AutonomousImageTrainingService : Service() {
             // learning run. Bootstrap and throttling are reported as distinct outcomes.
             val status = when {
                 stopRequested() -> "stopped_partial"
-                completionReason == "time_limit_reached" -> "completed"
+                completionReason == "time_limit_reached" || completionReason == "processing_limit_reached" -> "completed"
                 processed > 0 -> "partial"
                 discovery.bootstrapRequired -> "blocked_bootstrap_required"
                 anyRateLimited -> "partial"
@@ -1271,6 +1282,10 @@ internal class AutonomousImageTrainingService : Service() {
                     .put("maxCandidatesFromOneSourcePage", sourcePageCandidateCounts.values.maxOrNull() ?: 0)
                     .put("samples", candidateProvenanceSamples))
                 .put("imagesProcessed", processed).put("imagesSkipped", skipped).put("imagesFailed", failures)
+                .put("processingFileLimit", imageDiscoveryTarget)
+                .put("processingFileLimitReached", PublicWebMediaCatalog.imageProcessingQuotaReached(
+                    processed, skipped, failures, imageDiscoveryTarget
+                ))
                 .put("downloadedBytes", totalDownloadedBytes)
                 .put("archivesDownloaded", archiveFilesDownloaded)
                 .put("archiveEntriesInspected", archiveEntriesInspected)

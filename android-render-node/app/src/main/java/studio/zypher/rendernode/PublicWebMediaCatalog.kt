@@ -118,7 +118,7 @@ internal object PublicWebMediaCatalog {
 
     private data class RobotsRule(val allow: Boolean, val pattern: String, val specificity: Int)
 
-    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 8
+    internal const val IMAGE_LICENSE_FIRST_API_POLICY_VERSION = 9
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     // Keep institutional object APIs near the front without letting a large
@@ -200,7 +200,7 @@ internal object PublicWebMediaCatalog {
     private const val SEARCH_PROVIDER_DIRECTORY_URL = "https://searx.space/data/instances.json"
     private const val SEARCH_PROVIDER_DIRECTORY_REFRESH_MS = 6L * 60L * 60L * 1000L
     private const val SEARCH_PROVIDER_POLICY_COOLDOWN_MS = 6L * 60L * 60L * 1000L
-    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 8
+    private const val MAX_DIRECTORY_SEARCH_PROVIDERS = 20
 
     /**
      * Discover independent SearXNG search instances from the public live-status
@@ -261,7 +261,15 @@ internal object PublicWebMediaCatalog {
         SearchProvider("swisscows-html", "https://swisscows.com/en/web?query={searchTerms}"),
         SearchProvider("yep-html", "https://yep.com/web?q={searchTerms}"),
         SearchProvider("metager-html", "https://metager.org/meta/meta.ger3?eingabe={searchTerms}"),
-        SearchProvider("marginalia-html", "https://search.marginalia.nu/search?query={searchTerms}")
+        SearchProvider("marginalia-html", "https://search.marginalia.nu/search?query={searchTerms}"),
+        // Dedicated image verticals expose original media links in their result wrappers.
+        // They are discovery indexes only; every asset still passes the exact license gate.
+        SearchProvider("google-images", "https://www.google.com/search?tbm=isch&q={searchTerms}"),
+        SearchProvider("bing-images", "https://www.bing.com/images/search?q={searchTerms}"),
+        SearchProvider("brave-images", "https://search.brave.com/images?q={searchTerms}"),
+        SearchProvider("duckduckgo-images", "https://duckduckgo.com/?q={searchTerms}&iax=images&ia=images"),
+        SearchProvider("yahoo-images", "https://images.search.yahoo.com/search/images?p={searchTerms}"),
+        SearchProvider("qwant-images", "https://www.qwant.com/?q={searchTerms}&t=images")
     )
     internal fun defaultSearchProviderIds(): List<String> = defaultSearchProviders().map { it.id }
 
@@ -292,7 +300,10 @@ internal object PublicWebMediaCatalog {
 
     internal fun searchProviderCooldownMs(reason: String): Long? = when {
         reason.contains("robots.txt", ignoreCase = true) -> SEARCH_PROVIDER_POLICY_COOLDOWN_MS
-        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) -> 15L * 60L * 1000L
+        reason.contains("HTTP 403", ignoreCase = true) || reason.contains("HTTP 451", ignoreCase = true) ->
+            SEARCH_PROVIDER_POLICY_COOLDOWN_MS
+        reason.contains("HTTP 429", ignoreCase = true) || reason.contains("HTTP 503", ignoreCase = true) ->
+            15L * 60L * 1000L
         else -> null
     }
 
@@ -1054,7 +1065,20 @@ internal object PublicWebMediaCatalog {
         "Creative Commons illustration line art shading perspective drawing",
         "public domain maps diagrams scientific visualization image examples",
         "open license textile clothing folds fabric texture reference images",
-        "CC0 abstract art geometry color composition visual examples"
+        "CC0 abstract art geometry color composition visual examples",
+        // Additional independent image indexes and large open institutional collections.
+        "site:loc.gov/pictures public domain photograph high resolution",
+        "site:images.nasa.gov image NASA public domain photography",
+        "site:nga.gov/collection/art-object open access public domain artwork image",
+        "site:si.edu/object CC0 open access high resolution image",
+        "site:rijksmuseum.nl/en/collection public domain image download",
+        "site:commons.wikimedia.org/wiki/File/ CC0 anime background illustration",
+        "site:commons.wikimedia.org/wiki/File/ CC BY 4.0 character pose reference",
+        "site:openverse.org image CC0 character illustration original",
+        "public domain scientific illustration high resolution image collection",
+        "open access historical photograph collection original image download",
+        "CC0 environment concept art landscape illustration image",
+        "CC BY 4.0 architectural photography texture reference original image"
     )
 
     @Synchronized
@@ -1065,11 +1089,11 @@ internal object PublicWebMediaCatalog {
         val root = File(filesDir, "zypher-sources").apply { mkdirs() }
         val stateFile = File(root, "public-web-bootstrap-$searchProfile-state.json")
         val state = runCatching { JSONObject(stateFile.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
-        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 8) {
+        if (searchProfile == "images" && state.optInt("imageDiscoveryProfileVersion", 0) < 9) {
             // Reset stale search-only candidates once and place institution APIs with
             // item-level Public Domain/CC0 evidence at the front of the image frontier.
             // Preserve prior search history and provenance, but clear stale pending URLs.
-            state.put("imageDiscoveryProfileVersion", 8)
+            state.put("imageDiscoveryProfileVersion", 9)
                 .put("cachedUrls", JSONArray()).put("cachedOffset", 0)
                 .put("pendingQueries", JSONArray()).put("seenQueries", JSONArray())
                 .put("queryCursor", 0L).put("generatedQueryOrdinal", 0L)
@@ -1364,7 +1388,10 @@ internal object PublicWebMediaCatalog {
                 val value = part.substringAfter("=", "")
                 if (key.isBlank() || value.isBlank()) null else key to value
             }.toMap()
-            val keys = listOf("uddg", "url", "target", "dest", "destination", "redirect", "redirect_url", "r", "u", "q")
+            val keys = listOf(
+                "uddg", "url", "target", "dest", "destination", "redirect", "redirect_url",
+                "mediaurl", "imgurl", "murl", "imageurl", "imgrefurl", "r", "u", "q"
+            )
             for (key in keys) {
                 val encoded = params[key] ?: continue
                 val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
@@ -1856,12 +1883,26 @@ internal object PublicWebMediaCatalog {
         frontier.none { it !in visited && (cooldowns[it] ?: 0L) <= nowMs }
 
     /** Keep each crawl batch bounded; longer runs repeat batches until their deadline. */
+    /**
+     * Search/source-page work is deliberately not capped at the file quota.
+     * Each candidate slot gets a broad page-search budget; the run deadline and
+     * per-host throttling, not an arbitrary source-count ceiling, stop discovery.
+     */
     internal fun imageDiscoveryPageBudget(maxCandidates: Int): Int =
-        maxCandidates.coerceIn(1, 120)
+        (maxCandidates.coerceAtLeast(1).toLong() * 20L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
-    /** Keep stale cached search URLs from filling a bootstrap batch before fresh providers run. */
+    /** Keep cached URLs proportional to the current batch without a fixed 40-source ceiling. */
     internal fun imageBootstrapCachedUrlLimit(target: Int): Int =
-        (target / 8).coerceIn(1, 40)
+        (target / 8).coerceAtLeast(1)
+
+    /** A run may classify at most its duration-scaled number of image files. */
+    internal fun imageProcessingQuotaReached(
+        processed: Int,
+        skipped: Int,
+        failed: Int,
+        limit: Int
+    ): Boolean = processed + skipped + failed >= limit.coerceAtLeast(1)
 
     /** Empty discovery batches must not terminate an active run or bypass its storage guard. */
     internal fun shouldContinueImageDiscovery(
@@ -2176,8 +2217,12 @@ internal object PublicWebMediaCatalog {
             if (shouldStop()) break
             // Documentation and license deed pages are navigation/metadata, not image sources.
             if (mediaKind == "image" &&
-                (isOpenverseDocumentationPage(pageUrl) || isCreativeCommonsLicenseNavigation(pageUrl))) {
+                (isOpenverseDocumentationPage(pageUrl) || isCreativeCommonsLicenseNavigation(pageUrl) ||
+                    isNonImageDiscoveryPage(pageUrl))) {
                 visited += pageUrl
+                if (policySkips.size < 100 && isNonImageDiscoveryPage(pageUrl)) {
+                    policySkips += "$pageUrl: Dokument-/Plattformseite ohne verwertbare Bildquellen früh ausgefiltert"
+                }
                 continue
             }
             pagesScanned++
@@ -2447,6 +2492,21 @@ internal object PublicWebMediaCatalog {
         return target.toString()
     }
 
+    /** Reject known document/control pages that cannot yield useful image assets. */
+    internal fun isNonImageDiscoveryPage(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        if (host == "docs.google.com" && path.startsWith("/document/")) return true
+        if (host == "github.com") {
+            if (path.endsWith("/.gitignore") || path.endsWith(".md") ||
+                path.contains("/actions") || path.endsWith("/security") ||
+                path.endsWith(".yml") || path.endsWith(".yaml") ||
+                path.endsWith(".toml") || path.endsWith(".json")) return true
+        }
+        return false
+    }
+
     /** Reject decorative status badges so they are not mistaken for training images. */
     internal fun isDecorativeImageUrl(rawUrl: String): Boolean {
         val classifiedUrl = decodedCamoTargetUrl(rawUrl) ?: rawUrl
@@ -2459,6 +2519,9 @@ internal object PublicWebMediaCatalog {
             "travis-ci.com", "travis-ci.org", "appveyor.com", "sonarcloud.io"
         )
         if (host in badgeHosts) return true
+        // GitHub page chrome and OpenGraph previews are not repository image assets.
+        // User-uploaded media on user-images.githubusercontent.com remains eligible.
+        if (host == "githubassets.com" || host.endsWith(".githubassets.com")) return true
         // SVGs are not decodable by the current raster-image training pipeline.
         // Exclude them before downloading, including GitHub footer/social icons.
         if (extension == "svg" || extension == "ico" || extension == "icns") return true
