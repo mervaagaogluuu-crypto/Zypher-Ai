@@ -153,6 +153,12 @@ internal class AutonomousImageTrainingService : Service() {
         val deadline = started + duration
         val imageDiscoveryTarget = PublicWebMediaCatalog.imageDiscoveryTargetForDuration(duration)
         fun deadlineReached(): Boolean = android.os.SystemClock.elapsedRealtime() >= deadline
+        fun imageDiscoveryDeadlineReached(): Boolean =
+            PublicWebMediaCatalog.imageDiscoveryShouldStop(
+                android.os.SystemClock.elapsedRealtime() - started,
+                duration,
+                stopRequested()
+            )
         val workerThread = Thread.currentThread()
         // Enforce the selected runtime even if a remote server stalls during a blocking read.
         // At the deadline, close only this worker's active public requests; the normal
@@ -311,7 +317,7 @@ internal class AutonomousImageTrainingService : Service() {
             // in the same run. A saved queue must never starve page fetching or rights APIs.
             var discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                 excludedMediaUrls = attemptedUrls,
-                shouldStop = { stopRequested() || deadlineReached() })
+                shouldStop = { imageDiscoveryDeadlineReached() })
             var candidates = PublicWebMediaCatalog.mergeResumedAndDiscoveredImageCandidates(
                 savedPendingCandidates, discovery.candidates, imageDiscoveryTarget
             )
@@ -397,7 +403,7 @@ internal class AutonomousImageTrainingService : Service() {
                     }
                     discovery = PublicWebMediaCatalog.discoverImages(filesDir, maxCandidates = imageDiscoveryTarget,
                         excludedMediaUrls = attemptedUrls,
-                        shouldStop = { stopRequested() || deadlineReached() })
+                        shouldStop = { imageDiscoveryDeadlineReached() })
                     allDiscoveryErrors.addAll(discovery.errors)
                     allDiscoveryPolicySkips.addAll(discovery.policySkips)
                     allDiscoveryMediaTypeSkips.addAll(discovery.mediaTypeSkips)
