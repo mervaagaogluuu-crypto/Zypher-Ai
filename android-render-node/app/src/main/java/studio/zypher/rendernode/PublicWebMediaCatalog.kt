@@ -1766,9 +1766,34 @@ internal object PublicWebMediaCatalog {
     }
 
     /** Keep approved item-level rights-API records ahead of ordinary page discoveries. */
-    internal fun prioritizeRightsApiCandidates(items: List<PageMedia>): List<PageMedia> =
-        items.filter { it.discoveryOrigin == "rights_api" } +
-            items.filterNot { it.discoveryOrigin == "rights_api" }
+    internal fun prioritizeRightsApiCandidates(items: List<PageMedia>): List<PageMedia> {
+        // Keep authoritative rights-API sources first, but rotate between media hosts.
+        // One blocked museum CDN must not occupy the whole 60-file batch while other
+        // independently licensed registries (Cleveland, The Met, Openverse, etc.) wait.
+        val hostQueues = linkedMapOf<String, java.util.ArrayDeque<PageMedia>>()
+        val ordinary = mutableListOf<PageMedia>()
+        for (item in items) {
+            if (item.discoveryOrigin != "rights_api") {
+                ordinary += item
+                continue
+            }
+            val host = runCatching { URI(item.mediaUrl).host?.lowercase(Locale.ROOT) }
+                .getOrNull().orEmpty().ifBlank { item.mediaUrl }
+            hostQueues.getOrPut(host) { java.util.ArrayDeque() }.addLast(item)
+        }
+        val balanced = mutableListOf<PageMedia>()
+        while (true) {
+            var added = false
+            for (queue in hostQueues.values) {
+                if (queue.isNotEmpty()) {
+                    balanced += queue.removeFirst()
+                    added = true
+                }
+            }
+            if (!added) break
+        }
+        return balanced + ordinary
+    }
 
     /**
      * Keep candidates discovered before the run deadline durable. These candidates are
@@ -2556,7 +2581,11 @@ internal object PublicWebMediaCatalog {
         val path = uri.path.orEmpty().lowercase(Locale.ROOT)
         if (host == "docs.google.com" && path.startsWith("/document/")) return true
         if (host == "github.com") {
-            if (path.endsWith("/.gitignore") || path.endsWith(".md") ||
+            // Repository legal/terms pages are not image-source pages. Exclude them
+            // before crawling so transient errors on GitHub policy endpoints do not
+            // consume the short image-learning discovery budget.
+            if (path.startsWith("/customer-terms/") ||
+                path.endsWith("/.gitignore") || path.endsWith(".md") ||
                 path.contains("/actions") || path.endsWith("/security") ||
                 path.endsWith(".yml") || path.endsWith(".yaml") ||
                 path.endsWith(".toml") || path.endsWith(".json")) return true

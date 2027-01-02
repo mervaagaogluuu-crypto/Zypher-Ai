@@ -147,6 +147,36 @@ class PublicWebMediaCatalogPolicyTest {
     }
 
     @Test
+    fun rightsApiCandidatesAreInterleavedByMediaHostBeforeFreshPages() {
+        fun candidate(host: String, id: Int, origin: String = "rights_api") =
+            PublicWebMediaCatalog.PageMedia(
+                "https://$host/object/$id", "Image $id", "",
+                "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/",
+                "False", "https://$host/image-$id.jpg", "image/jpeg",
+                discoveryOrigin = origin
+            )
+        val input = listOf(
+            candidate("www.artic.edu", 1),
+            candidate("www.artic.edu", 2),
+            candidate("www.artic.edu", 3),
+            candidate("openaccess-cdn.clevelandart.org", 4),
+            candidate("openaccess-cdn.clevelandart.org", 5),
+            candidate("images.metmuseum.org", 6),
+            candidate("blog.example.org", 7, "fresh_page")
+        )
+        val ordered = PublicWebMediaCatalog.prioritizeRightsApiCandidates(input)
+        assertEquals(
+            listOf(
+                "www.artic.edu", "openaccess-cdn.clevelandart.org", "images.metmuseum.org",
+                "www.artic.edu", "openaccess-cdn.clevelandart.org", "www.artic.edu",
+                "blog.example.org"
+            ),
+            ordered.map { java.net.URI(it.mediaUrl).host }
+        )
+        assertEquals("fresh_page", ordered.last().discoveryOrigin)
+    }
+
+    @Test
     fun approvedExactHashRightsRecoverLegacyHistoryWithoutRewritingTrainingEvidence() {
         val evidence = JSONObject()
             .put("scope", "asset_level")
@@ -1456,6 +1486,8 @@ class PublicWebMediaCatalogPolicyTest {
             "https://github.com/owner/repo/blob/main/.gitignore"))
         assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
             "https://github.com/owner/repo/actions"))
+        assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
+            "https://github.com/customer-terms/github-data-protection-agreement?locale=en-US"))
         assertTrue(PublicWebMediaCatalog.isNonImageDiscoveryPage(
             "https://docs.google.com/document/d/example/edit"))
         assertFalse(PublicWebMediaCatalog.isNonImageDiscoveryPage(
