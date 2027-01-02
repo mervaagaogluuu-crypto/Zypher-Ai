@@ -122,6 +122,11 @@ internal object PublicWebMediaCatalog {
     private const val MAX_PAGE_BYTES = 1_500_000
     private const val IMAGE_BOOTSTRAP_REFRESH_PAGE_INTERVAL = 20
     internal const val IMAGE_BOOTSTRAP_MAX_DURATION_MS = 45_000L
+    internal fun imageDiscoveryShouldStop(elapsedMs: Long, durationMs: Long, externallyStopped: Boolean): Boolean {
+        val processingReserveMs = (durationMs.coerceAtLeast(0L) / 3L).coerceIn(30_000L, 180_000L)
+        val discoveryBudgetMs = (durationMs - processingReserveMs).coerceAtLeast(0L)
+        return externallyStopped || elapsedMs >= discoveryBudgetMs
+    }
     // Keep institutional object APIs near the front without letting a large
     // object-ID expansion consume an entire short run before ordinary search pages.
     internal const val MAX_MET_OBJECT_PRIORITY_PER_BATCH = 8
